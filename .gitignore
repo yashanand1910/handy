@@ -2,3 +2,5 @@
 Handy/Info.plist
 build/
 .DS_Store
+HandyWidgets/Info.plist
+Handy/Handy.entitlements

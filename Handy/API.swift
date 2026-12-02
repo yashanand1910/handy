@@ -4,7 +4,7 @@ import Foundation
 struct Host: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
-    var url: String // e.g. http://192.168.1.1:7878
+    var url: String // e.g. https://handy-beam.yashanand.dev
 
     var token: String {
         get { Keychain.get(id.uuidString) }
@@ -60,6 +60,10 @@ struct API {
     func send(_ id: String, _ prompt: String) async throws { _ = try await call("/send", ["ID": id, "Prompt": prompt]) }
 
     func start(repo: String, prompt: String) async throws { _ = try await call("/new", ["Repo": repo, "Prompt": prompt]) }
+
+    func registerPush(kind: String, token: String, label: String) async throws {
+        _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label])
+    }
 
     private func call(_ path: String, _ body: [String: String]? = nil) async throws -> Data {
         guard let url = URL(string: host.url + path) else { throw APIError(errorDescription: "Bad URL \(host.url)") }

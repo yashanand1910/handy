@@ -1,7 +1,7 @@
 name: Handy
 options:
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "17.2" # push-to-start Live Activities
 settings:
   base:
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
@@ -11,8 +11,14 @@ targets:
   Handy:
     type: application
     platform: iOS
-    sources: [Handy]
+    sources: [Handy, Shared]
+    dependencies:
+      - target: HandyWidgets
     scheme: {}
+    entitlements:
+      path: Handy/Handy.entitlements
+      properties:
+        aps-environment: development # export for TestFlight rewrites this to production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy
@@ -23,11 +29,23 @@ targets:
       path: Handy/Info.plist
       properties:
         CFBundleDisplayName: Handy
+        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSLocalNetworkUsageDescription: Handy talks to agentd on your machines over your network.
-        # agentd is plain HTTP inside WireGuard
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+  HandyWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [HandyWidgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: HandyWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Handy
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
