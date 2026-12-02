@@ -4,7 +4,7 @@ struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var url = "http://"
+    @State private var url = "https://"
     @State private var token = ""
 
     var body: some View {
@@ -28,7 +28,7 @@ struct SettingsView: View {
                         let host = Host(name: name, url: url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")))
                         host.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
                         store.hosts.append(host)
-                        name = ""; url = "http://"; token = ""
+                        name = ""; url = "https://"; token = ""
                     }
                     .disabled(name.isEmpty || token.isEmpty)
                 } header: {

@@ -47,6 +47,7 @@ struct AgentsView: View {
             .sheet(isPresented: $showNew) { NewView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .refreshable { await store.refresh() }
+            .task(id: store.hosts) { await LiveActivity.register(store.hosts) }
             .task {
                 while !Task.isCancelled {
                     await store.refresh()
