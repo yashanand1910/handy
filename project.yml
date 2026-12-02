@@ -1,0 +1,33 @@
+name: Handy
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: ${BUILD_NUMBER}
+targets:
+  Handy:
+    type: application
+    platform: iOS
+    sources: [Handy]
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Handy/Info.plist
+      properties:
+        CFBundleDisplayName: Handy
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocalNetworkUsageDescription: Handy talks to agentd on your machines over your network.
+        # agentd is plain HTTP inside WireGuard
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
