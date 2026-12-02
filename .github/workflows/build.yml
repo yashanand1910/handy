@@ -14,9 +14,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen
-      - name: Compile (simulator, unsigned)
+      # Unsigned device build, for sideloading with a free Apple ID until TestFlight works
+      - name: Build unsigned .ipa
         if: env.UPLOAD != 'true'
-        run: xcodebuild -quiet -project Handy.xcodeproj -scheme Handy -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        run: |
+          xcodebuild -quiet -project Handy.xcodeproj -scheme Handy -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Handy.app Payload/
+          zip -qry Handy.ipa Payload
+      - uses: actions/upload-artifact@v4
+        if: env.UPLOAD != 'true'
+        with:
+          name: Handy-unsigned
+          path: Handy.ipa
       - name: Archive and upload to TestFlight
         if: env.UPLOAD == 'true'
         env:
