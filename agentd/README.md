@@ -42,8 +42,8 @@ Files:
 Without the APNs files everything works except the Live Activity. Logs:
 `journalctl --user -u agentd -u handy-tunnel` (OpenRC: `/var/log/agentd.log`).
 
-In the app, add the machine under Settings with the same name, its URL and the token. For
-"Jump in", create a Shortcut named `Handy <name>` with Rootshell's "Open Connection Profile"
+The app needs no setup: the token is built into it (CI secret `AGENTD_TOKEN`), and every
+agentd lists all machines from the Cloudflare tunnels named `handy-*`. For "Jump in", create a Shortcut named `Handy <name>` with Rootshell's "Open Connection Profile"
 action for that machine, and set Command to the Shortcut Input.
 
 ## API
@@ -52,8 +52,13 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos}` |
-| `GET /sessions/{id}/messages` | `[{role, text}]`, where role is `user`, `assistant` or `tool` |
-| `POST /send {"ID", "Prompt"}` | Reply to a session |
+| `GET /state` | `{host, sessions, windows, repos}`; each session lists its `queued` replies |
+| `GET /events[?session=id]` | Server-sent events: `state` on every change, and `messages` for that session |
+| `GET /machines` | `[{name, url, online}]` for every `handy-*` tunnel |
+| `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
+| `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
+| `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
+| `POST /stop {"ID"}` | Interrupt the session's turn |
+| `POST /seen` | The app was opened: finished sessions leave the Live Activity |
 | `POST /new {"Repo", "Prompt"}` | Start a session in a repo under `~/code` |
 | `POST /push {"Kind": "start" or "update", "Token", "Label"}` | The app's Live Activity push tokens |
