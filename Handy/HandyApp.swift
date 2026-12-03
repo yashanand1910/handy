@@ -11,8 +11,15 @@ struct HandyApp: App {
                 .environment(store)
         }
         .onChange(of: scenePhase, initial: true) {
-            guard scenePhase == .active else { return }
-            for host in store.hosts { Task { try? await API(host: host).seen() } }
+            switch scenePhase {
+            case .active:
+                store.activate()
+                for host in store.hosts where host.online { Task { try? await API(host: host).seen() } }
+            case .background:
+                store.deactivate()
+            default:
+                break
+            }
         }
     }
 }

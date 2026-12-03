@@ -3,17 +3,17 @@ import SwiftUI
 struct NewView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var hostID: UUID?
+    @State private var hostID: String?
     @State private var repo = ""
     @State private var prompt = ""
     @State private var starting = false
     @State private var error: String?
 
-    private var host: Host? { store.hosts.first { $0.id == hostID } ?? store.hosts.first }
+    private var host: Host? { store.hosts.first { $0.id == hostID } ?? store.hosts.first(where: \.online) }
 
     /// Repos with an open tmux window first, then the rest of ~/code.
     private var repos: [String] {
-        guard let host, let state = store.states[host.id] else { return [] }
+        guard let host, let state = store.states[host.name] else { return [] }
         let open = Set(state.windows.map(\.path))
         return state.repos.filter(open.contains) + state.repos.filter { !open.contains($0) }
     }
@@ -21,9 +21,9 @@ struct NewView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if store.hosts.count > 1 {
+                if store.hosts.filter(\.online).count > 1 {
                     Picker("Machine", selection: $hostID) {
-                        ForEach(store.hosts) { Text($0.name).tag(Optional($0.id)) }
+                        ForEach(store.hosts.filter(\.online)) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
                 Picker("Repo", selection: $repo) {

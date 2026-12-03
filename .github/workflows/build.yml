@@ -9,6 +9,7 @@ jobs:
     env:
       DEVELOPMENT_TEAM: ${{ secrets.TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
+      AGENTD_TOKEN: ${{ secrets.AGENTD_TOKEN }}
       # TestFlight upload once the App Store Connect key exists, on main only
       UPLOAD: ${{ secrets.ASC_KEY_P8 != '' && github.ref == 'refs/heads/main' }}
     steps:
@@ -35,6 +36,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          [ -n "$AGENTD_TOKEN" ] || { echo "::error::secret AGENTD_TOKEN is missing; the app couldn't reach agentd"; exit 1; }
           key="$RUNNER_TEMP/AuthKey.p8"
           printf '%s' "$ASC_KEY_P8" > "$key"
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")

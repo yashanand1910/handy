@@ -1,15 +1,19 @@
 import Foundation
 
-/// A machine running agentd. The token lives in the Keychain under the host's id.
+/// Built into the app by CI (project.yml): the token every agentd shares, and machines to ask
+/// for the full list on first launch.
+enum Config {
+    static let token = Bundle.main.object(forInfoDictionaryKey: "HandyToken") as? String ?? ""
+    static let seeds = (Bundle.main.object(forInfoDictionaryKey: "HandySeeds") as? String ?? "")
+        .split(separator: " ").map(String.init)
+}
+
+/// A machine running agentd, as its /machines lists it.
 struct Host: Codable, Identifiable, Hashable {
-    var id = UUID()
     var name: String
     var url: String // e.g. https://handy-beam.yashanand.dev
-
-    var token: String {
-        get { Keychain.get(id.uuidString) }
-        nonmutating set { Keychain.set(newValue, for: id.uuidString) }
-    }
+    var online: Bool
+    var id: String { name }
 }
 
 struct Agent: Codable, Identifiable, Hashable {
@@ -23,23 +27,26 @@ struct Agent: Codable, Identifiable, Hashable {
     let activity: String?
     let done: Int
     let total: Int
+    let queued: [String]?
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
+    var busy: Bool { status != "idle" }
 }
 
 struct Window: Codable, Hashable {
     let target, session, name, path, command: String
 }
 
-struct HostState: Codable {
+struct HostState: Codable, Hashable {
     let host: String
     let sessions: [Agent]
     let windows: [Window]
     let repos: [String]
 }
 
-struct Message: Codable, Hashable {
+struct Message: Codable, Hashable, Identifiable {
+    let id: String
     let role: String // user | assistant | tool
     let text: String
 }
@@ -48,16 +55,34 @@ struct APIError: LocalizedError {
     let errorDescription: String?
 }
 
-struct API {
-    let host: Host
+/// One server-sent event from /events: "state" or "messages", with its JSON.
+struct Event {
+    let name: String
+    let data: Data
+}
 
-    func state() async throws -> HostState { try JSONDecoder().decode(HostState.self, from: await call("/state")) }
+struct API {
+    let url: String
+    init(host: Host) { url = host.url }
+    init(url: String) { self.url = url }
+
+    func machines() async throws -> [Host] { try JSONDecoder().decode([Host].self, from: await call("/machines", timeout: 10)) }
+
+    func state() async throws -> HostState { try JSONDecoder().decode(HostState.self, from: await call("/state", timeout: 15)) }
 
     func messages(_ id: String) async throws -> [Message] {
-        try JSONDecoder().decode([Message].self, from: await call("/sessions/\(id)/messages"))
+        try JSONDecoder().decode([Message].self, from: await call("/sessions/\(id)/messages", timeout: 15))
     }
 
-    func send(_ id: String, _ prompt: String) async throws { _ = try await call("/send", ["ID": id, "Prompt": prompt]) }
+    /// Returns whether agentd queued the reply until the current turn ends.
+    func send(_ id: String, _ prompt: String) async throws -> Bool {
+        let data = try await call("/send", ["ID": id, "Prompt": prompt], timeout: 20)
+        return (try? JSONDecoder().decode([String: Bool].self, from: data))?["queued"] ?? false
+    }
+
+    func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
+
+    func stop(_ id: String) async throws { _ = try await call("/stop", ["ID": id]) }
 
     func start(repo: String, prompt: String) async throws { _ = try await call("/new", ["Repo": repo, "Prompt": prompt]) }
 
@@ -68,39 +93,60 @@ struct API {
         _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label])
     }
 
-    private func call(_ path: String, _ body: [String: String]? = nil) async throws -> Data {
-        guard let url = URL(string: host.url + path) else { throw APIError(errorDescription: "Bad URL \(host.url)") }
-        var req = URLRequest(url: url, timeoutInterval: 60) // /new waits for nvim + avante to start
-        req.setValue("Bearer \(host.token)", forHTTPHeaderField: "Authorization")
+    /// Streams /events until the connection drops. agentd sends a comment every 15s, so a
+    /// 30s silence means the stream is dead.
+    func events(session: String? = nil) -> AsyncThrowingStream<Event, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var path = "/events"
+                    if let session { path += "?session=\(session)" }
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: request(path, timeout: 30))
+                    try check(resp, nil)
+                    var name = "message"
+                    // .lines skips the blank line that ends an event; agentd's data is one line.
+                    for try await line in bytes.lines {
+                        if let v = line.dropPrefix("event: ") {
+                            name = v
+                        } else if let v = line.dropPrefix("data: ") {
+                            continuation.yield(Event(name: name, data: Data(v.utf8)))
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func request(_ path: String, _ body: [String: String]? = nil, timeout: TimeInterval) throws -> URLRequest {
+        guard let u = URL(string: url + path) else { throw APIError(errorDescription: "Bad URL \(url)") }
+        var req = URLRequest(url: u, timeoutInterval: timeout)
+        req.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(body)
         }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        return req
+    }
+
+    private func check(_ resp: URLResponse, _ data: Data?) throws {
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw APIError(errorDescription: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+            let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            throw APIError(errorDescription: text.isEmpty ? "HTTP \(http.statusCode)" : text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+    }
+
+    // /new waits for nvim and avante to start, hence the long default
+    private func call(_ path: String, _ body: [String: String]? = nil, timeout: TimeInterval = 60) async throws -> Data {
+        let (data, resp) = try await URLSession.shared.data(for: request(path, body, timeout: timeout))
+        try check(resp, data)
         return data
     }
 }
 
-enum Keychain {
-    static func set(_ value: String, for key: String) {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key]
-        SecItemDelete(query as CFDictionary)
-        var add = query
-        add[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    static func get(_ key: String) -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-        ]
-        var out: AnyObject?
-        SecItemCopyMatching(query as CFDictionary, &out)
-        return (out as? Data).map { String(decoding: $0, as: UTF8.self) } ?? ""
-    }
+private extension String {
+    func dropPrefix(_ p: String) -> String? { hasPrefix(p) ? String(dropFirst(p.count)) : nil }
 }

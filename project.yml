@@ -32,6 +32,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION) # XcodeGen's default is a fixed 1.0 (1)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
+        # Single user: agentd's shared token is built in (CI secret AGENTD_TOKEN), and any of
+        # these machines lists the rest, so there's nothing to set up
+        HandyToken: ${AGENTD_TOKEN}
+        HandySeeds: https://handy-dev1.yashanand.dev https://handy-beam.yashanand.dev
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

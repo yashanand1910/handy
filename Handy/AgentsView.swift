@@ -9,14 +9,17 @@ struct AgentsView: View {
         NavigationStack {
             List {
                 if store.hosts.isEmpty {
-                    ContentUnavailableView("No machines yet", systemImage: "desktopcomputer",
-                                           description: Text("Add one in settings."))
+                    ContentUnavailableView {
+                        ProgressView()
+                    } description: {
+                        Text("Finding your machines")
+                    }
                 }
                 ForEach(store.hosts) { host in
-                    Section(host.name) {
-                        if let error = store.errors[host.id] {
-                            Label(error, systemImage: "wifi.slash").foregroundStyle(.secondary).font(.callout)
-                        } else if let state = store.states[host.id] {
+                    Section {
+                        if !host.online {
+                            Text("Offline").foregroundStyle(.tertiary)
+                        } else if let state = store.states[host.name] {
                             if state.sessions.isEmpty {
                                 Text("Nothing running. All quiet.").foregroundStyle(.secondary)
                             }
@@ -31,7 +34,18 @@ struct AgentsView: View {
                         } else {
                             ProgressView()
                         }
+                    } header: {
+                        HStack(spacing: 6) {
+                            Text(host.name)
+                            if host.online && store.offline(host) {
+                                Label("reconnecting", systemImage: "wifi.exclamationmark")
+                                    .labelStyle(.titleAndIcon).foregroundStyle(.orange)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .animation(.easeInOut, value: store.offline(host))
                     }
+                    .opacity(store.offline(host) ? 0.6 : 1)
                 }
             }
             .navigationTitle("Handy")
@@ -41,19 +55,14 @@ struct AgentsView: View {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New", systemImage: "plus") { showNew = true }.disabled(store.hosts.isEmpty)
+                    Button("New", systemImage: "plus") { showNew = true }.disabled(!store.hosts.contains(where: \.online))
                 }
             }
             .sheet(isPresented: $showNew) { NewView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .refreshable { await store.refresh() }
-            .task(id: store.hosts) { await LiveActivity.register(store.hosts) }
-            .task {
-                while !Task.isCancelled {
-                    await store.refresh()
-                    try? await Task.sleep(for: .seconds(3))
-                }
-            }
+            .task(id: store.hosts) { await LiveActivity.register(store.hosts.filter(\.online)) }
+            .animation(.default, value: store.states)
         }
     }
 }
