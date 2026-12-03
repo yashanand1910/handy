@@ -9,9 +9,10 @@ struct RichText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // The inner style wins, so the code block card goes before the GitHub preset
             StructuredText(markdown: text)
-                .textual.structuredTextStyle(.gitHub)
                 .textual.codeBlockStyle(CardCodeBlock())
+                .textual.structuredTextStyle(.gitHub)
                 .textual.textSelection(.enabled)
             ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
         }
@@ -113,12 +114,14 @@ struct LinkCard: View {
                         .foregroundStyle(.primary)
                     Text(url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
             }
             .padding(10)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(.plain)
         .task(id: url) { await load() }
     }
 
