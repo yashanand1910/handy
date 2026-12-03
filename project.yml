@@ -7,10 +7,6 @@ settings:
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: ${BUILD_NUMBER}
-  configs:
-    # Archive straight to an App Store profile: development signing needs a registered device
-    Release:
-      CODE_SIGN_IDENTITY: Apple Distribution
 targets:
   Handy:
     type: application
