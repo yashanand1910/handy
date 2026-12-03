@@ -5,7 +5,7 @@ on:
 
 jobs:
   ios:
-    runs-on: macos-15-intel # arm64 pool kept failing to acquire a runner (2026-12-02)
+    runs-on: macos-26 # App Store Connect needs the iOS 26 SDK (Xcode 26)
     env:
       DEVELOPMENT_TEAM: ${{ secrets.TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
