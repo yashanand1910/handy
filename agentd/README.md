@@ -4,14 +4,18 @@ Serves this machine's Claude sessions to [Handy](https://github.com/yashanand191
 iPhone/iPad app, and drives its Live Activity. Sessions are Claude Code chats in avante, in
 nvim, in tmux.
 
-- **Finding sessions:** running `claude` processes started with `--session-id` or `--resume`.
-  Walking up from each one gives its nvim (RPC socket) and its tmux pane.
-- **Status:** read from avante over nvim RPC. `working` while generating, `waiting` while a
-  permission prompt is open, else `idle`.
+- **Finding sessions:** Claude Code hooks (`agentd hook`, installed into
+  `~/.claude/settings.json`) report every session, however it was started, plus running
+  `claude` processes started with `--session-id` or `--resume`. Walking up from each process
+  gives its nvim (RPC socket) and its tmux pane.
+- **Status:** avante over nvim RPC when the session is in nvim, else the hooks (prompt, tool
+  use, permission request, stop), else the transcript.
 - **Messages, title and progress:** read from the transcript,
   `~/.claude/projects/*/<id>.jsonl`. Progress comes from the todo list.
-- **Replies:** submitted to the session's avante chat. A reply sent mid-turn is held until
-  the turn ends, because avante drops input while it's generating.
+- **Replies:** to the avante chat (nvim), pasted into the tmux pane (terminal `claude`), or,
+  for a closed session, a background `claude -p --resume`. A reply sent mid-turn is held
+  until the turn ends.
+- **Notifications:** when a session finishes or needs you, an alert you can reply to.
 - **New sessions:** start a chat in an nvim already open in the repo. If none is, agentd
   opens one in the repo's tmux window, or in a new window of the busiest session.
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes, and
@@ -59,6 +63,10 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
 | `POST /stop {"ID"}` | Interrupt the session's turn |
+| `POST /close {"ID"}` | End a running session; replying later resumes it |
+| `GET /history[?cwd=]` | Recent sessions, running or not, in one project or all |
+| `GET /releases` | Handy's GitHub releases (`v1.0.<build>`), newest first |
+| `POST /hook` | Claude Code hook events, from `agentd hook` |
 | `POST /seen` | The app was opened: finished sessions leave the Live Activity |
 | `POST /new {"Repo", "Prompt"}` | Start a session in a repo under `~/code` |
-| `POST /push {"Kind": "start" or "update", "Token", "Label"}` | The app's Live Activity push tokens |
+| `POST /push {"Kind": "device", "start" or "update", "Token", "Label"}` | The app's notification and Live Activity push tokens |

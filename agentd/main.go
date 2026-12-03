@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 var (
@@ -22,6 +23,17 @@ var (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7787", "listen address")
 	flag.Parse()
+	switch flag.Arg(0) {
+	case "hook": // run by Claude Code on session events
+		runHook()
+		return
+	case "install-hooks":
+		bin, _ := os.Executable()
+		if err := installHooks(bin); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	token := strings.TrimSpace(readFile(filepath.Join(confDir, "token")))
 	if token == "" {
@@ -43,8 +55,12 @@ func main() {
 	mux.HandleFunc("POST /new", d.handleNew)
 	mux.HandleFunc("POST /push", d.handlePush)
 	mux.HandleFunc("POST /seen", d.handleSeen)
+	mux.HandleFunc("POST /hook", d.handleHook)
 	mux.HandleFunc("POST /unqueue", d.handleUnqueue)
 	mux.HandleFunc("POST /stop", d.handleStop)
+	mux.HandleFunc("POST /close", d.handleClose)
+	mux.HandleFunc("GET /history", d.handleHistory)
+	mux.HandleFunc("GET /releases", d.handleReleases)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
 
@@ -54,10 +70,20 @@ func main() {
 			http.Error(w, "bad token", http.StatusUnauthorized)
 			return
 		}
+		noteClient(r.UserAgent())
 		mux.ServeHTTP(w, r)
 	}
 	log.Printf("agentd %q on %s", name, *addr)
 	log.Fatal(http.ListenAndServe(*addr, http.HandlerFunc(auth)))
+}
+
+// noteClient logs each app build the first time it connects ("Handy/23 CFNetwork/...").
+var clients sync.Map
+
+func noteClient(ua string) {
+	if _, seen := clients.LoadOrStore(ua, true); !seen {
+		log.Printf("client %s", ua)
+	}
 }
 
 func readFile(path string) string {

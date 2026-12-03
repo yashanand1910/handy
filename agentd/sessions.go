@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,8 +29,12 @@ type Agent struct {
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
 	Todos    []Todo   `json:"todos,omitempty"`
 	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
+	Updated  int64    `json:"updated"`        // transcript's last change, unix seconds
+	Frontend string   `json:"frontend"`       // nvim (avante) | terminal | background
 
 	socket string // the owning nvim's RPC socket, if any
+	pane   string // its tmux pane id, if any
+	pid    int    // the claude process
 }
 
 // name is how the app labels the session.
@@ -65,13 +70,14 @@ type daemon struct {
 	push    pushState
 	apns    *apnsClient
 	lastSum *Summary
-	status  map[string]string // session id -> status at the last push tick
-	unseen  map[string]string // sessions finished since the app was opened: id -> name
-	seen    bool              // the app was opened since the last push tick
+	hooks   map[string]*hookState // session id -> what its hooks said last
+	status  map[string]string     // session id -> status at the last push tick
+	unseen  map[string]string     // sessions finished since the app was opened: id -> name
+	seen    bool                  // the app was opened since the last push tick
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]string{}, status: map[string]string{}, unseen: map[string]string{}}
+	d := &daemon{name: name, queue: map[string][]string{}, status: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
 	d.loadPush()
 	d.apns = loadAPNs()
 	return d
@@ -202,42 +208,54 @@ func (d *daemon) sessions() []Agent {
 		paneByPid[p.pid] = p
 	}
 
-	seen := map[string]bool{}
+	// Candidates: claude processes started with a session id (avante, headless resumes), and
+	// any session the hooks have seen with its process still alive (e.g. claude in a terminal).
+	pids := map[string]int{}
+	for _, p := range procs {
+		if id := sessionID(p.args); id != "" && len(p.args) > 0 && strings.Contains(filepath.Base(p.args[0]), "claude") {
+			if _, dup := pids[id]; !dup {
+				pids[id] = p.pid
+			}
+		}
+	}
+	hooks := d.hookSessions()
+	for id, h := range hooks {
+		if _, ok := pids[id]; !ok && h.pid > 0 {
+			pids[id] = h.pid
+		}
+	}
+
 	avante := map[string]map[string]avanteChat{} // socket -> session id -> chat
 	type ranked struct {
 		Agent
 		mod time.Time
 	}
 	var list []ranked
-	for _, p := range procs {
-		id := sessionID(p.args)
-		if id == "" || seen[id] || !strings.Contains(filepath.Base(p.args[0]), "claude") {
-			continue
-		}
-		seen[id] = true
-		a := Agent{ID: id, Status: "idle"}
-		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", p.pid))
+	for id, pid := range pids {
+		a := Agent{ID: id, Status: "idle", pid: pid, Frontend: "background"}
+		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
 
 		// Walk up: the first nvim with a socket owns the chat, the first pane pid is its tmux pane.
-		for pid, depth := p.ppid, 0; pid > 1 && depth < 32; pid, depth = procs[pid].ppid, depth+1 {
-			if a.socket == "" && procs[pid].comm == "nvim" {
-				a.socket = nvimSocket(pid)
+		for p, depth := pid, 0; p > 1 && depth < 32; p, depth = procs[p].ppid, depth+1 {
+			if a.socket == "" && procs[p].comm == "nvim" {
+				a.socket = nvimSocket(p)
 			}
-			if pn, ok := paneByPid[pid]; ok {
-				a.Target = pn.target
+			if pn, ok := paneByPid[p]; ok {
+				a.Target, a.pane = pn.target, pn.id
 				a.Attach = "tmux attach -t " + pn.id
 				break
 			}
 		}
+		switch {
+		case a.socket != "":
+			a.Frontend = "nvim"
+		case a.pane != "":
+			a.Frontend = "terminal"
+		}
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
-		for i := len(t.messages) - 1; i >= 0; i-- {
-			if t.messages[i].Role != "tool" {
-				a.Last = t.messages[i].ID
-				break
-			}
-		}
+		a.Last, a.Updated = lastID(t.messages), t.mod.Unix()
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}
@@ -247,6 +265,7 @@ func (d *daemon) sessions() []Agent {
 			chats = avanteChats(a.socket)
 			avante[a.socket] = chats
 		}
+		h, hooked := hooks[id]
 		if c, ok := chats[id]; ok {
 			switch {
 			case c.Waiting:
@@ -254,8 +273,16 @@ func (d *daemon) sessions() []Agent {
 			case c.Generating:
 				a.Status = "working"
 			}
+		} else if hooked {
+			a.Status = h.status
+			if h.status == "working" && !t.midTurn && t.mod.After(h.at) {
+				a.Status = "idle" // interrupted: no Stop hook comes, but the transcript shows it
+			}
 		} else if t.midTurn && time.Since(t.mod) < 10*time.Minute {
-			a.Status = "working" // no avante chat to ask (e.g. claude outside nvim): trust the transcript
+			a.Status = "working" // nothing else to ask: trust the transcript
+		}
+		if hooked && h.activity != "" && a.Status != "idle" {
+			a.Activity = h.activity
 		}
 		if a.Status == "idle" {
 			a.Activity = ""
@@ -271,6 +298,16 @@ func (d *daemon) sessions() []Agent {
 	}
 	d.mu.Unlock()
 	return agents
+}
+
+// lastID is the newest user or assistant message, for unread.
+func lastID(msgs []Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "tool" {
+			return msgs[i].ID
+		}
+	}
+	return ""
 }
 
 func (d *daemon) find(id string) (Agent, bool) {
@@ -316,46 +353,6 @@ func indexOf(msgs []Message, id string) int {
 	return -1
 }
 
-func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
-	body, ok := decode(r)
-	id, prompt := body["ID"], strings.TrimSpace(body["Prompt"])
-	if !ok || id == "" || prompt == "" {
-		http.Error(w, "need ID and Prompt", http.StatusBadRequest)
-		return
-	}
-	a, ok := d.find(id)
-	if !ok || a.socket == "" {
-		http.Error(w, "session isn't running in nvim on this machine", http.StatusNotFound)
-		return
-	}
-	if a.Status != "idle" {
-		// avante drops input while generating, so hold it until the turn ends
-		d.mu.Lock()
-		d.queue[id] = append(d.queue[id], prompt)
-		d.mu.Unlock()
-		writeJSON(w, map[string]bool{"queued": true})
-		return
-	}
-	if err := avanteSend(a.socket, id, prompt); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
-	}
-	writeJSON(w, map[string]bool{"queued": false})
-}
-
-// handleStop interrupts the session's turn. Queued replies then go out as usual.
-func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
-	body, _ := decode(r)
-	a, ok := d.find(body["ID"])
-	if !ok || a.socket == "" {
-		http.Error(w, "session isn't running in nvim on this machine", http.StatusNotFound)
-		return
-	}
-	if err := avanteStop(a.socket); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-	}
-}
-
 // handleUnqueue drops a queued reply before it's delivered.
 func (d *daemon) handleUnqueue(w http.ResponseWriter, r *http.Request) {
 	body, _ := decode(r)
@@ -391,15 +388,21 @@ func (d *daemon) queueLoop() {
 		d.mu.Lock()
 		for id, prompts := range d.queue {
 			a, ok := running[id]
+			var err error
 			switch {
-			case !ok || a.socket == "":
-				delete(d.queue, id) // session ended
+			case !ok:
+				err = resume(id, prompts[0]) // closed (or a background turn ended): resume it
 			case a.Status == "idle":
-				if avanteSend(a.socket, id, prompts[0]) == nil {
-					if d.queue[id] = prompts[1:]; len(d.queue[id]) == 0 {
-						delete(d.queue, id)
-					}
+				err = deliver(a, prompts[0])
+			default:
+				continue
+			}
+			if err == nil {
+				if d.queue[id] = prompts[1:]; len(d.queue[id]) == 0 {
+					delete(d.queue, id)
 				}
+			} else if err != errHeld {
+				log.Printf("queued reply to %s: %v", id, err)
 			}
 		}
 		d.mu.Unlock()

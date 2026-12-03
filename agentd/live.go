@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -120,4 +121,50 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 	}
+}
+
+// Release is a published Handy build, from the handy repo's GitHub releases.
+type Release struct {
+	Tag   string `json:"tag"`
+	Build int    `json:"build"` // v1.0.<build>
+	Name  string `json:"name"`
+	Notes string `json:"notes"`
+	Date  string `json:"date"`
+}
+
+var releases struct {
+	sync.Mutex
+	list []Release
+	at   time.Time
+}
+
+// handleReleases lists Handy's releases, newest first, for the app's update banner and
+// release notes. CI publishes one once TestFlight has the build (gh is logged in here).
+func (d *daemon) handleReleases(w http.ResponseWriter, r *http.Request) {
+	releases.Lock()
+	defer releases.Unlock()
+	if time.Since(releases.at) > 5*time.Minute {
+		out, err := exec.Command("gh", "api", "repos/yashanand1910/handy/releases?per_page=50").Output()
+		var raw []struct {
+			Tag   string `json:"tag_name"`
+			Name  string `json:"name"`
+			Body  string `json:"body"`
+			Date  string `json:"published_at"`
+			Draft bool   `json:"draft"`
+		}
+		if err != nil || json.Unmarshal(out, &raw) != nil {
+			http.Error(w, "couldn't read releases", http.StatusBadGateway)
+			return
+		}
+		releases.list = []Release{}
+		for _, x := range raw {
+			build, err := strconv.Atoi(strings.TrimPrefix(x.Tag, "v1.0."))
+			if x.Draft || err != nil {
+				continue
+			}
+			releases.list = append(releases.list, Release{x.Tag, build, x.Name, x.Body, x.Date})
+		}
+		releases.at = time.Now()
+	}
+	writeJSON(w, releases.list)
 }

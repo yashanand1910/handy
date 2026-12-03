@@ -95,6 +95,19 @@ const stopLua = `require("avante.api").stop() return ""`
 
 func avanteStop(socket string) error { return runLua(socket, stopLua) }
 
+// Closing a chat stops its Claude process and closes the sidebar showing it.
+const closeLua = `
+local id = ...
+for _, s in pairs(require("avante").sidebars) do
+  if s.chat_history and s.chat_history.acp_session_id == id then
+    s:stop_acp_client()
+    pcall(function() s:close() end)
+    return ""
+  end
+end
+return "this chat is no longer open in nvim"
+`
+
 func avanteNew(socket, text string) error {
 	return runLua(socket, newLua, text)
 }

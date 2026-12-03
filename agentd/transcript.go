@@ -165,6 +165,8 @@ func (p *parser) feed(r *bufio.Reader) {
 					for i, b := range blocks(e.Message.Content) {
 						id := fmt.Sprintf("%s/%d", e.UUID, i)
 						switch {
+						case e.Type == "user" && b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted"):
+							t.midTurn = false // the turn ended without an end_turn
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
 							t.messages = append(t.messages, Message{id, "user", b.Text})
 							if t.prompt == "" {

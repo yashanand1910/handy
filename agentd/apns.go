@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,8 @@ type pushState struct {
 	Start   string    `json:"start"`   // app-wide push-to-start token
 	Update  string    `json:"update"`  // this machine's running activity, if any
 	Started time.Time `json:"started"` // when we last asked the phone to start one
+	Devices []string  `json:"devices"` // the app's tokens for ordinary notifications
+	URL     string    `json:"url"`     // how the app reaches this agentd, for replies from a notification
 }
 
 var stateFile = filepath.Join(home, ".local/state/agentd/push.json")
@@ -59,6 +62,11 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch body["Kind"] {
+	case "device":
+		if !slices.Contains(d.push.Devices, body["Token"]) {
+			d.push.Devices = append(d.push.Devices, body["Token"])
+		}
+		d.push.URL = "https://" + r.Host
 	case "start":
 		d.push.Start = body["Token"]
 	case "update":
@@ -67,7 +75,7 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 			d.lastSum = nil // send the current state to the new activity
 		}
 	default:
-		http.Error(w, "Kind is start or update", http.StatusBadRequest)
+		http.Error(w, "Kind is device, start or update", http.StatusBadRequest)
 		return
 	}
 	d.savePush()
@@ -75,20 +83,85 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 
 // track notes sessions that finish (busy, then idle) so the Live Activity keeps showing them
 // until the app is opened (POST /seen).
-func (d *daemon) track(agents []Agent) {
+func (d *daemon) track(agents []Agent) (notices []notice) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := map[string]string{}
 	for _, a := range agents {
 		now[a.ID] = a.Status
-		if a.Status == "idle" && d.status[a.ID] != "" && d.status[a.ID] != "idle" {
+		before := d.status[a.ID]
+		if a.Status == "idle" && before != "" && before != "idle" {
 			d.unseen[a.ID] = a.name()
+			notices = append(notices, notice{a, "finished"})
+		}
+		if a.Status == "waiting" && before != "waiting" {
+			notices = append(notices, notice{a, "waiting"})
 		}
 		if a.Status != "idle" {
 			delete(d.unseen, a.ID)
 		}
 	}
 	d.status = now
+	return notices
+}
+
+// notice is a session that just finished or started needing you: worth a notification.
+type notice struct {
+	a    Agent
+	kind string // finished | waiting
+}
+
+// notify sends a notice to every registered device, as a notification you can reply to
+// (category SESSION; the app's notification extension shows the chat).
+func (d *daemon) notify(n notice) {
+	d.mu.Lock()
+	devices, url := append([]string(nil), d.push.Devices...), d.push.URL
+	d.mu.Unlock()
+	body := n.a.Activity
+	if n.kind == "finished" {
+		body = lastReply(n.a.ID)
+	}
+	if body == "" {
+		body = map[string]string{"finished": "Finished", "waiting": "Needs you"}[n.kind]
+	}
+	payload := map[string]any{
+		"aps": map[string]any{
+			"alert": map[string]string{
+				"title":    firstLine(n.a.name()),
+				"subtitle": d.name + " · " + filepath.Base(n.a.Cwd),
+				"body":     body,
+			},
+			"sound":     "default",
+			"category":  "SESSION",
+			"thread-id": n.a.ID,
+		},
+		"host": d.name, "url": url, "session": n.a.ID, "kind": n.kind,
+	}
+	for _, t := range devices {
+		if err := d.apns.sendAs("alert", t, payload, true); err == errBadToken {
+			d.mu.Lock()
+			d.push.Devices = slices.DeleteFunc(d.push.Devices, func(x string) bool { return x == t })
+			d.savePush()
+			d.mu.Unlock()
+		} else if err != nil {
+			log.Printf("notify: %v", err)
+		}
+	}
+}
+
+// lastReply is the start of Claude's newest message, for a notification body.
+func lastReply(id string) string {
+	msgs := readTranscript(id).messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" {
+			s := strings.Join(strings.Fields(msgs[i].Text), " ")
+			if len(s) > 280 {
+				s = s[:280] + "…"
+			}
+			return s
+		}
+	}
+	return ""
 }
 
 func (d *daemon) handleSeen(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +220,9 @@ func (d *daemon) pushLoop() {
 	}
 	for range time.Tick(3 * time.Second) {
 		agents := d.sessions()
-		d.track(agents)
+		for _, n := range d.track(agents) {
+			go d.notify(n)
+		}
 
 		d.mu.Lock()
 		s := summarize(agents, d.unseen)
@@ -172,9 +247,10 @@ func (d *daemon) pushLoop() {
 			continue
 		}
 
-		// Alert (and wake the screen) only when a session starts needing you.
+		// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
+		// requires it), silently.
 		urgent := event == "start" || (last != nil && s.Waiting > last.Waiting)
-		err := d.apns.send(token, d.payload(event, s, urgent, seen), urgent)
+		err := d.apns.send(token, d.payload(event, s, event == "start", seen), urgent)
 
 		d.mu.Lock()
 		switch {
@@ -218,7 +294,7 @@ func (d *daemon) payload(event string, s Summary, alert, seen bool) map[string]a
 		if s.Waiting > 0 {
 			body = fmt.Sprintf("%d needs you: %s", s.Waiting, s.Title)
 		}
-		aps["alert"] = map[string]string{"title": d.name, "body": body}
+		aps["alert"] = map[string]string{"title": d.name, "body": body} // no sound: silent
 	}
 	return map[string]any{"aps": aps}
 }
@@ -285,6 +361,11 @@ func (c *apnsClient) token() (string, error) {
 }
 
 func (c *apnsClient) send(device string, payload any, urgent bool) error {
+	return c.sendAs("liveactivity", device, payload, urgent)
+}
+
+// sendAs pushes to one device: kind is liveactivity or alert (an ordinary notification).
+func (c *apnsClient) sendAs(kind, device string, payload any, urgent bool) error {
 	jwt, err := c.token()
 	if err != nil {
 		return err
@@ -292,8 +373,12 @@ func (c *apnsClient) send(device string, payload any, urgent bool) error {
 	body, _ := json.Marshal(payload)
 	req, _ := http.NewRequest("POST", "https://"+c.host+"/3/device/"+device, bytes.NewReader(body))
 	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-push-type", "liveactivity")
-	req.Header.Set("apns-topic", c.topic+".push-type.liveactivity")
+	req.Header.Set("apns-push-type", kind)
+	topic := c.topic
+	if kind == "liveactivity" {
+		topic += ".push-type.liveactivity"
+	}
+	req.Header.Set("apns-topic", topic)
 	req.Header.Set("apns-priority", map[bool]string{true: "10", false: "5"}[urgent])
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
