@@ -25,7 +25,7 @@ func TestTranscriptProgress(t *testing.T) {
 		tr.activity != "Fixing the race" || !tr.midTurn {
 		t.Fatalf("got %+v", tr)
 	}
-	if len(tr.messages) != 3 || tr.messages[2] != (Message{"tool", "Bash: Run tests"}) {
+	if len(tr.messages) != 3 || tr.messages[2].Role != "tool" || tr.messages[2].Text != "Bash: Run tests" {
 		t.Fatalf("messages %+v", tr.messages)
 	}
 }

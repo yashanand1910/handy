@@ -1,0 +1,100 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Machine is one agentd the app can reach: every Cloudflare tunnel named handy-<name>.
+type Machine struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Online bool   `json:"online"`
+}
+
+var machines struct {
+	sync.Mutex
+	list []Machine
+	at   time.Time
+}
+
+// handleMachines lists every machine, so the app finds new ones without setup. The tunnels
+// come from Cloudflare (cert.pem, shared via the private image); online = has connections.
+func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
+	machines.Lock()
+	defer machines.Unlock()
+	if time.Since(machines.at) > 30*time.Second {
+		out, err := exec.Command("cloudflared", "tunnel", "list", "--output", "json").Output()
+		var tunnels []struct {
+			Name        string `json:"name"`
+			Connections []any  `json:"connections"`
+		}
+		if err != nil || json.Unmarshal(out, &tunnels) != nil {
+			http.Error(w, "cloudflared tunnel list failed", http.StatusBadGateway)
+			return
+		}
+		// The app reached us as handy-<name>.<domain>
+		_, domain, _ := strings.Cut(r.Host, ".")
+		machines.list = []Machine{}
+		for _, t := range tunnels {
+			if name, ok := strings.CutPrefix(t.Name, "handy-"); ok {
+				machines.list = append(machines.list, Machine{name, "https://" + t.Name + "." + domain, len(t.Connections) > 0})
+			}
+		}
+		machines.at = time.Now()
+	}
+	writeJSON(w, machines.list)
+}
+
+// handleEvents streams server-sent events: "state" whenever this machine's state changes and,
+// with ?session=<id>, "messages" whenever that session's transcript does. A comment every
+// 15s keeps proxies from closing the idle stream.
+func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	session := r.URL.Query().Get("session")
+
+	var lastState, lastMsgs []byte
+	beat := time.Now()
+	tick := time.NewTicker(700 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		sent := false
+		emit := func(event string, v any, last *[]byte) {
+			b, _ := json.Marshal(v)
+			if !bytes.Equal(b, *last) {
+				fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+				*last, sent = b, true
+			}
+		}
+		emit("state", HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()}, &lastState)
+		if session != "" {
+			emit("messages", recentMessages(session), &lastMsgs)
+		}
+		if !sent && time.Since(beat) > 15*time.Second {
+			fmt.Fprint(w, ": beat\n\n")
+			sent = true
+		}
+		if sent {
+			beat = time.Now()
+			flusher.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+	}
+}

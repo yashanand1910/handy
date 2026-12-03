@@ -15,16 +15,17 @@ import (
 
 // Agent is one Claude session, as the app's Agent struct decodes it.
 type Agent struct {
-	ID       string `json:"id"`
-	Cwd      string `json:"cwd"`
-	Target   string `json:"target,omitempty"` // tmux session:window.pane
-	Title    string `json:"title,omitempty"`
-	Attach   string `json:"attach,omitempty"` // command Rootshell runs to land in the pane
-	Status   string `json:"status"`           // working | waiting | idle
-	Prompt   string `json:"prompt,omitempty"`
-	Activity string `json:"activity,omitempty"`
-	Done     int    `json:"done"`
-	Total    int    `json:"total"`
+	ID       string   `json:"id"`
+	Cwd      string   `json:"cwd"`
+	Target   string   `json:"target,omitempty"` // tmux session:window.pane
+	Title    string   `json:"title,omitempty"`
+	Attach   string   `json:"attach,omitempty"` // command Rootshell runs to land in the pane
+	Status   string   `json:"status"`           // working | waiting | idle
+	Prompt   string   `json:"prompt,omitempty"`
+	Activity string   `json:"activity,omitempty"`
+	Done     int      `json:"done"`
+	Total    int      `json:"total"`
+	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
 
 	socket string // the owning nvim's RPC socket, if any
 }
@@ -255,9 +256,12 @@ func (d *daemon) sessions() []Agent {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
 	agents := make([]Agent, len(list))
+	d.mu.Lock()
 	for i, r := range list {
 		agents[i] = r.Agent
+		agents[i].Queued = append([]string(nil), d.queue[r.ID]...)
 	}
+	d.mu.Unlock()
 	return agents
 }
 
@@ -275,14 +279,18 @@ func (d *daemon) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *daemon) handleMessages(w http.ResponseWriter, r *http.Request) {
-	msgs := readTranscript(r.PathValue("id")).messages
+	writeJSON(w, recentMessages(r.PathValue("id")))
+}
+
+func recentMessages(id string) []Message {
+	msgs := readTranscript(id).messages
 	if len(msgs) > 300 {
 		msgs = msgs[len(msgs)-300:]
 	}
 	if msgs == nil {
 		msgs = []Message{}
 	}
-	writeJSON(w, msgs)
+	return msgs
 }
 
 func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
@@ -302,11 +310,33 @@ func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		d.queue[id] = append(d.queue[id], prompt)
 		d.mu.Unlock()
+		writeJSON(w, map[string]bool{"queued": true})
 		return
 	}
 	if err := avanteSend(a.socket, id, prompt); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
 	}
+	writeJSON(w, map[string]bool{"queued": false})
+}
+
+// handleUnqueue drops a queued reply before it's delivered.
+func (d *daemon) handleUnqueue(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	id, prompt := body["ID"], strings.TrimSpace(body["Prompt"])
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	q := d.queue[id]
+	for i, p := range q {
+		if p == prompt {
+			d.queue[id] = append(q[:i:i], q[i+1:]...)
+			if len(d.queue[id]) == 0 {
+				delete(d.queue, id)
+			}
+			return
+		}
+	}
+	http.Error(w, "already sent", http.StatusConflict)
 }
 
 // queueLoop delivers queued replies once their session goes idle.

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 )
 
 type Message struct {
+	ID   string `json:"id"`   // stable: the transcript line's uuid, plus the block's index
 	Role string `json:"role"` // user | assistant | tool
 	Text string `json:"text"`
 }
@@ -27,6 +29,7 @@ type transcript struct {
 
 type entry struct {
 	Type        string `json:"type"`
+	UUID        string `json:"uuid"`
 	IsMeta      bool   `json:"isMeta"`
 	IsSidechain bool   `json:"isSidechain"`
 	Cwd         string `json:"cwd"`
@@ -123,18 +126,19 @@ func parseTranscript(r *bufio.Reader) transcript {
 					if e.Cwd != "" {
 						t.cwd = e.Cwd
 					}
-					for _, b := range blocks(e.Message.Content) {
+					for i, b := range blocks(e.Message.Content) {
+						id := fmt.Sprintf("%s/%d", e.UUID, i)
 						switch {
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
-							t.messages = append(t.messages, Message{"user", b.Text})
+							t.messages = append(t.messages, Message{id, "user", b.Text})
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
-							t.messages = append(t.messages, Message{"assistant", b.Text})
+							t.messages = append(t.messages, Message{id, "assistant", b.Text})
 						case e.Type == "assistant" && b.Type == "tool_use":
 							lastTool = toolSummary(b)
-							t.messages = append(t.messages, Message{"tool", lastTool})
+							t.messages = append(t.messages, Message{id, "tool", lastTool})
 							switch b.Name {
 							case "TodoWrite":
 								var in struct {
