@@ -26,7 +26,8 @@ type Agent struct {
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
-	Last     string   `json:"last,omitempty"`   // newest user or assistant message, for unread
+	Todos    []Todo   `json:"todos,omitempty"`
+	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
 
 	socket string // the owning nvim's RPC socket, if any
 }
@@ -230,7 +231,7 @@ func (d *daemon) sessions() []Agent {
 		}
 
 		t := readTranscript(id)
-		a.Title, a.Prompt, a.Activity, a.Done, a.Total = t.title, t.prompt, t.activity, t.done, t.total
+		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
 		for i := len(t.messages) - 1; i >= 0; i-- {
 			if t.messages[i].Role != "tool" {
 				a.Last = t.messages[i].ID

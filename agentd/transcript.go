@@ -23,6 +23,7 @@ type Message struct {
 type transcript struct {
 	cwd, title, prompt, activity string
 	done, total                  int
+	todos                        []Todo
 	midTurn                      bool // the last assistant message didn't end the turn
 	messages                     []Message
 	mod                          time.Time
@@ -51,6 +52,12 @@ type block struct {
 }
 
 type task struct{ subject, active, status string }
+
+// Todo is one item of the session's todo list, for the app's progress card.
+type Todo struct {
+	Text   string `json:"text"`   // the active form while in progress
+	Status string `json:"status"` // pending | in_progress | completed
+}
 
 var (
 	cacheMu sync.Mutex
@@ -225,6 +232,14 @@ func (p *parser) result() transcript {
 		}
 	}
 	t.total = len(todos)
+	t.todos = nil
+	for _, td := range todos {
+		text := td.subject
+		if td.status == "in_progress" && td.active != "" {
+			text = td.active
+		}
+		t.todos = append(t.todos, Todo{text, td.status})
+	}
 	for _, td := range todos {
 		switch td.status {
 		case "completed":

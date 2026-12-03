@@ -26,7 +26,7 @@ func TestTranscriptProgress(t *testing.T) {
 `
 	tr := parseTranscript(bufio.NewReader(strings.NewReader(jsonl)))
 	if tr.title != "Flaky test" || tr.prompt != "fix the flake" || tr.done != 1 || tr.total != 3 ||
-		tr.activity != "Fixing the race" || !tr.midTurn {
+		tr.activity != "Fixing the race" || !tr.midTurn || len(tr.todos) != 3 || tr.todos[1] != (Todo{"Fixing the race", "in_progress"}) {
 		t.Fatalf("got %+v", tr)
 	}
 	if len(tr.messages) != 3 || tr.messages[2].Role != "tool" || tr.messages[2].Text != "Bash: Run tests" {
