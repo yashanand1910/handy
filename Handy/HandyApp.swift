@@ -7,10 +7,21 @@ struct HandyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AgentsView()
-                .environment(store)
+            Group {
+                switch Demo.screen {
+                case "chat", "busy":
+                    NavigationStack { ChatView(host: Demo.host, agentID: "s1") }
+                default:
+                    AgentsView()
+                }
+            }
+            .environment(store)
         }
         .onChange(of: scenePhase, initial: true) {
+            if let screen = Demo.screen {
+                store.loadDemo(busy: screen == "busy")
+                return
+            }
             switch scenePhase {
             case .active:
                 store.activate()

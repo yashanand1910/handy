@@ -29,10 +29,16 @@ struct Agent: Codable, Identifiable, Hashable {
     let total: Int
     let queued: [String]?
     let last: String? // newest user or assistant message id
+    let todos: [Todo]?
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
     var busy: Bool { status != "idle" }
+}
+
+struct Todo: Codable, Hashable {
+    let text: String
+    let status: String // pending | in_progress | completed
 }
 
 struct Window: Codable, Hashable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import Textual
 
 /// A reply on its way. It shows as a bubble the moment you tap send, then follows the reply
 /// until it lands in the transcript: sending, queued (Claude is mid-turn), delivered, or
@@ -27,7 +28,7 @@ struct ChatView: View {
     @State private var olderDone = false
     @State private var loadingOlder = false
     @State private var collapsed = false
-    @FocusState private var typing: Bool
+    @State private var typing = false
 
     private var agent: Agent? { store.states[host.name]?.sessions.first { $0.id == agentID } }
     private var messages: [Message] { store.messages[agentID] ?? [] }
@@ -48,21 +49,16 @@ struct ChatView: View {
                         ProgressView().frame(maxWidth: .infinity)
                             .onAppear { Task { await loadOlder(proxy) } }
                     }
-                    ForEach(messages) { m in
-                        if m.id == divider { NewDivider() }
-                        MessageView(message: m).id(m.id)
+                    ForEach(rows) { row in
+                        if row.id == divider { NewDivider() }
+                        RowView(row: row, running: agent?.busy == true && row.id == rows.last?.id)
+                            .id(row.id)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 14)), removal: .opacity))
                     }
                     ForEach(outbox) { item in
                         OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
                                      remove: { Task { await remove(item) } })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    if let agent, agent.busy {
-                        HStack(spacing: 6) {
-                            StatusText(status: agent.status)
-                            if let a = agent.activity { Text(a).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
-                        }
-                        .transition(.opacity)
                     }
                     Color.clear.frame(height: 1).id("end")
                         .onAppear { atBottom = true; markSeen() }
@@ -70,6 +66,7 @@ struct ChatView: View {
                 }
                 .padding()
                 .animation(.spring(duration: 0.35), value: outbox)
+                .animation(positioned ? .spring(duration: 0.4) : nil, value: messages.count)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -94,6 +91,7 @@ struct ChatView: View {
             .animation(.snappy, value: atBottom)
             .animation(.snappy, value: unseen.count)
             .onAppear {
+                if Demo.screen == "busy" { draft = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
                 if !messages.isEmpty { position(proxy) } else if !canSend { positioned = true } // nothing to wait for
             }
             .onChange(of: messages) { old, new in
@@ -107,7 +105,17 @@ struct ChatView: View {
             }
             .onChange(of: outbox.count) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .bottom) { collapsed ? AnyView(collapsedBar) : AnyView(composer) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                    ProgressCard(agent: agent)
+                        .padding(.horizontal)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if collapsed { collapsedBar } else { composer }
+            }
+            .animation(.spring(duration: 0.35), value: agent?.busy)
+        }
         .navigationTitle(agent?.name ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -148,10 +156,16 @@ struct ChatView: View {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(placeholder, text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($typing)
+                MarkdownEditor(text: $draft, focused: $typing)
+                    .overlay(alignment: .topLeading) {
+                        if draft.isEmpty {
+                            Text(placeholder).foregroundStyle(.tertiary)
+                                .padding(.horizontal, 6).padding(.vertical, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 if agent?.busy == true {
                     Button {
                         Task { await stop() }
@@ -347,9 +361,7 @@ struct OutgoingView: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
                 Spacer(minLength: 40)
-                Text(item.text)
-                    .padding(10)
-                    .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                UserBubble(text: item.text, tint: tint)
                     .opacity(item.phase == .sending ? 0.6 : 1)
             }
             HStack(spacing: 8) {
@@ -387,30 +399,188 @@ struct OutgoingView: View {
     }
 }
 
-struct MessageView: View {
-    let message: Message
+/// The chat as rows: a message, or a run of tool calls folded into one line.
+struct Row: Identifiable, Equatable {
+    let id: String
+    let role: String // user | assistant | tools
+    let messages: [Message]
+}
+
+extension ChatView {
+    var rows: [Row] {
+        var out: [Row] = []
+        for m in messages {
+            if m.role == "tool", let last = out.last, last.role == "tools" {
+                out[out.count - 1] = Row(id: last.id, role: "tools", messages: last.messages + [m])
+            } else {
+                out.append(Row(id: m.id, role: m.role == "tool" ? "tools" : m.role, messages: [m]))
+            }
+        }
+        return out
+    }
+}
+
+struct RowView: View {
+    let row: Row
+    let running: Bool
 
     var body: some View {
-        switch message.role {
+        switch row.role {
         case "user":
             HStack {
-                Spacer(minLength: 40)
-                Text(message.text)
-                    .padding(10)
-                    .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                Spacer(minLength: 48)
+                UserBubble(text: row.messages[0].text, tint: .accentColor)
             }
-        case "tool":
-            Label(message.text, systemImage: "circle.dotted")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
+        case "tools":
+            ToolsView(tools: row.messages, running: running)
         default:
-            Text(markdown(message.text)).textSelection(.enabled)
+            RichText(text: row.messages[0].text)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                }
+        }
+    }
+}
+
+struct UserBubble: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        InlineText(markdown: text)
+            .textual.textSelection(.enabled)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// Tool calls ("Bash: Run tests") folded into "N steps", expandable, each with an icon.
+struct ToolsView: View {
+    let tools: [Message]
+    let running: Bool
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: running ? "gearshape.2" : "checkmark.circle")
+                        .symbolEffect(.rotate, isActive: running)
+                    Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if tools.count > 1 {
+                        Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(tools.count == 1)
+            if open {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(tools) { t in
+                        Label(t.text, systemImage: Self.icon(t.text))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                .padding(.leading, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
     }
 
-    private func markdown(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(s)
+    static func icon(_ summary: String) -> String {
+        let tool = summary.prefix { $0 != ":" }
+        switch tool {
+        case "Bash": return "terminal"
+        case "Read": return "doc.text"
+        case "Edit", "Write", "MultiEdit", "NotebookEdit": return "pencil"
+        case "Grep", "Glob": return "magnifyingglass"
+        case "WebFetch", "WebSearch": return "globe"
+        case "Agent", "Task": return "person.2"
+        case "TodoWrite", "TaskCreate", "TaskUpdate": return "checklist"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+}
+
+/// The current turn, pinned above the reply box: what Claude is doing and its todo list.
+struct ProgressCard: View {
+    let agent: Agent
+    @State private var open = false
+
+    private var todos: [Todo] { agent.todos ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    if agent.status == "waiting" {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                            .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
+                    } else if agent.busy {
+                        Image(systemName: "sparkle").foregroundStyle(.tint)
+                            .symbolEffect(.breathe)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(agent.status == "waiting" ? "Needs you" : agent.busy ? "Working" : "Paused")
+                            .font(.subheadline.weight(.semibold))
+                        if let a = agent.activity, !a.isEmpty {
+                            Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .contentTransition(.opacity)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if agent.total > 0 {
+                        Gauge(value: Double(agent.done), in: 0...Double(agent.total)) {
+                            Text("\(agent.done)/\(agent.total)").font(.caption2.monospacedDigit())
+                        }
+                        .gaugeStyle(.accessoryCircularCapacity)
+                        .scaleEffect(0.6)
+                        .frame(width: 34, height: 34)
+                        .tint(.accentColor)
+                    }
+                    if !todos.isEmpty {
+                        Image(systemName: "chevron.up").font(.caption).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(todos.isEmpty)
+            if open {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: t.status == "completed" ? "checkmark.circle.fill" : t.status == "in_progress" ? "circle.dotted.circle" : "circle")
+                                .foregroundStyle(t.status == "completed" ? Color.green : t.status == "in_progress" ? Color.accentColor : Color.secondary)
+                            Text(t.text)
+                                .strikethrough(t.status == "completed")
+                                .foregroundStyle(t.status == "completed" ? .secondary : .primary)
+                        }
+                        .font(.caption)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(agent.status == "waiting" ? Color.orange.opacity(0.6) : Color(.separator).opacity(0.4)))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        .animation(.snappy, value: agent.activity)
+        .animation(.snappy, value: agent.done)
     }
 }

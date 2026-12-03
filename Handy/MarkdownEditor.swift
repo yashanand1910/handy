@@ -1,0 +1,112 @@
+import SwiftUI
+import UIKit
+
+/// The reply box: a text view that styles Markdown as you type (headings, bold, italic, code,
+/// lists, quotes, links) and grows up to a few lines before scrolling.
+struct MarkdownEditor: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    var maxLines: CGFloat = 6
+
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.font = .preferredFont(forTextStyle: .body)
+        v.adjustsFontForContentSizeCategory = true
+        v.backgroundColor = .clear
+        v.isScrollEnabled = false
+        v.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
+        v.textContainer.lineFragmentPadding = 0
+        v.delegate = context.coordinator
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        v.text = text
+        MarkdownHighlighter.apply(to: v)
+        return v
+    }
+
+    func updateUIView(_ v: UITextView, context: Context) {
+        context.coordinator.parent = self
+        if v.text != text {
+            v.text = text
+            MarkdownHighlighter.apply(to: v)
+        }
+        if focused != v.isFirstResponder {
+            DispatchQueue.main.async { _ = focused ? v.becomeFirstResponder() : v.resignFirstResponder() }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 300
+        let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        let cap = (uiView.font?.lineHeight ?? 20) * maxLines + 16
+        let scroll = fit.height > cap
+        if uiView.isScrollEnabled != scroll { DispatchQueue.main.async { uiView.isScrollEnabled = scroll } }
+        return CGSize(width: width, height: min(fit.height, cap))
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: MarkdownEditor
+        init(_ parent: MarkdownEditor) { self.parent = parent }
+
+        func textViewDidChange(_ v: UITextView) {
+            MarkdownHighlighter.apply(to: v)
+            parent.text = v.text
+        }
+
+        func textViewDidBeginEditing(_ v: UITextView) { if !parent.focused { parent.focused = true } }
+        func textViewDidEndEditing(_ v: UITextView) { if parent.focused { parent.focused = false } }
+    }
+}
+
+enum MarkdownHighlighter {
+    private static func rx(_ p: String, _ o: NSRegularExpression.Options = [.anchorsMatchLines]) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: p, options: o)
+    }
+
+    private static let heading = rx(#"^#{1,6} .*$"#)
+    private static let bold = rx(#"\*\*[^*\n]+\*\*|__[^_\n]+__"#)
+    private static let italic = rx(#"(?<![*\w])\*[^*\n]+\*(?![*\w])|(?<![_\w])_[^_\n]+_(?![_\w])"#)
+    private static let strike = rx(#"~~[^~\n]+~~"#)
+    private static let code = rx(#"`[^`\n]+`"#)
+    private static let fence = rx("```[\\s\\S]*?(```|\\z)", [])
+    private static let list = rx(#"^\s*([-*+]|\d+[.)])(?= )"#)
+    private static let quote = rx(#"^>.*$"#)
+    private static let link = rx(#"\[[^\]\n]+\]\([^)\n]+\)"#)
+
+    /// Restyles the whole text. Replies are short, so a full pass per keystroke is cheap.
+    static func apply(to v: UITextView) {
+        let s = v.textStorage
+        let all = NSRange(location: 0, length: s.length)
+        let body = UIFont.preferredFont(forTextStyle: .body)
+        let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.92, weight: .regular)
+        let selection = v.selectedRange
+        let text = s.string
+
+        s.beginEditing()
+        s.setAttributes([.font: body, .foregroundColor: UIColor.label], range: all)
+        func each(_ r: NSRegularExpression, _ f: (NSRange) -> Void) {
+            r.enumerateMatches(in: text, range: all) { m, _, _ in if let m { f(m.range) } }
+        }
+        each(heading) { s.addAttributes([.font: UIFont.systemFont(ofSize: body.pointSize * 1.1, weight: .bold), .foregroundColor: UIColor.tintColor], range: $0) }
+        each(bold) { s.addAttribute(.font, value: body.withTraits(.traitBold), range: $0) }
+        each(italic) { s.addAttribute(.font, value: body.withTraits(.traitItalic), range: $0) }
+        each(strike) { s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: $0) }
+        each(list) { s.addAttributes([.foregroundColor: UIColor.tintColor, .font: body.withTraits(.traitBold)], range: $0) }
+        each(quote) { s.addAttributes([.foregroundColor: UIColor.secondaryLabel, .font: body.withTraits(.traitItalic)], range: $0) }
+        each(link) { s.addAttribute(.foregroundColor, value: UIColor.link, range: $0) }
+        let codeStyle: [NSAttributedString.Key: Any] = [.font: mono, .foregroundColor: UIColor.systemPink, .backgroundColor: UIColor.tertiarySystemFill]
+        each(code) { s.addAttributes(codeStyle, range: $0) }
+        each(fence) { s.addAttributes(codeStyle, range: $0) }
+        s.endEditing()
+
+        v.selectedRange = selection
+        v.typingAttributes = [.font: body, .foregroundColor: UIColor.label]
+    }
+}
+
+private extension UIFont {
+    func withTraits(_ t: UIFontDescriptor.SymbolicTraits) -> UIFont {
+        fontDescriptor.withSymbolicTraits(fontDescriptor.symbolicTraits.union(t)).map { UIFont(descriptor: $0, size: pointSize) } ?? self
+    }
+}

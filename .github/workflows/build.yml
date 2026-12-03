@@ -59,3 +59,36 @@ jobs:
           codesign -d --entitlements - build/ipa/Payload/Handy.app 2>/dev/null | tee build/entitlements.txt
           grep -q aps-environment build/entitlements.txt || { echo "::error::push entitlement missing"; exit 1; }
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build "${auth[@]}"
+
+  # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, so
+  # changes can be checked before a build reaches the phone. Artifact: screens.
+  screens:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen
+      - name: Build for the simulator
+        run: |
+          xcodebuild -quiet -project Handy.xcodeproj -scheme Handy -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Screenshot
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          echo "device $udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
+          xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/Handy.app
+          mkdir -p shots
+          for mode in light dark; do
+            xcrun simctl ui "$udid" appearance $mode
+            for screen in list chat busy; do
+              xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
+              sleep 6
+              xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: shots

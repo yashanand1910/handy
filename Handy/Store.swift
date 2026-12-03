@@ -186,6 +186,15 @@ final class Store {
         if next != stale { stale = next }
     }
 
+    /// Fills the store with Demo data instead of connecting (CI screenshots).
+    func loadDemo(busy: Bool) {
+        hosts = [Demo.host]
+        states = ["dev1": Demo.state(busy: busy)]
+        messages = ["s1": Demo.messages]
+        seen = ["s1": "m6", "s2": "x1"]
+        connected = ["dev1"]
+    }
+
     /// Lands in the agent's tmux pane via the "Handy <host>" Shortcut, which opens the host's
     /// Rootshell profile with the Shortcut input as its command.
     func jump(_ agent: Agent, on host: Host) {
