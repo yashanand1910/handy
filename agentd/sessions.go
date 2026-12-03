@@ -29,6 +29,16 @@ type Agent struct {
 	socket string // the owning nvim's RPC socket, if any
 }
 
+// name is how the app labels the session.
+func (a Agent) name() string {
+	for _, s := range []string{a.Title, a.Prompt, filepath.Base(a.Cwd)} {
+		if s != "" {
+			return s
+		}
+	}
+	return a.ID
+}
+
 type Window struct {
 	Target  string `json:"target"`
 	Session string `json:"session"`
@@ -52,10 +62,13 @@ type daemon struct {
 	push    pushState
 	apns    *apnsClient
 	lastSum *Summary
+	status  map[string]string // session id -> status at the last push tick
+	unseen  map[string]string // sessions finished since the app was opened: id -> name
+	seen    bool              // the app was opened since the last push tick
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]string{}}
+	d := &daemon{name: name, queue: map[string][]string{}, status: map[string]string{}, unseen: map[string]string{}}
 	d.loadPush()
 	d.apns = loadAPNs()
 	return d

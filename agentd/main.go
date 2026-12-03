@@ -42,6 +42,7 @@ func main() {
 	mux.HandleFunc("POST /send", d.handleSend)
 	mux.HandleFunc("POST /new", d.handleNew)
 	mux.HandleFunc("POST /push", d.handlePush)
+	mux.HandleFunc("POST /seen", d.handleSeen)
 
 	auth := func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

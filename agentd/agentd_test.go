@@ -45,3 +45,16 @@ func TestAPNsJWT(t *testing.T) {
 		t.Fatal("bad ES256 signature")
 	}
 }
+
+func TestFinishedUntilSeen(t *testing.T) {
+	d := newDaemon("t")
+	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "working"}, {ID: "b", Status: "idle"}})
+	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "idle"}, {ID: "b", Status: "idle"}})
+	if s := summarize([]Agent{{ID: "a", Status: "idle"}}, d.unseen); s.Finished != 1 || s.Title != "Fix flake" {
+		t.Fatalf("after finishing: %+v", s)
+	}
+	d.handleSeen(nil, nil)
+	if !d.seen || len(d.unseen) != 0 {
+		t.Fatalf("after seen: %v %v", d.seen, d.unseen)
+	}
+}

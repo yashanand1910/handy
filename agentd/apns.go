@@ -22,12 +22,13 @@ import (
 
 // Summary is the Live Activity's ContentState (Handy's AgentsAttributes.ContentState).
 type Summary struct {
-	Working int    `json:"working"`
-	Waiting int    `json:"waiting"`
-	Title   string `json:"title"`
-	Step    string `json:"step"`
-	Done    int    `json:"done"`
-	Total   int    `json:"total"`
+	Working  int    `json:"working"`
+	Waiting  int    `json:"waiting"`
+	Finished int    `json:"finished"` // finished since the app was last opened
+	Title    string `json:"title"`
+	Step     string `json:"step"`
+	Done     int    `json:"done"`
+	Total    int    `json:"total"`
 }
 
 // pushState is what the app registered via /push, kept across restarts.
@@ -72,7 +73,34 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 	d.savePush()
 }
 
-func summarize(agents []Agent) Summary {
+// track notes sessions that finish (busy, then idle) so the Live Activity keeps showing them
+// until the app is opened (POST /seen).
+func (d *daemon) track(agents []Agent) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := map[string]string{}
+	for _, a := range agents {
+		now[a.ID] = a.Status
+		if a.Status == "idle" && d.status[a.ID] != "" && d.status[a.ID] != "idle" {
+			d.unseen[a.ID] = a.name()
+		}
+		if a.Status != "idle" {
+			delete(d.unseen, a.ID)
+		}
+	}
+	d.status = now
+}
+
+func (d *daemon) handleSeen(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.unseen) > 0 {
+		d.unseen = map[string]string{}
+		d.seen = true
+	}
+}
+
+func summarize(agents []Agent, unseen map[string]string) Summary {
 	var s Summary
 	var lead *Agent
 	for i := range agents {
@@ -98,23 +126,35 @@ func summarize(agents []Agent) Summary {
 		s.Title = firstLine(s.Title)
 		s.Step, s.Done, s.Total = lead.Activity, lead.Done, lead.Total
 	}
+	s.Finished = len(unseen)
+	if lead == nil {
+		for _, a := range agents { // newest finished session leads
+			if t, ok := unseen[a.ID]; ok {
+				s.Title = firstLine(t)
+				break
+			}
+		}
+	}
 	return s
 }
 
 // pushLoop starts this machine's Live Activity when a session gets busy, keeps it current,
-// and ends it once everything is idle.
+// and ends it once everything is idle and the app has seen what finished.
 func (d *daemon) pushLoop() {
 	if d.apns == nil {
 		log.Printf("no APNs key in %s, Live Activity off", confDir)
 		return
 	}
 	for range time.Tick(3 * time.Second) {
-		s := summarize(d.sessions())
-		active := s.Working+s.Waiting > 0
+		agents := d.sessions()
+		d.track(agents)
 
 		d.mu.Lock()
-		p, last := d.push, d.lastSum
+		s := summarize(agents, d.unseen)
+		p, last, seen := d.push, d.lastSum, d.seen
+		d.seen = false
 		d.mu.Unlock()
+		active := s.Working+s.Waiting+s.Finished > 0
 		if last != nil && *last == s {
 			continue
 		}
@@ -134,7 +174,7 @@ func (d *daemon) pushLoop() {
 
 		// Alert (and wake the screen) only when a session starts needing you.
 		urgent := event == "start" || (last != nil && s.Waiting > last.Waiting)
-		err := d.apns.send(token, d.payload(event, s, urgent), urgent)
+		err := d.apns.send(token, d.payload(event, s, urgent, seen), urgent)
 
 		d.mu.Lock()
 		switch {
@@ -155,7 +195,8 @@ func (d *daemon) pushLoop() {
 	}
 }
 
-func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
+// payload builds the APNs body. seen: the app was just opened, so an ending activity goes now.
+func (d *daemon) payload(event string, s Summary, alert, seen bool) map[string]any {
 	aps := map[string]any{
 		"timestamp":     time.Now().Unix(),
 		"event":         event,
@@ -166,7 +207,11 @@ func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
 		aps["attributes-type"] = "AgentsAttributes"
 		aps["attributes"] = map[string]string{"host": d.name}
 	case "end":
-		aps["dismissal-date"] = time.Now().Add(15 * time.Minute).Unix()
+		dismiss := time.Now()
+		if !seen {
+			dismiss = dismiss.Add(15 * time.Minute)
+		}
+		aps["dismissal-date"] = dismiss.Unix()
 	}
 	if alert {
 		body := s.Title
