@@ -53,8 +53,10 @@ func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleEvents streams server-sent events: "state" whenever this machine's state changes and,
-// with ?session=<id>, "messages" whenever that session's transcript does. A comment every
-// 15s keeps proxies from closing the idle stream.
+// with ?session=<id>, "messages" whenever that session's transcript grows. Messages go as
+// {reset, messages}: only the ones after the last sent (or after ?after=<id>, what the app
+// already has); reset with the newest page when that id is unknown. A comment every 15s
+// keeps proxies from closing the idle stream.
 func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -64,9 +66,9 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
-	session := r.URL.Query().Get("session")
+	session, after := r.URL.Query().Get("session"), r.URL.Query().Get("after")
 
-	var lastState, lastMsgs []byte
+	var lastState, lastOld []byte
 	beat := time.Now()
 	tick := time.NewTicker(700 * time.Millisecond)
 	defer tick.Stop()
@@ -80,8 +82,29 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		emit("state", HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()}, &lastState)
-		if session != "" {
-			emit("messages", recentMessages(session), &lastMsgs)
+		if session != "" && !r.URL.Query().Has("after") {
+			// Build 16 and older: the whole recent list each time
+			b, _ := json.Marshal(tail(readTranscript(session).messages, 300))
+			if !bytes.Equal(b, lastOld) {
+				fmt.Fprintf(w, "event: messages\ndata: %s\n\n", b)
+				lastOld, sent = b, true
+			}
+		} else if session != "" {
+			msgs := readTranscript(session).messages
+			reset, i := false, indexOf(msgs, after)
+			if i < 0 {
+				reset, msgs = true, tail(msgs, pageSize)
+			} else {
+				msgs = msgs[i+1:]
+			}
+			if reset || len(msgs) > 0 {
+				b, _ := json.Marshal(map[string]any{"reset": reset, "messages": tail(msgs, len(msgs))})
+				fmt.Fprintf(w, "event: messages\ndata: %s\n\n", b)
+				sent = true
+				if len(msgs) > 0 {
+					after = msgs[len(msgs)-1].ID
+				}
+			}
 		}
 		if !sent && time.Since(beat) > 15*time.Second {
 			fmt.Fprint(w, ": beat\n\n")

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,6 +61,7 @@ type cached struct {
 	size int64
 	mod  time.Time
 	t    transcript
+	p    *parser
 }
 
 func transcriptPath(id string) string {
@@ -73,7 +75,8 @@ func transcriptPath(id string) string {
 	return m[0]
 }
 
-// readTranscript parses a session's transcript, reusing the last parse while the file is unchanged.
+// readTranscript parses a session's transcript. When the file has only grown since the last
+// read, it parses just the new part.
 func readTranscript(id string) transcript {
 	path := transcriptPath(id)
 	st, err := os.Stat(path)
@@ -81,32 +84,58 @@ func readTranscript(id string) transcript {
 		return transcript{}
 	}
 	cacheMu.Lock()
+	defer cacheMu.Unlock()
 	c, ok := cache[path]
-	cacheMu.Unlock()
 	if ok && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
 		return c.t
+	}
+	if !ok || st.Size() < c.p.offset {
+		c = cached{p: &parser{tasks: map[string]*task{}}}
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return transcript{}
 	}
 	defer f.Close()
-	t := parseTranscript(bufio.NewReaderSize(f, 1<<20))
-	t.mod = st.ModTime()
-	cacheMu.Lock()
-	cache[path] = cached{st.Size(), st.ModTime(), t}
-	cacheMu.Unlock()
-	return t
+	f.Seek(c.p.offset, io.SeekStart)
+	c.p.feed(bufio.NewReaderSize(f, 1<<20))
+	c.size, c.mod = st.Size(), st.ModTime()
+	c.t = c.p.result()
+	c.t.mod = st.ModTime()
+	cache[path] = c
+	return c.t
+}
+
+// parser reads a transcript a chunk at a time, so a session that's mid-turn costs only its
+// new lines, not a re-read of the whole (often tens of MB) file.
+type parser struct {
+	t         transcript
+	todos     []task           // TodoWrite replaces the whole list
+	tasks     map[string]*task // TaskCreate/TaskUpdate edit it by id
+	taskOrder []string
+	lastTool  string
+	offset    int64 // bytes consumed: complete lines only
 }
 
 func parseTranscript(r *bufio.Reader) transcript {
-	var t transcript
-	var todos []task            // TodoWrite replaces the whole list
-	tasks := map[string]*task{} // TaskCreate/TaskUpdate edit it by id
-	var taskOrder []string
-	lastTool := ""
+	p := &parser{tasks: map[string]*task{}}
+	p.feed(r)
+	return p.result()
+}
+
+// feed parses the complete lines in r. A trailing partial line (still being written) is left
+// for the next feed.
+func (p *parser) feed(r *bufio.Reader) {
+	t, tasks := &p.t, p.tasks
 	for {
 		line, err := r.ReadBytes('\n')
+		if err != nil && len(line) > 0 {
+			var probe entry // a final line without its newline counts only if it's whole JSON
+			if json.Unmarshal(line, &probe) != nil {
+				break
+			}
+		}
+		p.offset += int64(len(line))
 		if len(line) > 0 {
 			var e entry
 			if json.Unmarshal(line, &e) == nil {
@@ -137,24 +166,24 @@ func parseTranscript(r *bufio.Reader) transcript {
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text})
 						case e.Type == "assistant" && b.Type == "tool_use":
-							lastTool = toolSummary(b)
-							t.messages = append(t.messages, Message{id, "tool", lastTool})
+							p.lastTool = toolSummary(b)
+							t.messages = append(t.messages, Message{id, "tool", p.lastTool})
 							switch b.Name {
 							case "TodoWrite":
 								var in struct {
 									Todos []struct{ Content, ActiveForm, Status string }
 								}
 								json.Unmarshal(b.Input, &in)
-								todos = todos[:0]
+								p.todos = nil
 								for _, td := range in.Todos {
-									todos = append(todos, task{td.Content, td.ActiveForm, td.Status})
+									p.todos = append(p.todos, task{td.Content, td.ActiveForm, td.Status})
 								}
 							case "TaskCreate":
 								var in struct{ Subject, ActiveForm string }
 								json.Unmarshal(b.Input, &in)
-								id := strconv.Itoa(len(taskOrder) + 1)
+								id := strconv.Itoa(len(p.taskOrder) + 1)
 								tasks[id] = &task{in.Subject, in.ActiveForm, "pending"}
-								taskOrder = append(taskOrder, id)
+								p.taskOrder = append(p.taskOrder, id)
 							case "TaskUpdate":
 								var in struct {
 									TaskID     string `json:"taskId"`
@@ -183,10 +212,16 @@ func parseTranscript(r *bufio.Reader) transcript {
 			break
 		}
 	}
+}
 
-	for _, id := range taskOrder {
-		if tasks[id].status != "deleted" {
-			todos = append(todos, *tasks[id])
+// result derives progress from what's been fed so far.
+func (p *parser) result() transcript {
+	t := p.t
+	t.messages = t.messages[:len(t.messages):len(t.messages)] // later feeds mustn't write into this copy
+	todos := append([]task(nil), p.todos...)
+	for _, id := range p.taskOrder {
+		if p.tasks[id].status != "deleted" {
+			todos = append(todos, *p.tasks[id])
 		}
 	}
 	t.total = len(todos)
@@ -204,7 +239,7 @@ func parseTranscript(r *bufio.Reader) transcript {
 		}
 	}
 	if t.activity == "" {
-		t.activity = lastTool
+		t.activity = p.lastTool
 	}
 	return t
 }

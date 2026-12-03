@@ -7,9 +7,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTranscriptProgress(t *testing.T) {
@@ -56,5 +60,27 @@ func TestFinishedUntilSeen(t *testing.T) {
 	d.handleSeen(nil, nil)
 	if !d.seen || len(d.unseen) != 0 {
 		t.Fatalf("after seen: %v %v", d.seen, d.unseen)
+	}
+}
+
+func TestTranscriptIncremental(t *testing.T) {
+	jsonl := `{"type":"user","uuid":"u1","message":{"content":"fix the flake"}}
+{"type":"assistant","uuid":"a1","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"content":"Fix","activeForm":"Fixing","status":"in_progress"}]}}]}}
+{"type":"assistant","uuid":"a2","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Done."}]}}
+`
+	dir := filepath.Join(home, ".claude/projects/p")
+	os.MkdirAll(dir, 0o700)
+	path := filepath.Join(dir, "s1.jsonl")
+	cut := strings.Index(jsonl, `"Done.`) // mid-line: the partial line must wait
+	os.WriteFile(path, []byte(jsonl[:cut]), 0o600)
+	if first := readTranscript("s1"); len(first.messages) != 2 || !first.midTurn {
+		t.Fatalf("first read: %+v", first)
+	}
+	os.WriteFile(path, []byte(jsonl), 0o600)
+	os.Chtimes(path, time.Now().Add(time.Second), time.Now().Add(time.Second))
+	got, want := readTranscript("s1"), parseTranscript(bufio.NewReader(strings.NewReader(jsonl)))
+	got.mod, want.mod = time.Time{}, time.Time{}
+	if fmt.Sprint(got) != fmt.Sprint(want) || len(got.messages) != 3 {
+		t.Fatalf("incremental %+v\nfull %+v", got, want)
 	}
 }

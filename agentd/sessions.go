@@ -26,6 +26,7 @@ type Agent struct {
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
+	Last     string   `json:"last,omitempty"`   // newest user or assistant message, for unread
 
 	socket string // the owning nvim's RPC socket, if any
 }
@@ -230,6 +231,12 @@ func (d *daemon) sessions() []Agent {
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total = t.title, t.prompt, t.activity, t.done, t.total
+		for i := len(t.messages) - 1; i >= 0; i-- {
+			if t.messages[i].Role != "tool" {
+				a.Last = t.messages[i].ID
+				break
+			}
+		}
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}
@@ -279,18 +286,33 @@ func (d *daemon) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *daemon) handleMessages(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, recentMessages(r.PathValue("id")))
+	msgs := readTranscript(r.PathValue("id")).messages
+	if before := r.URL.Query().Get("before"); before != "" {
+		msgs = msgs[:max(0, indexOf(msgs, before))] // unknown id: nothing older
+	}
+	writeJSON(w, tail(msgs, pageSize))
 }
 
-func recentMessages(id string) []Message {
-	msgs := readTranscript(id).messages
-	if len(msgs) > 300 {
-		msgs = msgs[len(msgs)-300:]
+// pageSize is how many messages a chat opens with, and how many more each scroll up loads.
+const pageSize = 80
+
+func tail(msgs []Message, n int) []Message {
+	if len(msgs) > n {
+		msgs = msgs[len(msgs)-n:]
 	}
 	if msgs == nil {
 		msgs = []Message{}
 	}
 	return msgs
+}
+
+func indexOf(msgs []Message, id string) int {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
