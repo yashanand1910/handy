@@ -1,0 +1,412 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Agent is one Claude session, as the app's Agent struct decodes it.
+type Agent struct {
+	ID       string `json:"id"`
+	Cwd      string `json:"cwd"`
+	Target   string `json:"target,omitempty"` // tmux session:window.pane
+	Title    string `json:"title,omitempty"`
+	Attach   string `json:"attach,omitempty"` // command Rootshell runs to land in the pane
+	Status   string `json:"status"`           // working | waiting | idle
+	Prompt   string `json:"prompt,omitempty"`
+	Activity string `json:"activity,omitempty"`
+	Done     int    `json:"done"`
+	Total    int    `json:"total"`
+
+	socket string // the owning nvim's RPC socket, if any
+}
+
+type Window struct {
+	Target  string `json:"target"`
+	Session string `json:"session"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Command string `json:"command"`
+}
+
+type HostState struct {
+	Host     string   `json:"host"`
+	Sessions []Agent  `json:"sessions"`
+	Windows  []Window `json:"windows"`
+	Repos    []string `json:"repos"`
+}
+
+type daemon struct {
+	name string
+
+	mu      sync.Mutex
+	queue   map[string][]string // replies waiting for a busy session to finish its turn
+	push    pushState
+	apns    *apnsClient
+	lastSum *Summary
+}
+
+func newDaemon(name string) *daemon {
+	d := &daemon{name: name, queue: map[string][]string{}}
+	d.loadPush()
+	d.apns = loadAPNs()
+	return d
+}
+
+// proc is a /proc entry: enough to walk from a claude process up to its nvim and tmux pane.
+type proc struct {
+	pid, ppid int
+	comm      string
+	args      []string
+}
+
+func readProcs() map[int]proc {
+	procs := map[int]proc{}
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		stat := readFile(fmt.Sprintf("/proc/%d/stat", pid))
+		// pid (comm) state ppid ...; comm may contain spaces and parens
+		i := strings.LastIndexByte(stat, ')')
+		j := strings.IndexByte(stat, '(')
+		if i < 0 || j < 0 {
+			continue
+		}
+		f := strings.Fields(stat[i+1:])
+		if len(f) < 2 {
+			continue
+		}
+		ppid, _ := strconv.Atoi(f[1])
+		args := strings.Split(strings.TrimRight(readFile(fmt.Sprintf("/proc/%d/cmdline", pid)), "\x00"), "\x00")
+		procs[pid] = proc{pid: pid, ppid: ppid, comm: stat[j+1 : i], args: args}
+	}
+	return procs
+}
+
+// sessionID reads the session a claude process writes to: a new chat passes --session-id,
+// a resumed one --resume (which keeps appending to the same transcript).
+func sessionID(args []string) string {
+	for i, a := range args {
+		for _, flag := range []string{"--session-id", "--resume"} {
+			if v, ok := strings.CutPrefix(a, flag+"="); ok {
+				return v
+			}
+			if a == flag && i+1 < len(args) {
+				return args[i+1]
+			}
+		}
+	}
+	return ""
+}
+
+// nvimSocket finds the RPC socket nvim (the --embed server) listens on by default.
+func nvimSocket(pid int) string {
+	dirs := []string{os.Getenv("XDG_RUNTIME_DIR"), fmt.Sprintf("/run/user/%d", os.Getuid())}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		if m, _ := filepath.Glob(filepath.Join(d, fmt.Sprintf("nvim.%d.*", pid))); len(m) > 0 {
+			return m[0]
+		}
+	}
+	if m, _ := filepath.Glob(filepath.Join(os.TempDir(), "nvim.*", "*", fmt.Sprintf("nvim.%d.*", pid))); len(m) > 0 {
+		return m[0]
+	}
+	return ""
+}
+
+type pane struct {
+	session, target, id, path, command string
+	pid                                int
+}
+
+func tmux(args ...string) (string, error) {
+	out, err := exec.Command("tmux", args...).Output()
+	return strings.TrimRight(string(out), "\n"), err
+}
+
+func listPanes() []pane {
+	out, _ := tmux("list-panes", "-a", "-F",
+		"#{session_name}\t#{session_name}:#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_pid}\t#{pane_current_path}\t#{pane_current_command}")
+	var panes []pane
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 6 {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[3])
+		panes = append(panes, pane{session: f[0], target: f[1], id: f[2], pid: pid, path: f[4], command: f[5]})
+	}
+	return panes
+}
+
+func listWindows() []Window {
+	out, _ := tmux("list-windows", "-a", "-F",
+		"#{session_name}:#{window_index}\t#{session_name}\t#{window_name}\t#{pane_current_path}\t#{pane_current_command}")
+	windows := []Window{}
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Split(line, "\t"); len(f) == 5 {
+			windows = append(windows, Window{Target: f[0], Session: f[1], Name: f[2], Path: f[3], Command: f[4]})
+		}
+	}
+	return windows
+}
+
+// listRepos returns the git checkouts in ~/code, one or two levels deep (~/code/cedana/cedana).
+func listRepos() []string {
+	repos := []string{}
+	for _, pattern := range []string{"*/.git", "*/*/.git"} {
+		m, _ := filepath.Glob(filepath.Join(home, "code", pattern))
+		for _, g := range m {
+			repos = append(repos, filepath.Dir(g))
+		}
+	}
+	sort.Strings(repos)
+	return repos
+}
+
+// sessions lists the running Claude sessions, newest transcript first.
+func (d *daemon) sessions() []Agent {
+	procs := readProcs()
+	panes := listPanes()
+	paneByPid := map[int]pane{}
+	for _, p := range panes {
+		paneByPid[p.pid] = p
+	}
+
+	seen := map[string]bool{}
+	avante := map[string]map[string]avanteChat{} // socket -> session id -> chat
+	type ranked struct {
+		Agent
+		mod time.Time
+	}
+	var list []ranked
+	for _, p := range procs {
+		id := sessionID(p.args)
+		if id == "" || seen[id] || !strings.Contains(filepath.Base(p.args[0]), "claude") {
+			continue
+		}
+		seen[id] = true
+		a := Agent{ID: id, Status: "idle"}
+		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", p.pid))
+
+		// Walk up: the first nvim with a socket owns the chat, the first pane pid is its tmux pane.
+		for pid, depth := p.ppid, 0; pid > 1 && depth < 32; pid, depth = procs[pid].ppid, depth+1 {
+			if a.socket == "" && procs[pid].comm == "nvim" {
+				a.socket = nvimSocket(pid)
+			}
+			if pn, ok := paneByPid[pid]; ok {
+				a.Target = pn.target
+				a.Attach = "tmux attach -t " + pn.id
+				break
+			}
+		}
+
+		t := readTranscript(id)
+		a.Title, a.Prompt, a.Activity, a.Done, a.Total = t.title, t.prompt, t.activity, t.done, t.total
+		if a.Cwd == "" {
+			a.Cwd = t.cwd
+		}
+
+		chats, ok := avante[a.socket]
+		if !ok && a.socket != "" {
+			chats = avanteChats(a.socket)
+			avante[a.socket] = chats
+		}
+		if c, ok := chats[id]; ok {
+			switch {
+			case c.Waiting:
+				a.Status = "waiting"
+			case c.Generating:
+				a.Status = "working"
+			}
+		} else if t.midTurn && time.Since(t.mod) < 10*time.Minute {
+			a.Status = "working" // no avante chat to ask (e.g. claude outside nvim): trust the transcript
+		}
+		if a.Status == "idle" {
+			a.Activity = ""
+		}
+		list = append(list, ranked{a, t.mod})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
+	agents := make([]Agent, len(list))
+	for i, r := range list {
+		agents[i] = r.Agent
+	}
+	return agents
+}
+
+func (d *daemon) find(id string) (Agent, bool) {
+	for _, a := range d.sessions() {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return Agent{}, false
+}
+
+func (d *daemon) handleState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()})
+}
+
+func (d *daemon) handleMessages(w http.ResponseWriter, r *http.Request) {
+	msgs := readTranscript(r.PathValue("id")).messages
+	if len(msgs) > 300 {
+		msgs = msgs[len(msgs)-300:]
+	}
+	if msgs == nil {
+		msgs = []Message{}
+	}
+	writeJSON(w, msgs)
+}
+
+func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
+	body, ok := decode(r)
+	id, prompt := body["ID"], strings.TrimSpace(body["Prompt"])
+	if !ok || id == "" || prompt == "" {
+		http.Error(w, "need ID and Prompt", http.StatusBadRequest)
+		return
+	}
+	a, ok := d.find(id)
+	if !ok || a.socket == "" {
+		http.Error(w, "session isn't running in nvim on this machine", http.StatusNotFound)
+		return
+	}
+	if a.Status != "idle" {
+		// avante drops input while generating, so hold it until the turn ends
+		d.mu.Lock()
+		d.queue[id] = append(d.queue[id], prompt)
+		d.mu.Unlock()
+		return
+	}
+	if err := avanteSend(a.socket, id, prompt); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
+// queueLoop delivers queued replies once their session goes idle.
+func (d *daemon) queueLoop() {
+	for range time.Tick(2 * time.Second) {
+		d.mu.Lock()
+		empty := len(d.queue) == 0
+		d.mu.Unlock()
+		if empty {
+			continue
+		}
+		running := map[string]Agent{}
+		for _, a := range d.sessions() {
+			running[a.ID] = a
+		}
+		d.mu.Lock()
+		for id, prompts := range d.queue {
+			a, ok := running[id]
+			switch {
+			case !ok || a.socket == "":
+				delete(d.queue, id) // session ended
+			case a.Status == "idle":
+				if avanteSend(a.socket, id, prompts[0]) == nil {
+					if d.queue[id] = prompts[1:]; len(d.queue[id]) == 0 {
+						delete(d.queue, id)
+					}
+				}
+			}
+		}
+		d.mu.Unlock()
+	}
+}
+
+// handleNew starts a chat in the repo's nvim, opening a tmux window for the repo first if
+// none has one. It returns once the prompt is submitted.
+func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
+	body, ok := decode(r)
+	repo, prompt := filepath.Clean(body["Repo"]), strings.TrimSpace(body["Prompt"])
+	if !ok || prompt == "" || !strings.HasPrefix(repo, filepath.Join(home, "code")+"/") {
+		http.Error(w, "need Repo (under ~/code) and Prompt", http.StatusBadRequest)
+		return
+	}
+	if st, err := os.Stat(repo); err != nil || !st.IsDir() {
+		http.Error(w, "no such repo "+repo, http.StatusBadRequest)
+		return
+	}
+
+	pid, err := repoNvim(repo)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var socket string
+	for deadline := time.Now().Add(50 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if socket == "" {
+			socket = descendantSocket(pid)
+		}
+		if socket != "" && avanteReady(socket) {
+			if err := avanteNew(socket, prompt); err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+			}
+			return
+		}
+	}
+	http.Error(w, "nvim or avante didn't start in time", http.StatusGatewayTimeout)
+}
+
+// repoNvim returns the pid of a tmux pane running nvim in repo, creating one if needed:
+// a pane in the repo's window if it has one, else a new window in the busiest session.
+func repoNvim(repo string) (int, error) {
+	panes := listPanes()
+	for _, p := range panes {
+		if p.path == repo && p.command == "nvim" {
+			return p.pid, nil
+		}
+	}
+	args := []string{"new-window", "-n", filepath.Base(repo)}
+	for _, wdw := range listWindows() {
+		if wdw.Path == repo {
+			args = []string{"split-window", "-h", "-t", wdw.Target}
+			break
+		}
+	}
+	if len(panes) == 0 {
+		args = []string{"new-session", "-d", "-s", filepath.Base(repo)}
+	} else if args[0] == "new-window" {
+		session, _ := tmux("list-sessions", "-F", "#{session_activity}\t#{session_name}")
+		lines := strings.Split(session, "\n")
+		sort.Strings(lines)
+		args = append(args, "-t", strings.SplitN(lines[len(lines)-1], "\t", 2)[1]+":")
+	}
+	out, err := tmux(append(args, "-P", "-F", "#{pane_pid}", "-c", repo, "nvim")...)
+	if err != nil {
+		return 0, fmt.Errorf("tmux %s: %v", args[0], err)
+	}
+	return strconv.Atoi(out)
+}
+
+// descendantSocket finds the RPC socket of the nvim running under a pane's pid.
+func descendantSocket(root int) string {
+	procs := readProcs()
+	for _, p := range procs {
+		if p.comm != "nvim" {
+			continue
+		}
+		for pid, depth := p.pid, 0; pid > 1 && depth < 8; pid, depth = procs[pid].ppid, depth+1 {
+			if pid == root {
+				if s := nvimSocket(p.pid); s != "" {
+					return s
+				}
+				break
+			}
+		}
+	}
+	return ""
+}

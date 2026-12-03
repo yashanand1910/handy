@@ -1,0 +1,72 @@
+// agentd serves this machine's Claude sessions (avante in nvim in tmux) to the Handy app
+// (github.com/yashanand1910/handy), and drives the app's Live Activity over APNs.
+// It listens on localhost only; cloudflared publishes it as https://handy-<name>.yashanand.dev.
+package main
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+var (
+	home    = os.Getenv("HOME")
+	confDir = filepath.Join(home, ".config/agentd")
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:7787", "listen address")
+	flag.Parse()
+
+	token := strings.TrimSpace(readFile(filepath.Join(confDir, "token")))
+	if token == "" {
+		log.Fatalf("no token in %s/token (install.sh agentd creates it)", confDir)
+	}
+	name := strings.TrimSpace(readFile(filepath.Join(confDir, "name")))
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+
+	d := newDaemon(name)
+	go d.pushLoop()
+	go d.queueLoop()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /state", d.handleState)
+	mux.HandleFunc("GET /sessions/{id}/messages", d.handleMessages)
+	mux.HandleFunc("POST /send", d.handleSend)
+	mux.HandleFunc("POST /new", d.handleNew)
+	mux.HandleFunc("POST /push", d.handlePush)
+
+	auth := func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			http.Error(w, "bad token", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}
+	log.Printf("agentd %q on %s", name, *addr)
+	log.Fatal(http.ListenAndServe(*addr, http.HandlerFunc(auth)))
+}
+
+func readFile(path string) string {
+	b, _ := os.ReadFile(path)
+	return string(b)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+// decode reads the app's request body: a flat JSON object of strings.
+func decode(r *http.Request) (map[string]string, bool) {
+	var m map[string]string
+	return m, json.NewDecoder(r.Body).Decode(&m) == nil
+}
