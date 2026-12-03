@@ -1,0 +1,362 @@
+import LinkPresentation
+import SwiftUI
+
+/// Claude's replies, rendered natively: Foundation parses the Markdown, and each block
+/// (heading, paragraph, list item, quote, table, code, image) is plain SwiftUI. Inline bold,
+/// italic, strikethrough, code and links come from the parsed attributes.
+struct RichText: View {
+    let text: String
+    var links = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in
+                BlockView(block: block)
+            }
+            if links {
+                ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    /// Up to three distinct web links, for preview cards.
+    static func links(in text: String) -> [URL] {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        var out: [URL] = []
+        for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = m.url, ["http", "https"].contains(url.scheme), !out.contains(url) else { continue }
+            out.append(url)
+            if out.count == 3 { break }
+        }
+        return out
+    }
+}
+
+enum Block {
+    case text(AttributedString, Style)
+    case item(AttributedString, marker: String?, depth: Int)
+    case quote(AttributedString)
+    case code(String, language: String?)
+    case table(header: [AttributedString], rows: [[AttributedString]])
+    case image(URL)
+    case rule
+
+    enum Style { case paragraph, heading(Int) }
+}
+
+enum MarkdownBlocks {
+    @MainActor private static var cache: [String: [Block]] = [:]
+
+    @MainActor static func parse(_ text: String) -> [Block] {
+        if let hit = cache[text] { return hit }
+        let blocks = build(text)
+        if cache.count > 400 { cache.removeAll() }
+        cache[text] = blocks
+        return blocks
+    }
+
+    private static func build(_ text: String) -> [Block] {
+        let options = AttributedString.MarkdownParsingOptions(
+            allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
+        guard let doc = try? AttributedString(markdown: text, options: options) else {
+            return [.text(AttributedString(text), .paragraph)]
+        }
+        var blocks: [Block] = []
+        var bulleted = Set<Int>() // list items that already got their marker
+        var table: (id: Int, header: [AttributedString], rows: [Int: [AttributedString]])?
+
+        func flushTable() {
+            guard let t = table else { return }
+            blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
+            table = nil
+        }
+
+        for (intent, range) in doc.runs[\.presentationIntent] {
+            var content = styleInline(AttributedString(doc[range]))
+            let comps = intent?.components ?? []
+            let kind = comps.first?.kind
+
+            if case .tableCell = kind {
+                guard let tableID = comps.first(where: { if case .table = $0.kind { return true }; return false })?.identity else { continue }
+                if table?.id != tableID {
+                    flushTable()
+                    table = (tableID, [], [:])
+                }
+                if comps.contains(where: { $0.kind == .tableHeaderRow }) {
+                    table?.header.append(content)
+                } else if let row = comps.compactMap({ c -> Int? in if case .tableRow(let i) = c.kind { return i }; return nil }).first {
+                    table?.rows[row, default: []].append(content)
+                }
+                continue
+            }
+            flushTable()
+
+            // Images become their own blocks; the rest of the paragraph stays text.
+            var images: [URL] = []
+            for run in content.runs where run.imageURL != nil {
+                images.append(run.imageURL!)
+            }
+            if !images.isEmpty {
+                for run in content.runs.reversed() where run.imageURL != nil { content.removeSubrange(run.range) }
+            }
+            defer { blocks += images.map { .image($0) } }
+            if images.count > 0 && content.characters.allSatisfy(\.isWhitespace) { continue }
+
+            switch kind {
+            case .codeBlock(let lang):
+                var code = String(content.characters)
+                while code.hasSuffix("\n") { code.removeLast() }
+                blocks.append(.code(code, language: lang?.isEmpty == false ? lang : nil))
+            case .thematicBreak:
+                blocks.append(.rule)
+            case .header(let level):
+                blocks.append(.text(content, .heading(level)))
+            default:
+                let items = comps.filter { if case .listItem = $0.kind { return true }; return false }
+                if let item = items.first {
+                    var marker: String?
+                    if !bulleted.contains(item.identity) {
+                        bulleted.insert(item.identity)
+                        let ordered = comps.first { $0.kind == .orderedList || $0.kind == .unorderedList }?.kind == .orderedList
+                        if case .listItem(let n) = item.kind, ordered {
+                            marker = "\(n)."
+                        } else {
+                            marker = ["•", "◦", "▪︎"][min(items.count - 1, 2)]
+                        }
+                    }
+                    blocks.append(.item(content, marker: marker, depth: items.count))
+                } else if comps.contains(where: { $0.kind == .blockQuote }) {
+                    blocks.append(.quote(content))
+                } else {
+                    blocks.append(.text(content, .paragraph))
+                }
+            }
+        }
+        flushTable()
+        return blocks
+    }
+
+    /// Inline code gets a tinted chip; everything else SwiftUI already styles.
+    private static func styleInline(_ s: AttributedString) -> AttributedString {
+        var s = s
+        for run in s.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            s[run.range].font = .system(.body, design: .monospaced).weight(.medium)
+            s[run.range].foregroundColor = Color(.systemPink)
+            s[run.range].backgroundColor = Color(.tertiarySystemFill)
+        }
+        return s
+    }
+}
+
+struct BlockView: View {
+    let block: Block
+
+    var body: some View {
+        switch block {
+        case .text(let s, .paragraph):
+            Text(s).fixedSize(horizontal: false, vertical: true)
+        case .text(let s, .heading(let level)):
+            Text(s)
+                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : level == 3 ? .headline : .subheadline.bold())
+                .padding(.top, level <= 2 ? 6 : 2)
+        case .item(let s, let marker, let depth):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(marker ?? " ")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(minWidth: 14, alignment: .trailing)
+                Text(s).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth - 1) * 20)
+        case .quote(let s):
+            HStack(spacing: 10) {
+                Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
+                Text(s).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case .code(let code, let lang):
+            CodeCard(code: code, language: lang)
+        case .table(let header, let rows):
+            TableCard(header: header, rows: rows)
+        case .image(let url):
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 12).fill(.quaternary).frame(height: 160)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        case .rule:
+            Divider().padding(.vertical, 4)
+        }
+    }
+}
+
+/// A code block: language and copy on top, highlighted code scrolling sideways below.
+struct CodeCard: View {
+    let code: String
+    let language: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(language ?? "code").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                CopyButton { UIPasteboard.general.string = code }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            Divider().opacity(0.5)
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(Highlighter.highlight(code, language: language))
+                    .font(.system(.callout, design: .monospaced))
+                    .lineSpacing(3)
+                    .padding(12)
+                    .fixedSize()
+            }
+        }
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(.separator).opacity(0.4)))
+    }
+}
+
+struct TableCard: View {
+    let header: [AttributedString]
+    let rows: [[AttributedString]]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { _, h in
+                        Text(h).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 8)
+                    }
+                }
+                .background(Color(.tertiarySystemFill))
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(cell).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 8)
+                        }
+                    }
+                    .background(i.isMultiple(of: 2) ? Color.clear : Color(.quaternarySystemFill))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(.separator).opacity(0.5)))
+        }
+    }
+}
+
+/// A small, language-agnostic highlighter: comments, strings, numbers, keywords and types.
+enum Highlighter {
+    private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: [.anchorsMatchLines]) }
+    private static let keywords = rx(#"\b(func|let|var|if|else|for|while|return|import|package|struct|class|enum|case|switch|default|guard|in|go|defer|type|interface|const|def|from|as|async|await|try|catch|throw|throws|new|public|private|static|final|self|nil|null|true|false|None|True|False|fn|pub|mut|impl|use|match|export|function|do|done|then|fi|esac|echo|local|sudo|with|not|and|or|is|where|extension|protocol|some|any)\b"#)
+    private static let types = rx(#"\b[A-Z][A-Za-z0-9_]+\b"#)
+    private static let numbers = rx(#"\b\d+(\.\d+)?\b"#)
+    private static let strings = rx(#""(\\.|[^"\\\n])*"|'(\\.|[^'\\\n])*'|`[^`\n]*`"#)
+    private static let comments = rx(#"//.*$|(?<![\w$])#(?![!{]).*$|/\*[\s\S]*?\*/|--\s.*$"#)
+
+    static func highlight(_ code: String, language: String?) -> AttributedString {
+        var s = AttributedString(code)
+        func paint(_ r: NSRegularExpression, _ color: Color) {
+            for m in r.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                if let range = Range(m.range, in: s) { s[range].foregroundColor = color }
+            }
+        }
+        // Later paints win: comments and strings override keywords inside them.
+        paint(types, Color(.systemTeal))
+        paint(numbers, Color(.systemBlue))
+        paint(keywords, Color(.systemPink))
+        paint(strings, Color(.systemRed))
+        paint(comments, Color(.secondaryLabel))
+        return s
+    }
+}
+
+struct CopyButton: View {
+    let copy: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copy()
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
+            }
+        } label: {
+            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                .font(.caption)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.borderless)
+        .sensoryFeedback(.success, trigger: copied) { _, new in new }
+        .animation(.snappy, value: copied)
+    }
+}
+
+/// A link's page title and icon (LinkPresentation), fetched once per URL.
+struct LinkCard: View {
+    let url: URL
+    @State private var meta: Meta?
+
+    @MainActor private static var cache: [URL: Meta] = [:]
+
+    struct Meta {
+        var title: String?
+        var icon: UIImage?
+    }
+
+    var body: some View {
+        Link(destination: url) {
+            HStack(spacing: 10) {
+                Group {
+                    if let icon = meta?.icon {
+                        Image(uiImage: icon).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "globe").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(meta?.title ?? url.host() ?? url.absoluteString)
+                        .font(.subheadline.weight(.medium)).lineLimit(2)
+                        .foregroundStyle(.primary)
+                    Text(url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(10)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .task(id: url) { await load() }
+    }
+
+    private func load() async {
+        if let m = Self.cache[url] { meta = m; return }
+        let md: LPLinkMetadata? = await withCheckedContinuation { c in
+            let p = LPMetadataProvider()
+            p.timeout = 8
+            p.startFetchingMetadata(for: url) { md, _ in c.resume(returning: md) }
+        }
+        var m = Meta(title: md?.title)
+        if let provider = md?.iconProvider ?? md?.imageProvider {
+            m.icon = await withCheckedContinuation { c in
+                provider.loadObject(ofClass: UIImage.self) { obj, _ in c.resume(returning: obj as? UIImage) }
+            }
+        }
+        Self.cache[url] = m
+        withAnimation(.easeOut) { meta = m }
+    }
+}
+
+/// Inline-only Markdown, for short text like your own messages.
+func inlineMarkdown(_ s: String) -> AttributedString {
+    (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+}

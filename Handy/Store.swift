@@ -37,6 +37,27 @@ final class Store {
     var messages: [String: [Message]] = [:]
     /// The newest message you've seen in each session, for unread dots and where a chat opens.
     private(set) var seen: [String: String]
+    /// Unsent replies per session, kept across leaving the chat and relaunching.
+    var drafts: [String: String] { didSet { Self.save("drafts", drafts) } }
+    /// Published builds, newest first (any machine's /releases).
+    private(set) var releases: [Release] = []
+    /// A chat to open, e.g. from a tapped notification.
+    var opening: Route?
+    /// The chat on screen, so its own notifications don't banner over it.
+    var visible: String?
+    /// Machines whose "Handy <name>" Shortcut works (you said so in the setup).
+    private(set) var jumpReady: Set<String> { didSet { Self.save("jumpReady", jumpReady) } }
+    /// The Jump in setup to show, e.g. after Shortcuts reported the Shortcut missing.
+    var jumpSetup: Host?
+    /// The first machine still without a working Shortcut, for the setup card on Home.
+    var jumpSetupNeeded: Host? { hosts.first { $0.online && !jumpReady.contains($0.name) } }
+
+    func markJumpReady(_ host: Host) { jumpReady.insert(host.name) }
+    /// This phone's token for ordinary notifications, handed to every machine.
+    var deviceToken: String? { didSet { registerDevice() } }
+
+    static let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    var update: Release? { releases.first.flatMap { $0.build > Self.build ? $0 : nil } }
 
     private var connected: Set<String> = []
     /// Machines whose stream has been down longer than the grace period.
@@ -52,6 +73,9 @@ final class Store {
         hosts = Self.load("machines") ?? []
         states = Self.load("states") ?? [:]
         seen = Self.load("seen") ?? [:]
+        drafts = Self.load("drafts") ?? [:]
+        jumpReady = Self.load("jumpReady") ?? []
+        releases = Self.load("releases") ?? []
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             Task { @MainActor in self?.internet = up }
@@ -95,6 +119,12 @@ final class Store {
                     self?.checkStale()
                 }
             },
+            Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.loadReleases()
+                    try? await Task.sleep(for: .seconds(15 * 60))
+                }
+            },
         ]
         connect()
     }
@@ -119,6 +149,7 @@ final class Store {
                 if list != hosts {
                     hosts = list.sorted { $0.name < $1.name }
                     Self.save("machines", hosts)
+                    registerDevice()
                 }
                 connect()
                 return
@@ -133,6 +164,39 @@ final class Store {
             if let s = try? await API(host: host).state() { update(host.name, s) }
         }
     }
+
+    func loadReleases() async {
+        for host in hosts where host.online {
+            if let r = try? await API(host: host).releases() {
+                if r != releases {
+                    releases = r
+                    Self.save("releases", r)
+                }
+                return
+            }
+        }
+    }
+
+    /// Hands the notification token to every machine (each sends its own sessions' alerts).
+    private func registerDevice() {
+        guard let token = deviceToken else { return }
+        for host in hosts where host.online {
+            Task { try? await API(host: host).registerPush(kind: "device", token: token, label: host.name) }
+        }
+    }
+
+    /// Recent sessions across machines, running or closed, newest first.
+    func history(cwd: String? = nil, on only: Host? = nil, limit: Int = 30) async -> [(Host, Past)] {
+        var out: [(Host, Past)] = []
+        for host in hosts where host.online && (only == nil || only == host) {
+            if let list = try? await API(host: host).history(cwd: cwd, limit: limit) {
+                out += list.map { (host, $0) }
+            }
+        }
+        return out.sorted { $0.1.updated > $1.1.updated }
+    }
+
+    func host(named name: String) -> Host? { hosts.first { $0.name == name } }
 
     private func connect() {
         for host in hosts where host.online && streams[host.name] == nil {
@@ -192,6 +256,7 @@ final class Store {
         states = ["dev1": Demo.state(busy: busy)]
         messages = ["s1": Demo.messages]
         seen = ["s1": "m6", "s2": "x1"]
+        jumpReady = ["dev1"]
         connected = ["dev1"]
     }
 
@@ -199,13 +264,30 @@ final class Store {
     /// Rootshell profile with the Shortcut input as its command.
     func jump(_ agent: Agent, on host: Host) {
         guard let attach = agent.attach else { return }
-        var c = URLComponents(string: "shortcuts://run-shortcut")!
+        runJump(attach, on: host)
+    }
+
+    /// Runs the machine's Shortcut with a command. If Shortcuts can't find it, it calls back
+    /// handy://jump-missing and the app shows the setup.
+    func runJump(_ command: String, on host: Host) {
+        var c = URLComponents(string: "shortcuts://x-callback-url/run-shortcut")!
         c.queryItems = [
             .init(name: "name", value: "Handy \(host.name)"),
             .init(name: "input", value: "text"),
-            .init(name: "text", value: attach),
+            .init(name: "text", value: command),
+            .init(name: "x-error", value: "handy://jump-missing?host=\(host.name)"),
         ]
         if let url = c.url { UIApplication.shared.open(url) }
+    }
+
+    /// handy:// links: jump-missing?host= (from Shortcuts).
+    func handle(_ url: URL) {
+        guard url.scheme == "handy" else { return }
+        let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "host" }?.value
+        if url.host() == "jump-missing", let h = host.flatMap(self.host(named:)) {
+            jumpReady.remove(h.name)
+            jumpSetup = h
+        }
     }
 
     private static func load<T: Decodable>(_ key: String) -> T? {

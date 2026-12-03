@@ -1,5 +1,4 @@
 import SwiftUI
-import Textual
 
 /// A reply on its way. It shows as a bubble the moment you tap send, then follows the reply
 /// until it lands in the transcript: sending, queued (Claude is mid-turn), delivered, or
@@ -12,12 +11,10 @@ struct Outgoing: Identifiable, Equatable {
     /// Transcript messages from you with this text when it was sent; one more means it landed.
     let before: Int
 }
-
 struct ChatView: View {
     @Environment(Store.self) private var store
-    let host: Host
-    let agentID: String
-    @State private var draft = ""
+    @Environment(\.dismiss) private var dismiss
+    let route: Route
     @State private var outbox: [Outgoing] = []
     @State private var error: String?
     /// Hidden until scrolled to where you left off, so opening never shows a scroll.
@@ -29,11 +26,20 @@ struct ChatView: View {
     @State private var loadingOlder = false
     @State private var collapsed = false
     @State private var typing = false
+    @State private var stripOpen = false
+    @State private var keyboard = KeyboardFrame()
 
+    private var host: Host { store.host(named: route.host.name) ?? route.host }
+    private var agentID: String { route.id }
     private var agent: Agent? { store.states[host.name]?.sessions.first { $0.id == agentID } }
     private var messages: [Message] { store.messages[agentID] ?? [] }
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
+    private var title: String { agent?.name ?? route.title ?? "Session" }
+    private var draft: Binding<String> {
+        Binding(get: { store.drafts[agentID] ?? "" },
+                set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
+    }
 
     /// Messages after the last one you saw (tool lines don't count).
     private var unseen: [Message] {
@@ -44,7 +50,7 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if !olderDone && messages.count >= 40 {
                         ProgressView().frame(maxWidth: .infinity)
                             .onAppear { Task { await loadOlder(proxy) } }
@@ -64,10 +70,15 @@ struct ChatView: View {
                         .onAppear { atBottom = true; markSeen() }
                         .onDisappear { atBottom = false }
                 }
-                .padding()
+                .padding(.horizontal)
+                .padding(.top, 8)
                 .animation(.spring(duration: 0.35), value: outbox)
                 .animation(positioned ? .spring(duration: 0.4) : nil, value: messages.count)
             }
+            // Full height: the chat runs under the floating input, and scrolls clear of it.
+            .ignoresSafeArea(edges: .bottom)
+            .contentMargins(.bottom, keyboard.overlap + 16, for: .scrollContent)
+            .contentMargins(.bottom, keyboard.overlap, for: .scrollIndicators)
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
@@ -79,19 +90,17 @@ struct ChatView: View {
                     } label: {
                         Label("\(unseen.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(.tint, in: Capsule())
-                            .foregroundStyle(.white)
-                            .shadow(radius: 4, y: 2)
+                            .padding(.horizontal, 6)
                     }
-                    .padding(.bottom, 8)
+                    .buttonStyle(.glassProminent)
+                    .padding(.bottom, keyboard.overlap + 10)
+                    .ignoresSafeArea(edges: .bottom)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.snappy, value: atBottom)
             .animation(.snappy, value: unseen.count)
             .onAppear {
-                if Demo.screen == "busy" { draft = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
                 if !messages.isEmpty { position(proxy) } else if !canSend { positioned = true } // nothing to wait for
             }
             .onChange(of: messages) { old, new in
@@ -104,132 +113,143 @@ struct ChatView: View {
                 }
             }
             .onChange(of: outbox.count) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+            .onChange(of: keyboard.overlap) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
-                    ProgressCard(agent: agent)
-                        .padding(.horizontal)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if collapsed { collapsedBar } else { composer }
-            }
-            .animation(.spring(duration: 0.35), value: agent?.busy)
-        }
-        .navigationTitle(agent?.name ?? "Session")
+        .background(KeyboardAccessory(content: inputBar.environment(store)))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(agent?.name ?? "Session").font(.headline).lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(title).font(.headline).lineLimit(1)
                     HStack(spacing: 4) {
                         Text(host.name)
                         ReachBadge(link: link)
+                        if agent == nil && positioned { Text("· closed") }
                     }
                     .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            if let agent {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let agent, agent.attach != nil {
+                        Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
+                    }
+                    if agent != nil {
+                        Button("Close session", systemImage: "xmark.circle", role: .destructive) {
+                            Task {
+                                try? await API(host: host).close(agentID)
+                                dismiss()
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
                 }
             }
         }
         .task(id: link == .online) { if link == .online { await follow() } }
         .onChange(of: agent?.queued) { reconcile() }
+        .onAppear {
+            store.visible = agentID
+            if Demo.screen == "busy" { draft.wrappedValue = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
+        }
+        .onDisappear {
+            if atBottom { markSeen() }
+            store.visible = nil
+        }
     }
 
-    // MARK: Composer
+    // MARK: Input
 
-    private var composer: some View {
-        VStack(spacing: 6) {
-            Capsule().fill(.secondary.opacity(0.4)).frame(width: 36, height: 4)
-            if !canSend {
-                HStack(spacing: 4) {
-                    Text(host.name)
-                    ReachBadge(link: link)
-                    Text("· sending is paused")
+    /// The floating input: the current turn latched on top, then the reply box. Both are
+    /// glass in one container, so they read as one piece and morph as the strip comes and goes.
+    private var inputBar: some View {
+        GlassEffectContainer(spacing: 10) {
+            VStack(spacing: 8) {
+                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                    ActivityStrip(agent: agent, open: $stripOpen, canStop: canSend) { Task { await stop() } }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .font(.caption).foregroundStyle(.secondary)
-                .transition(.opacity)
-            } else if let error {
-                Text(error).font(.caption).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                MarkdownEditor(text: $draft, focused: $typing)
-                    .overlay(alignment: .topLeading) {
-                        if draft.isEmpty {
-                            Text(placeholder).foregroundStyle(.tertiary)
-                                .padding(.horizontal, 6).padding(.vertical, 8)
-                                .allowsHitTesting(false)
-                        }
+                if !canSend {
+                    HStack(spacing: 4) {
+                        Text(host.name)
+                        ReachBadge(link: link)
+                        Text("· sending is paused")
                     }
-                    .padding(.horizontal, 6)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if agent?.busy == true {
-                    Button {
-                        Task { await stop() }
-                    } label: {
-                        Image(systemName: "stop.circle.fill").font(.title2)
-                    }
-                    .tint(.secondary)
-                    .disabled(!canSend)
-                    .accessibilityLabel("Stop")
-                    .transition(.scale.combined(with: .opacity))
+                    .font(.caption).foregroundStyle(.secondary)
+                } else if let error {
+                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                Button {
-                    send()
-                } label: {
-                    Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up.circle.fill") : "lock.circle.fill")
-                        .font(.title2)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel(agent?.busy == true ? "Queue" : "Send")
-                .disabled(!canSend || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if collapsed { collapsedPill } else { replyRow }
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
         }
-        .animation(.snappy, value: agent?.busy)
+        .animation(.spring(duration: 0.35), value: agent?.busy)
+        .animation(.spring(duration: 0.35), value: collapsed)
         .animation(.easeInOut, value: canSend)
-        .padding(.horizontal)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-        .background(.bar)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 12).onEnded { g in
-            if g.translation.height > 30 {
+    }
+
+    private var replyRow: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            MarkdownEditor(text: draft, focused: $typing)
+                .overlay(alignment: .topLeading) {
+                    if draft.wrappedValue.isEmpty {
+                        Text(placeholder).foregroundStyle(.tertiary)
+                            .padding(.horizontal, 6).padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            Button(action: send) {
+                Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up") : "lock.fill")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(agent?.busy == true ? "Queue" : "Send")
+            .disabled(!canSend || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { g in
+            if g.translation.height > 40 && abs(g.translation.width) < 40 {
                 typing = false
-                withAnimation(.snappy) { collapsed = true }
+                collapsed = true
             }
         })
     }
 
-    /// The input box swiped away: a slim bar, so the chat gets the whole screen.
-    private var collapsedBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "chevron.up")
-            Text(draft.isEmpty ? placeholder : draft).lineLimit(1)
-                .foregroundStyle(draft.isEmpty ? .secondary : .primary)
-            Spacer()
-            if !canSend { ReachBadge(link: link) }
+    /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
+    private var collapsedPill: some View {
+        Button {
+            collapsed = false
+            typing = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.up")
+                Text(draft.wrappedValue.isEmpty ? placeholder : draft.wrappedValue).lineLimit(1)
+                    .foregroundStyle(draft.wrappedValue.isEmpty ? .secondary : .primary)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .contentShape(Capsule())
         }
-        .font(.subheadline)
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(.bar, in: Capsule())
-        .padding(.horizontal).padding(.bottom, 4)
-        .contentShape(Capsule())
-        .onTapGesture { expand() }
-        .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -20 { expand() } })
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
+            if g.translation.height < -20 { collapsed = false; typing = true }
+        })
     }
 
     private var placeholder: String {
         if !canSend { return "\(host.name) is \(link.label)" }
+        if agent == nil { return "Reply to resume" }
         return agent?.busy == true ? "Queue a reply" : "Reply"
-    }
-
-    private func expand() {
-        withAnimation(.snappy) { collapsed = false }
-        typing = true
     }
 
     // MARK: Loading
@@ -242,8 +262,12 @@ struct ChatView: View {
         } else {
             proxy.scrollTo("end", anchor: .bottom)
         }
-        // Reveal after this layout pass, so the jump itself is never visible.
-        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { positioned = true } }
+        // Reveal after this layout pass, so the jump itself is never visible. Opening at the
+        // bottom means everything is read (the bottom edge already "appeared" while hidden).
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.2)) { positioned = true }
+            if divider == nil { markSeen() }
+        }
     }
 
     /// Streams new messages, starting after the newest one we already have.
@@ -286,9 +310,9 @@ struct ChatView: View {
     // MARK: Sending
 
     private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, canSend else { return }
-        draft = ""
+        draft.wrappedValue = ""
         let item = Outgoing(text: text, phase: .sending, before: count(text))
         outbox.append(item)
         Task { await deliver(item.id) }
@@ -337,6 +361,91 @@ struct ChatView: View {
 
     private func count(_ text: String) -> Int {
         messages.filter { $0.role == "user" && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text }.count
+    }
+}
+
+/// The current turn, latched onto the input: what Claude is doing, progress, and Stop. Tap
+/// it for the todo list.
+struct ActivityStrip: View {
+    let agent: Agent
+    @Binding var open: Bool
+    let canStop: Bool
+    let stop: () -> Void
+
+    private var todos: [Todo] { agent.todos ?? [] }
+    private var waiting: Bool { agent.status == "waiting" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Group {
+                    if waiting {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                            .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
+                    } else if agent.busy {
+                        Image(systemName: "sparkle").foregroundStyle(.tint)
+                            .symbolEffect(.breathe)
+                    } else {
+                        Image(systemName: "checklist").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.body.weight(.semibold))
+                .frame(width: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
+                        .font(.subheadline.weight(.semibold))
+                    if let a = agent.activity, !a.isEmpty {
+                        Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .contentTransition(.interpolate)
+                    }
+                }
+                Spacer(minLength: 0)
+                if agent.total > 0 {
+                    Gauge(value: Double(agent.done), in: 0...Double(agent.total)) {
+                        Text("\(agent.done)/\(agent.total)")
+                    } currentValueLabel: {
+                        Text("\(agent.done)/\(agent.total)").font(.system(size: 9).monospacedDigit())
+                    }
+                    .gaugeStyle(.accessoryCircularCapacity)
+                    .scaleEffect(0.55)
+                    .frame(width: 30, height: 30)
+                    .tint(.accentColor)
+                }
+                if agent.busy {
+                    Button(action: stop) {
+                        Image(systemName: "stop.fill").font(.caption).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .disabled(!canStop)
+                    .accessibilityLabel("Stop")
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if !todos.isEmpty { withAnimation(.snappy) { open.toggle() } } }
+            if open {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: t.status == "completed" ? "checkmark.circle.fill" : t.status == "in_progress" ? "circle.dotted.circle" : "circle")
+                                .foregroundStyle(t.status == "completed" ? Color.green : t.status == "in_progress" ? Color.accentColor : Color.secondary)
+                            Text(t.text)
+                                .strikethrough(t.status == "completed")
+                                .foregroundStyle(t.status == "completed" ? .secondary : .primary)
+                        }
+                        .font(.caption)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
+                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .animation(.snappy, value: agent.activity)
+        .animation(.snappy, value: agent.done)
+        .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
     }
 }
 
@@ -447,8 +556,8 @@ struct UserBubble: View {
     let tint: Color
 
     var body: some View {
-        InlineText(markdown: text)
-            .textual.textSelection(.enabled)
+        Text(inlineMarkdown(text))
+            .textSelection(.enabled)
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -484,6 +593,7 @@ struct ToolsView: View {
             }
             .buttonStyle(.plain)
             .disabled(tools.count == 1)
+            .phaseAnimator(running ? [0.55, 1.0] : [1.0]) { v, phase in v.opacity(phase) } animation: { _ in .easeInOut(duration: 0.9) }
             if open {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(tools) { t in
@@ -512,75 +622,3 @@ struct ToolsView: View {
     }
 }
 
-/// The current turn, pinned above the reply box: what Claude is doing and its todo list.
-struct ProgressCard: View {
-    let agent: Agent
-    @State private var open = false
-
-    private var todos: [Todo] { agent.todos ?? [] }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.snappy) { open.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    if agent.status == "waiting" {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                            .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
-                    } else if agent.busy {
-                        Image(systemName: "sparkle").foregroundStyle(.tint)
-                            .symbolEffect(.breathe)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(agent.status == "waiting" ? "Needs you" : agent.busy ? "Working" : "Paused")
-                            .font(.subheadline.weight(.semibold))
-                        if let a = agent.activity, !a.isEmpty {
-                            Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                .contentTransition(.opacity)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if agent.total > 0 {
-                        Gauge(value: Double(agent.done), in: 0...Double(agent.total)) {
-                            Text("\(agent.done)/\(agent.total)").font(.caption2.monospacedDigit())
-                        }
-                        .gaugeStyle(.accessoryCircularCapacity)
-                        .scaleEffect(0.6)
-                        .frame(width: 34, height: 34)
-                        .tint(.accentColor)
-                    }
-                    if !todos.isEmpty {
-                        Image(systemName: "chevron.up").font(.caption).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(todos.isEmpty)
-            if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: t.status == "completed" ? "checkmark.circle.fill" : t.status == "in_progress" ? "circle.dotted.circle" : "circle")
-                                .foregroundStyle(t.status == "completed" ? Color.green : t.status == "in_progress" ? Color.accentColor : Color.secondary)
-                            Text(t.text)
-                                .strikethrough(t.status == "completed")
-                                .foregroundStyle(t.status == "completed" ? .secondary : .primary)
-                        }
-                        .font(.caption)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(agent.status == "waiting" ? Color.orange.opacity(0.6) : Color(.separator).opacity(0.4)))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
-        .animation(.snappy, value: agent.activity)
-        .animation(.snappy, value: agent.done)
-    }
-}

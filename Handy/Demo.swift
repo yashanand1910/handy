@@ -16,13 +16,15 @@ enum Demo {
                   Todo(text: "Find the race", status: "completed"),
                   Todo(text: busy ? "Running the test suite" : "Run the suite", status: busy ? "in_progress" : "completed"),
                   Todo(text: "Write it up", status: busy ? "pending" : "completed"),
-              ])
+              ],
+              updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim")
     }
 
     static func state(busy: Bool) -> HostState {
         let other = Agent(id: "s2", cwd: "/home/me/code/dotfiles", target: "dots:2.0", title: "Tidy tmux config",
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
-                          done: 0, total: 0, queued: nil, last: "x9", todos: nil)
+                          done: 0, total: 0, queued: nil, last: "x9", todos: nil,
+                          updated: Int(Date().timeIntervalSince1970) - 600, frontend: "terminal")
         return HostState(host: "dev1", sessions: [agent(busy: busy), other], windows: [], repos: [])
     }
 

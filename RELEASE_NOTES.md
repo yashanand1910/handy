@@ -1,0 +1,11 @@
+- **Liquid Glass chat:** full-screen chat under a floating input, like Messages. Dragging the chat down takes the keyboard from the input's top edge
+- **What Claude's doing** sits on top of the input: current step, progress, Stop, and the todo list on tap
+- **Native Markdown** in replies (headings, lists, tables, code with highlighting and copy, link previews), and live formatting as you type
+- **Sessions by project**, tagged with their machine. Swipe to close; closed sessions are under Recent and resume when you reply
+- **New session** shows the project's existing sessions first, to continue one
+- **Every session shows up**, including `claude` in a terminal, via Claude Code hooks
+- **Notifications** when a session finishes or needs you. Long-press to read the chat and reply in place
+- **Drafts** are kept per session, across leaving and relaunching
+- **Jump in setup** from the app, opened automatically if the Shortcut is missing
+- **Updates:** a banner when a new build is ready, What's new on first launch, all notes in Settings
+- Fixed: a short chat opened at the bottom stayed unread

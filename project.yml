@@ -1,24 +1,20 @@
 name: Handy
 options:
   deploymentTarget:
-    iOS: "18.0" # Textual (chat Markdown) needs 18; push-to-start Live Activities 17.2
+    iOS: "26.0" # Liquid Glass throughout
 settings:
   base:
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     MARKETING_VERSION: "1.0" # build 13 went up as 1.0 (1)
     CURRENT_PROJECT_VERSION: ${BUILD_NUMBER}
-packages:
-  Textual:
-    url: https://github.com/gonzalezreal/textual
-    from: 0.5.0
 targets:
   Handy:
     type: application
     platform: iOS
-    sources: [Handy, Shared]
+    sources: [Handy, Shared, Common]
     dependencies:
       - target: HandyWidgets
-      - package: Textual
+      - target: HandyNotification
     scheme: {}
     entitlements:
       path: Handy/Handy.entitlements
@@ -42,6 +38,10 @@ targets:
         HandyToken: ${AGENTD_TOKEN}
         HandySeeds: https://handy-dev1.yashanand.dev https://handy-beam.yashanand.dev
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes: # handy://jump-missing, from Shortcuts
+          - CFBundleURLName: dev.yashanand.handy
+            CFBundleURLSchemes: [handy]
+        LSApplicationQueriesSchemes: [shortcuts, itms-beta]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -62,3 +62,28 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Long-press a notification: the chat so far, with replies sent in place
+  HandyNotification:
+    type: app-extension
+    platform: iOS
+    sources: [HandyNotification, Common]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.notification
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: HandyNotification/Info.plist
+      properties:
+        CFBundleDisplayName: Handy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HandyToken: ${AGENTD_TOKEN}
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory: SESSION
+            UNNotificationExtensionUserInteractionEnabled: true
+            UNNotificationExtensionDefaultContentHidden: true
+            UNNotificationExtensionInitialContentSizeRatio: 1.2

@@ -88,15 +88,24 @@ enum MarkdownHighlighter {
         func each(_ r: NSRegularExpression, _ f: (NSRange) -> Void) {
             r.enumerateMatches(in: text, range: all) { m, _, _ in if let m { f(m.range) } }
         }
-        each(heading) { s.addAttributes([.font: UIFont.systemFont(ofSize: body.pointSize * 1.1, weight: .bold), .foregroundColor: UIColor.tintColor], range: $0) }
-        each(bold) { s.addAttribute(.font, value: body.withTraits(.traitBold), range: $0) }
-        each(italic) { s.addAttribute(.font, value: body.withTraits(.traitItalic), range: $0) }
-        each(strike) { s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: $0) }
+        // The syntax characters themselves fade back, so what you see reads as formatted text.
+        let marker: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.tertiaryLabel]
+        func dim(_ r: NSRange, _ lead: Int, _ trail: Int) {
+            s.addAttributes(marker, range: NSRange(location: r.location, length: lead))
+            if trail > 0 { s.addAttributes(marker, range: NSRange(location: r.location + r.length - trail, length: trail)) }
+        }
+        each(heading) { r in
+            s.addAttributes([.font: UIFont.systemFont(ofSize: body.pointSize * 1.15, weight: .bold)], range: r)
+            dim(r, (text as NSString).substring(with: r).prefix { $0 == "#" }.count, 0)
+        }
+        each(bold) { s.addAttribute(.font, value: body.withTraits(.traitBold), range: $0); dim($0, 2, 2) }
+        each(italic) { s.addAttribute(.font, value: body.withTraits(.traitItalic), range: $0); dim($0, 1, 1) }
+        each(strike) { s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: $0); dim($0, 2, 2) }
         each(list) { s.addAttributes([.foregroundColor: UIColor.tintColor, .font: body.withTraits(.traitBold)], range: $0) }
-        each(quote) { s.addAttributes([.foregroundColor: UIColor.secondaryLabel, .font: body.withTraits(.traitItalic)], range: $0) }
+        each(quote) { s.addAttributes([.foregroundColor: UIColor.secondaryLabel, .font: body.withTraits(.traitItalic)], range: $0); dim($0, 1, 0) }
         each(link) { s.addAttribute(.foregroundColor, value: UIColor.link, range: $0) }
         let codeStyle: [NSAttributedString.Key: Any] = [.font: mono, .foregroundColor: UIColor.systemPink, .backgroundColor: UIColor.tertiarySystemFill]
-        each(code) { s.addAttributes(codeStyle, range: $0) }
+        each(code) { s.addAttributes(codeStyle, range: $0); dim($0, 1, 1) }
         each(fence) { s.addAttributes(codeStyle, range: $0) }
         s.endEditing()
 

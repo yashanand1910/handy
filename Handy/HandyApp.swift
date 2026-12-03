@@ -2,7 +2,9 @@ import SwiftUI
 
 @main
 struct HandyApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var store = Store()
+    @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -10,12 +12,21 @@ struct HandyApp: App {
             Group {
                 switch Demo.screen {
                 case "chat", "busy":
-                    NavigationStack { ChatView(host: Demo.host, agentID: "s1") }
+                    NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:
                     AgentsView()
                 }
             }
             .environment(store)
+            .onAppear { delegate.store = store }
+            .onOpenURL { store.handle($0) }
+            .sheet(item: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) { host in
+                JumpSetupView(host: host).environment(store)
+            }
+            .sheet(isPresented: Binding(get: { whatsNew != nil }, set: { if !$0 { closeWhatsNew() } })) {
+                WhatsNewView(releases: whatsNew ?? [])
+            }
+            .onChange(of: store.releases, initial: true) { checkWhatsNew() }
         }
         .onChange(of: scenePhase, initial: true) {
             if let screen = Demo.screen {
@@ -25,6 +36,7 @@ struct HandyApp: App {
             switch scenePhase {
             case .active:
                 store.activate()
+                Notifications.setUp()
                 for host in store.hosts where host.online { Task { try? await API(host: host).seen() } }
             case .background:
                 store.deactivate()
@@ -32,5 +44,18 @@ struct HandyApp: App {
                 break
             }
         }
+    }
+
+    /// The first launch of a new build shows its release notes (and any it skipped).
+    private func checkWhatsNew() {
+        let last = UserDefaults.standard.integer(forKey: "lastBuild")
+        guard Demo.screen == nil, whatsNew == nil, last < Store.build else { return }
+        let notes = store.releases.filter { $0.build <= Store.build && $0.build > (last == 0 ? Store.build - 1 : last) }
+        if !notes.isEmpty { whatsNew = notes }
+    }
+
+    private func closeWhatsNew() {
+        UserDefaults.standard.set(Store.build, forKey: "lastBuild")
+        whatsNew = nil
     }
 }

@@ -1,70 +1,185 @@
 import SwiftUI
 
+/// Where a chat opens: a session on a machine. A closed session has no live Agent, so the
+/// route carries its title.
+struct Route: Hashable {
+    let host: Host
+    let id: String
+    var title: String?
+}
+
+/// Home: running sessions grouped by project, each tagged with its machine; then recent
+/// closed ones, which reopen (and resume when you reply).
 struct AgentsView: View {
     @Environment(Store.self) private var store
+    @State private var path: [Route] = []
     @State private var showNew = false
     @State private var showSettings = false
+    @State private var recent: [(Host, Past)] = []
+
+    /// A project on a machine, with its running sessions, most recently active first.
+    private struct Project: Identifiable {
+        let host: Host
+        let cwd: String
+        var agents: [Agent]
+        var id: String { host.name + cwd }
+        var updated: Int { agents.map { $0.updated ?? 0 }.max() ?? 0 }
+    }
+
+    private var projects: [Project] {
+        var byID: [String: Project] = [:]
+        for host in store.hosts {
+            for a in store.states[host.name]?.sessions ?? [] {
+                byID[host.name + a.cwd, default: Project(host: host, cwd: a.cwd, agents: [])].agents.append(a)
+            }
+        }
+        return byID.values.sorted { $0.updated > $1.updated }
+    }
+
+    private var closed: [(Host, Past)] { Array(recent.filter { !$0.1.running }.prefix(12)) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
+                if !store.hosts.isEmpty {
+                    MachineStrip()
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                if let host = store.jumpSetupNeeded {
+                    JumpSetupCard(host: host)
+                }
                 if store.hosts.isEmpty {
                     ContentUnavailableView {
                         ProgressView()
                     } description: {
                         Text("Finding your machines")
                     }
+                } else if projects.isEmpty && closed.isEmpty {
+                    ContentUnavailableView("No sessions", systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text("Start one with the compose button."))
                 }
-                ForEach(store.hosts) { host in
+                ForEach(projects) { project in
                     Section {
-                        if !host.online {
-                            Text("Offline").foregroundStyle(.tertiary)
-                        } else if let state = store.states[host.name] {
-                            if state.sessions.isEmpty {
-                                Text("Nothing running. All quiet.").foregroundStyle(.secondary)
+                        ForEach(project.agents) { agent in
+                            NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
+                                AgentRow(agent: agent, unread: store.unread(agent))
                             }
-                            ForEach(state.sessions) { agent in
-                                NavigationLink(value: Route(host: host, agent: agent)) {
-                                    AgentRow(agent: agent, unread: store.unread(agent))
+                            .swipeActions(edge: .trailing) {
+                                Button("Close", systemImage: "xmark.circle", role: .destructive) {
+                                    Task { try? await API(host: project.host).close(agent.id) }
                                 }
-                                .swipeActions {
-                                    Button("Jump in") { store.jump(agent, on: host) }.tint(.indigo)
-                                }
+                                Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
+                                    .tint(.indigo)
                             }
-                        } else {
-                            ProgressView()
                         }
                     } header: {
-                        HStack(spacing: 6) {
-                            Text(host.name)
-                            ReachBadge(link: store.link(host))
+                        ProjectHeader(name: (project.cwd as NSString).lastPathComponent, host: project.host)
+                    }
+                }
+                if !closed.isEmpty {
+                    Section("Recent") {
+                        ForEach(closed, id: \.1.id) { host, past in
+                            NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
+                                PastRow(past: past, host: host)
+                            }
                         }
                     }
-                    .opacity(store.link(host) == .online || store.link(host) == .connecting ? 1 : 0.6)
                 }
             }
-            .navigationTitle("Handy")
-            .navigationDestination(for: Route.self) { ChatView(host: $0.host, agentID: $0.agent.id) }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Sessions")
+            .navigationDestination(for: Route.self) { ChatView(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New", systemImage: "plus") { showNew = true }.disabled(!store.hosts.contains(where: \.online))
+                    Button("New session", systemImage: "square.and.pencil") { showNew = true }
+                        .disabled(!store.hosts.contains(where: \.online))
                 }
             }
+            .safeAreaInset(edge: .top) {
+                if let update = store.update {
+                    UpdateBanner(release: update).padding(.horizontal).transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(duration: 0.4), value: store.update)
             .sheet(isPresented: $showNew) { NewView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
-            .refreshable { await store.refresh() }
-            .task(id: store.hosts) { await LiveActivity.register(store.hosts.filter(\.online)) }
+            .refreshable {
+                await store.refresh()
+                recent = await store.history(limit: 20)
+            }
+            .task(id: store.hosts.filter(\.online).map(\.name)) {
+                await LiveActivity.register(store.hosts.filter(\.online))
+            }
+            .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
+            .onChange(of: store.opening) {
+                if let r = store.opening {
+                    showNew = false
+                    path = [r]
+                    store.opening = nil
+                }
+            }
             .animation(.default, value: store.states)
         }
     }
 }
 
-struct Route: Hashable {
+struct ProjectHeader: View {
+    let name: String
     let host: Host
-    let agent: Agent
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder").font(.caption)
+            Text(name)
+            Spacer()
+            MachineChip(host: host)
+        }
+        .textCase(nil)
+    }
+}
+
+/// A machine's name with its connection dot.
+struct MachineChip: View {
+    @Environment(Store.self) private var store
+    let host: Host
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(store.link(host).color)
+            Text(host.name)
+        }
+        .font(.caption2.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+    }
+}
+
+/// Every machine at a glance: name, and a word whenever it isn't online.
+struct MachineStrip: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(store.hosts) { host in
+                    HStack(spacing: 6) {
+                        Image(systemName: "desktopcomputer").font(.caption)
+                        Text(host.name).font(.subheadline.weight(.medium))
+                        ReachBadge(link: store.link(host))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .glassEffect(.regular, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 4)
+        }
+    }
 }
 
 /// A machine's connection: a dot that's green when live, and a word when it isn't.
@@ -92,25 +207,47 @@ struct AgentRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if unread {
                     Circle().fill(.tint).frame(width: 8, height: 8).transition(.scale)
                 }
-                Text(agent.name).font(.body.weight(unread ? .semibold : .medium)).lineLimit(1)
+                Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
                 StatusText(status: agent.status)
             }
-            Text([agent.repo, agent.target].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
-            if agent.total > 0 {
-                ProgressView(value: Double(agent.done), total: Double(agent.total))
-                    .tint(.secondary)
+            HStack(spacing: 6) {
+                if agent.busy, let activity = agent.activity {
+                    Text(activity).lineLimit(1)
+                } else if let updated = agent.updated {
+                    Text(Date(timeIntervalSince1970: TimeInterval(updated)), format: .relative(presentation: .named))
+                }
+                if agent.total > 0 {
+                    Text("· \(agent.done)/\(agent.total)").monospacedDigit()
+                }
             }
-            if agent.status != "idle", let activity = agent.activity {
-                Text(activity).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
-            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+    }
+}
+
+struct PastRow: View {
+    let past: Past
+    let host: Host
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(past.title.isEmpty ? "Untitled" : past.title).lineLimit(1)
+            HStack(spacing: 4) {
+                Text(past.repo)
+                Text("·")
+                Text(host.name)
+                Text("·")
+                Text(Date(timeIntervalSince1970: TimeInterval(past.updated)), format: .relative(presentation: .named))
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -119,9 +256,15 @@ struct StatusText: View {
 
     var body: some View {
         switch status {
-        case "waiting": Text("needs you").font(.caption.weight(.semibold)).foregroundStyle(.orange)
-        case "working": Text("working").font(.caption).foregroundStyle(.secondary)
-        default: Text("done").font(.caption).foregroundStyle(.tertiary)
+        case "waiting":
+            Label("Needs you", systemImage: "hand.raised.fill")
+                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+        case "working":
+            Label("Working", systemImage: "ellipsis")
+                .font(.caption).foregroundStyle(.tint)
+                .symbolEffect(.variableColor.iterative)
+        default:
+            EmptyView()
         }
     }
 }

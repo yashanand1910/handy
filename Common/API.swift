@@ -30,10 +30,34 @@ struct Agent: Codable, Identifiable, Hashable {
     let queued: [String]?
     let last: String? // newest user or assistant message id
     let todos: [Todo]?
+    let updated: Int?
+    let frontend: String? // nvim | terminal | background
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
     var busy: Bool { status != "idle" }
+}
+
+/// A session from the transcripts, running or closed (GET /history).
+struct Past: Codable, Hashable, Identifiable {
+    let id: String
+    let cwd: String
+    let title: String
+    let updated: Int
+    let messages: Int
+    let running: Bool
+
+    var repo: String { (cwd as NSString).lastPathComponent }
+}
+
+/// A published build (GET /releases): tag v1.0.<build>, notes in Markdown.
+struct Release: Codable, Hashable, Identifiable {
+    let tag: String
+    let build: Int
+    let name: String
+    let notes: String
+    let date: String
+    var id: String { tag }
 }
 
 struct Todo: Codable, Hashable {
@@ -99,6 +123,18 @@ struct API {
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
 
     func stop(_ id: String) async throws { _ = try await call("/stop", ["ID": id]) }
+
+    /// Ends a running session; replying later resumes it.
+    func close(_ id: String) async throws { _ = try await call("/close", ["ID": id]) }
+
+    /// Recent sessions, running or not: in one project, or everywhere.
+    func history(cwd: String? = nil, limit: Int = 30) async throws -> [Past] {
+        var path = "/history?limit=\(limit)"
+        if let cwd, let q = cwd.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "&cwd=\(q)" }
+        return try JSONDecoder().decode([Past].self, from: await call(path, timeout: 20))
+    }
+
+    func releases() async throws -> [Release] { try JSONDecoder().decode([Release].self, from: await call("/releases", timeout: 20)) }
 
     func start(repo: String, prompt: String) async throws { _ = try await call("/new", ["Repo": repo, "Prompt": prompt]) }
 

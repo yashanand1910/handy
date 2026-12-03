@@ -6,6 +6,8 @@ on:
 jobs:
   ios:
     runs-on: macos-26 # App Store Connect needs the iOS 26 SDK (Xcode 26)
+    permissions:
+      contents: write # the release
     env:
       DEVELOPMENT_TEAM: ${{ secrets.TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
@@ -59,6 +61,20 @@ jobs:
           codesign -d --entitlements - build/ipa/Payload/Handy.app 2>/dev/null | tee build/entitlements.txt
           grep -q aps-environment build/entitlements.txt || { echo "::error::push entitlement missing"; exit 1; }
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build "${auth[@]}"
+      # The release (tag v1.0.<build>, notes from RELEASE_NOTES.md) is what the app's update
+      # banner and release notes read, so it waits until TestFlight can install the build.
+      - name: Release once TestFlight has it
+        if: env.UPLOAD == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" ci/wait-for-testflight.py
+          gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
 
   # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, so
   # changes can be checked before a build reaches the phone. Artifact: screens.
