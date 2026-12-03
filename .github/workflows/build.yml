@@ -42,6 +42,18 @@ jobs:
           # registered device. The export signs for App Store Connect (cloud-managed certificate).
           xcodebuild -quiet -project Handy.xcodeproj -scheme Handy -destination generic/platform=iOS -archivePath build/Handy.xcarchive \
             CODE_SIGNING_ALLOWED=NO archive
+          # Export takes entitlements (push, for the Live Activity) from the archived app's
+          # signature, so sign it ad hoc with them; the export re-signs for App Store Connect.
+          app=build/Handy.xcarchive/Products/Applications/Handy.app
+          codesign --force --sign - "$app"/PlugIns/*.appex
+          codesign --force --sign - --entitlements Handy/Handy.entitlements "$app"
           # An unsigned archive doesn't record the team
           /usr/libexec/PlistBuddy -c "Add :teamID string $DEVELOPMENT_TEAM" ExportOptions.plist
+          # Export locally first to check what ships, then upload
+          cp ExportOptions.plist Local.plist
+          /usr/libexec/PlistBuddy -c "Set :destination export" Local.plist
+          xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist Local.plist -exportPath build/local "${auth[@]}"
+          unzip -qo build/local/Handy.ipa -d build/ipa
+          codesign -d --entitlements - build/ipa/Payload/Handy.app 2>/dev/null | tee build/entitlements.txt
+          grep -q aps-environment build/entitlements.txt || { echo "::error::push entitlement missing"; exit 1; }
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build "${auth[@]}"

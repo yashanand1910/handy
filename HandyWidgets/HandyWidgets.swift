@@ -32,7 +32,7 @@ struct AgentsLiveActivity: Widget {
                 Image(systemName: s.waiting > 0 ? "hand.raised" : "circle.circle")
                     .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
             } compactTrailing: {
-                Text("\(s.working + s.waiting)").foregroundStyle(.secondary)
+                Text("\(s.working + s.waiting + s.finished)").foregroundStyle(.secondary)
             } minimal: {
                 Image(systemName: s.waiting > 0 ? "hand.raised" : "circle.circle")
                     .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
@@ -66,6 +66,8 @@ struct Counts: View {
             Text("\(state.waiting) needs you").foregroundStyle(.orange)
         } else if state.working > 0 {
             Text("\(state.working) working").foregroundStyle(.secondary)
+        } else if state.finished > 0 {
+            Label("\(state.finished) done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else {
             Text("all quiet").foregroundStyle(.secondary)
         }

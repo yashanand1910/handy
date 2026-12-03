@@ -61,6 +61,9 @@ struct API {
 
     func start(repo: String, prompt: String) async throws { _ = try await call("/new", ["Repo": repo, "Prompt": prompt]) }
 
+    /// The app was opened: finished sessions no longer need the Live Activity.
+    func seen() async throws { _ = try await call("/seen", [:]) }
+
     func registerPush(kind: String, token: String, label: String) async throws {
         _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label])
     }

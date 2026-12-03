@@ -6,6 +6,7 @@ struct AgentsAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var working: Int
         var waiting: Int
+        var finished: Int // finished since the app was last opened
         var title: String
         var step: String
         var done: Int
