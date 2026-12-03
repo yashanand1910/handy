@@ -19,15 +19,39 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var outbox: [Outgoing] = []
     @State private var error: String?
+    /// Hidden until scrolled to where you left off, so opening never shows a scroll.
+    @State private var positioned = false
+    /// Where the "New" divider goes: the first message you hadn't seen when the chat opened.
+    @State private var divider: String?
+    @State private var atBottom = true
+    @State private var olderDone = false
+    @State private var loadingOlder = false
+    @State private var collapsed = false
+    @FocusState private var typing: Bool
 
     private var agent: Agent? { store.states[host.name]?.sessions.first { $0.id == agentID } }
     private var messages: [Message] { store.messages[agentID] ?? [] }
+    private var link: Reach { store.link(host) }
+    private var canSend: Bool { link == .online }
+
+    /// Messages after the last one you saw (tool lines don't count).
+    private var unseen: [Message] {
+        guard let seen = store.seen[agentID], let i = messages.lastIndex(where: { $0.id == seen }) else { return [] }
+        return messages[(i + 1)...].filter { $0.role != "tool" }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(messages) { MessageView(message: $0) }
+                    if !olderDone && messages.count >= 40 {
+                        ProgressView().frame(maxWidth: .infinity)
+                            .onAppear { Task { await loadOlder(proxy) } }
+                    }
+                    ForEach(messages) { m in
+                        if m.id == divider { NewDivider() }
+                        MessageView(message: m).id(m.id)
+                    }
                     ForEach(outbox) { item in
                         OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
                                      remove: { Task { await remove(item) } })
@@ -41,35 +65,93 @@ struct ChatView: View {
                         .transition(.opacity)
                     }
                     Color.clear.frame(height: 1).id("end")
+                        .onAppear { atBottom = true; markSeen() }
+                        .onDisappear { atBottom = false }
                 }
                 .padding()
                 .animation(.spring(duration: 0.35), value: outbox)
-                .animation(.easeOut(duration: 0.25), value: messages)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.count + outbox.count) { withAnimation { proxy.scrollTo("end") } }
+            .opacity(positioned ? 1 : 0)
+            .overlay { if !positioned { ProgressView() } }
+            .overlay(alignment: .bottom) {
+                if positioned && !atBottom && !unseen.isEmpty {
+                    Button {
+                        if let id = unseen.first?.id { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) } }
+                    } label: {
+                        Label("\(unseen.count) new", systemImage: "arrow.down")
+                            .font(.callout.weight(.semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.tint, in: Capsule())
+                            .foregroundStyle(.white)
+                            .shadow(radius: 4, y: 2)
+                    }
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: atBottom)
+            .animation(.snappy, value: unseen.count)
+            .onAppear {
+                if !messages.isEmpty { position(proxy) } else if !canSend { positioned = true } // nothing to wait for
+            }
+            .onChange(of: messages) { old, new in
+                if !positioned { position(proxy); return }
+                reconcile()
+                // Follow new messages only while you're at the bottom; otherwise the pill counts them.
+                if atBottom, new.last?.id != old.last?.id {
+                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                    markSeen()
+                }
+            }
+            .onChange(of: outbox.count) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) { collapsed ? AnyView(collapsedBar) : AnyView(composer) }
         .navigationTitle(agent?.name ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(agent?.name ?? "Session").font(.headline).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(host.name)
+                        ReachBadge(link: link)
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
             if let agent {
-                Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
+                }
             }
         }
-        .task { await follow() }
-        .onChange(of: messages) { reconcile() }
+        .task(id: link == .online) { if link == .online { await follow() } }
         .onChange(of: agent?.queued) { reconcile() }
     }
 
+    // MARK: Composer
+
     private var composer: some View {
-        VStack(spacing: 4) {
-            if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
+        VStack(spacing: 6) {
+            Capsule().fill(.secondary.opacity(0.4)).frame(width: 36, height: 4)
+            if !canSend {
+                HStack(spacing: 4) {
+                    Text(host.name)
+                    ReachBadge(link: link)
+                    Text("· sending is paused")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .transition(.opacity)
+            } else if let error {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(agent?.busy == true ? "Queue a reply" : "Reply", text: $draft, axis: .vertical)
+                TextField(placeholder, text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .textFieldStyle(.roundedBorder)
+                    .focused($typing)
                 if agent?.busy == true {
                     Button {
                         Task { await stop() }
@@ -77,35 +159,94 @@ struct ChatView: View {
                         Image(systemName: "stop.circle.fill").font(.title2)
                     }
                     .tint(.secondary)
+                    .disabled(!canSend)
                     .accessibilityLabel("Stop")
                     .transition(.scale.combined(with: .opacity))
                 }
                 Button {
                     send()
                 } label: {
-                    Image(systemName: agent?.busy == true ? "text.append" : "arrow.up.circle.fill").font(.title2)
+                    Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up.circle.fill") : "lock.circle.fill")
+                        .font(.title2)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel(agent?.busy == true ? "Queue" : "Send")
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!canSend || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .animation(.snappy, value: agent?.busy)
         }
+        .animation(.snappy, value: agent?.busy)
+        .animation(.easeInOut, value: canSend)
         .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
         .background(.bar)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 12).onEnded { g in
+            if g.translation.height > 30 {
+                typing = false
+                withAnimation(.snappy) { collapsed = true }
+            }
+        })
     }
 
-    /// Streams this session's messages (and the machine's state) until the view goes away.
+    /// The input box swiped away: a slim bar, so the chat gets the whole screen.
+    private var collapsedBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "chevron.up")
+            Text(draft.isEmpty ? placeholder : draft).lineLimit(1)
+                .foregroundStyle(draft.isEmpty ? .secondary : .primary)
+            Spacer()
+            if !canSend { ReachBadge(link: link) }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.bar, in: Capsule())
+        .padding(.horizontal).padding(.bottom, 4)
+        .contentShape(Capsule())
+        .onTapGesture { expand() }
+        .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -20 { expand() } })
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private var placeholder: String {
+        if !canSend { return "\(host.name) is \(link.label)" }
+        return agent?.busy == true ? "Queue a reply" : "Reply"
+    }
+
+    private func expand() {
+        withAnimation(.snappy) { collapsed = false }
+        typing = true
+    }
+
+    // MARK: Loading
+
+    /// Opens at the first message you hadn't seen, or at the bottom.
+    private func position(_ proxy: ScrollViewProxy) {
+        divider = unseen.first?.id
+        if let divider {
+            proxy.scrollTo(divider, anchor: .top)
+        } else {
+            proxy.scrollTo("end", anchor: .bottom)
+        }
+        // Reveal after this layout pass, so the jump itself is never visible.
+        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { positioned = true } }
+    }
+
+    /// Streams new messages, starting after the newest one we already have.
     private func follow() async {
         var backoff: Double = 0.5
         while !Task.isCancelled {
             do {
-                for try await event in API(host: host).events(session: agentID) where event.name == "messages" {
+                for try await event in API(host: host).events(session: agentID, after: messages.last?.id) where event.name == "messages" {
                     backoff = 0.5
-                    if let m = try? JSONDecoder().decode([Message].self, from: event.data), m != messages {
-                        store.messages[agentID] = m
+                    guard let e = try? JSONDecoder().decode(MessagesEvent.self, from: event.data) else { continue }
+                    if e.reset {
+                        if e.messages != messages { store.messages[agentID] = e.messages }
+                        olderDone = false
+                    } else if !e.messages.isEmpty {
+                        store.messages[agentID] = messages + e.messages
                     }
+                    if !positioned && messages.isEmpty { positioned = true } // an empty chat
                 }
             } catch {}
             try? await Task.sleep(for: .seconds(backoff))
@@ -113,9 +254,26 @@ struct ChatView: View {
         }
     }
 
+    /// Scrolled to the top: prepend the page before, keeping your place.
+    private func loadOlder(_ proxy: ScrollViewProxy) async {
+        guard positioned, !loadingOlder, let first = messages.first?.id else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let older = try? await API(host: host).messages(agentID, before: first) else { return }
+        if older.isEmpty { olderDone = true; return }
+        store.messages[agentID] = older + messages
+        proxy.scrollTo(first, anchor: .top)
+    }
+
+    private func markSeen() {
+        if positioned, let last = messages.last(where: { $0.role != "tool" }) { store.markSeen(agentID, last.id) }
+    }
+
+    // MARK: Sending
+
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, canSend else { return }
         draft = ""
         let item = Outgoing(text: text, phase: .sending, before: count(text))
         outbox.append(item)
@@ -165,6 +323,18 @@ struct ChatView: View {
 
     private func count(_ text: String) -> Int {
         messages.filter { $0.role == "user" && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text }.count
+    }
+}
+
+/// Marks where unread messages start.
+struct NewDivider: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.tint).frame(height: 1)
+            Text("New").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            Rectangle().fill(.tint).frame(height: 1)
+        }
+        .padding(.vertical, 4)
     }
 }
 

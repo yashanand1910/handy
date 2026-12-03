@@ -25,7 +25,7 @@ struct AgentsView: View {
                             }
                             ForEach(state.sessions) { agent in
                                 NavigationLink(value: Route(host: host, agent: agent)) {
-                                    AgentRow(agent: agent)
+                                    AgentRow(agent: agent, unread: store.unread(agent))
                                 }
                                 .swipeActions {
                                     Button("Jump in") { store.jump(agent, on: host) }.tint(.indigo)
@@ -37,15 +37,10 @@ struct AgentsView: View {
                     } header: {
                         HStack(spacing: 6) {
                             Text(host.name)
-                            if host.online && store.offline(host) {
-                                Label("reconnecting", systemImage: "wifi.exclamationmark")
-                                    .labelStyle(.titleAndIcon).foregroundStyle(.orange)
-                                    .transition(.opacity)
-                            }
+                            ReachBadge(link: store.link(host))
                         }
-                        .animation(.easeInOut, value: store.offline(host))
                     }
-                    .opacity(store.offline(host) ? 0.6 : 1)
+                    .opacity(store.link(host) == .online || store.link(host) == .connecting ? 1 : 0.6)
                 }
             }
             .navigationTitle("Handy")
@@ -72,13 +67,36 @@ struct Route: Hashable {
     let agent: Agent
 }
 
+/// A machine's connection: a dot that's green when live, and a word when it isn't.
+struct ReachBadge: View {
+    let link: Reach
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(link.color)
+                .symbolEffect(.pulse, isActive: link == .connecting)
+            if link != .online {
+                Text(link.label).foregroundStyle(link.color)
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+        }
+        .font(.caption2.weight(.medium))
+        .textCase(nil)
+        .animation(.easeInOut(duration: 0.25), value: link)
+    }
+}
+
 struct AgentRow: View {
     let agent: Agent
+    var unread = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(agent.name).font(.body.weight(.medium)).lineLimit(1)
+                if unread {
+                    Circle().fill(.tint).frame(width: 8, height: 8).transition(.scale)
+                }
+                Text(agent.name).font(.body.weight(unread ? .semibold : .medium)).lineLimit(1)
                 Spacer()
                 StatusText(status: agent.status)
             }

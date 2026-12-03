@@ -16,8 +16,7 @@ struct SettingsView: View {
                                 Text(host.url).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "circle.fill").font(.caption2)
-                                .foregroundStyle(store.offline(host) ? Color.secondary : .green)
+                            ReachBadge(link: store.link(host))
                         }
                     }
                 } header: {

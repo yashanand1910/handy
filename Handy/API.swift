@@ -28,6 +28,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let done: Int
     let total: Int
     let queued: [String]?
+    let last: String? // newest user or assistant message id
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
@@ -55,6 +56,12 @@ struct APIError: LocalizedError {
     let errorDescription: String?
 }
 
+/// A "messages" event: new messages to append, or (reset) the newest page to start over with.
+struct MessagesEvent: Codable {
+    let reset: Bool
+    let messages: [Message]
+}
+
 /// One server-sent event from /events: "state" or "messages", with its JSON.
 struct Event {
     let name: String
@@ -70,8 +77,11 @@ struct API {
 
     func state() async throws -> HostState { try JSONDecoder().decode(HostState.self, from: await call("/state", timeout: 15)) }
 
-    func messages(_ id: String) async throws -> [Message] {
-        try JSONDecoder().decode([Message].self, from: await call("/sessions/\(id)/messages", timeout: 15))
+    /// A page of messages: the newest, or the ones just before `before`.
+    func messages(_ id: String, before: String? = nil) async throws -> [Message] {
+        var path = "/sessions/\(id)/messages"
+        if let before { path += "?before=\(before)" }
+        return try JSONDecoder().decode([Message].self, from: await call(path, timeout: 15))
     }
 
     /// Returns whether agentd queued the reply until the current turn ends.
@@ -94,13 +104,14 @@ struct API {
     }
 
     /// Streams /events until the connection drops. agentd sends a comment every 15s, so a
-    /// 30s silence means the stream is dead.
-    func events(session: String? = nil) -> AsyncThrowingStream<Event, Error> {
+    /// 30s silence means the stream is dead. With a session, "messages" events carry only
+    /// what came after `after` (see MessagesEvent).
+    func events(session: String? = nil, after: String? = nil) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     var path = "/events"
-                    if let session { path += "?session=\(session)" }
+                    if let session { path += "?session=\(session)&after=\(after ?? "")" }
                     let (bytes, resp) = try await URLSession.shared.bytes(for: request(path, timeout: 30))
                     try check(resp, nil)
                     var name = "message"

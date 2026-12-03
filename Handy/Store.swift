@@ -1,6 +1,31 @@
 import Foundation
+import Network
 import Observation
-import UIKit
+import SwiftUI
+
+/// How the app can reach a machine right now. Sending needs .online.
+enum Reach: Equatable {
+    case online, connecting, unreachable, offline, noInternet
+
+    var label: String {
+        switch self {
+        case .online: "online"
+        case .connecting: "connecting"
+        case .unreachable: "not responding"
+        case .offline: "offline"
+        case .noInternet: "no internet"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .online: .green
+        case .connecting: .orange
+        case .unreachable, .noInternet: .red
+        case .offline: .gray
+        }
+    }
+}
 
 /// Every machine and its sessions, kept live over each machine's /events stream while the
 /// app is in front. The last known state is saved, so the app opens instantly with it.
@@ -8,23 +33,49 @@ import UIKit
 final class Store {
     private(set) var hosts: [Host]
     private(set) var states: [String: HostState]
-    /// Machines whose stream has been silent too long. Only these show as offline: a dropped
-    /// connection that comes back within the grace period never shows at all.
-    private(set) var stale: Set<String> = []
     /// Each opened chat's messages, so reopening one shows them at once.
     var messages: [String: [Message]] = [:]
+    /// The newest message you've seen in each session, for unread dots and where a chat opens.
+    private(set) var seen: [String: String]
 
+    private var connected: Set<String> = []
+    /// Machines whose stream has been down longer than the grace period.
+    private var stale: Set<String> = []
+    private var internet = true
     private var lastEvent: [String: Date] = [:]
     private var streams: [String: Task<Void, Never>] = [:]
     private var loops: [Task<Void, Never>] = []
+    private let monitor = NWPathMonitor()
     private static let grace: TimeInterval = 15
 
     init() {
         hosts = Self.load("machines") ?? []
         states = Self.load("states") ?? [:]
+        seen = Self.load("seen") ?? [:]
+        monitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor in self?.internet = up }
+        }
+        monitor.start(queue: .main)
     }
 
-    func offline(_ host: Host) -> Bool { !host.online || stale.contains(host.name) }
+    func link(_ host: Host) -> Reach {
+        if !internet { return .noInternet }
+        if !host.online { return .offline }
+        if connected.contains(host.name) { return .online }
+        return stale.contains(host.name) ? .unreachable : .connecting
+    }
+
+    func unread(_ agent: Agent) -> Bool {
+        guard let last = agent.last, let s = seen[agent.id] else { return false }
+        return last != s
+    }
+
+    func markSeen(_ agentID: String, _ messageID: String) {
+        guard seen[agentID] != messageID else { return }
+        seen[agentID] = messageID
+        Self.save("seen", seen)
+    }
 
     /// The app came to the front: find machines, connect, and watch for silence.
     func activate() {
@@ -40,7 +91,7 @@ final class Store {
             },
             Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(3))
+                    try? await Task.sleep(for: .seconds(2))
                     self?.checkStale()
                 }
             },
@@ -54,6 +105,7 @@ final class Store {
         streams.values.forEach { $0.cancel() }
         loops = []
         streams = [:]
+        connected = []
         stale = []
         Self.save("states", states)
     }
@@ -90,6 +142,7 @@ final class Store {
         for (name, task) in streams where !hosts.contains(where: { $0.name == name && $0.online }) {
             task.cancel()
             streams[name] = nil
+            connected.remove(name)
         }
     }
 
@@ -100,12 +153,14 @@ final class Store {
                 for try await event in API(host: host).events() {
                     backoff = 0.5
                     lastEvent[host.name] = Date()
+                    connected.insert(host.name)
                     stale.remove(host.name)
                     if event.name == "state", let s = try? JSONDecoder().decode(HostState.self, from: event.data) {
                         update(host.name, s)
                     }
                 }
             } catch {}
+            if connected.remove(host.name) != nil { lastEvent[host.name] = Date() } // grace runs from the drop
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 8)
         }
@@ -113,13 +168,19 @@ final class Store {
 
     private func update(_ name: String, _ s: HostState) {
         lastEvent[name] = Date()
+        // A session we haven't seen before starts read: only what arrives later is new.
+        var first = false
+        for a in s.sessions where seen[a.id] == nil {
+            if let last = a.last { seen[a.id] = last; first = true }
+        }
+        if first { Self.save("seen", seen) }
         if states[name] != s { states[name] = s }
     }
 
     private func checkStale() {
         let now = Date()
         var next: Set<String> = []
-        for host in hosts where host.online {
+        for host in hosts where host.online && !connected.contains(host.name) {
             if now.timeIntervalSince(lastEvent[host.name] ?? now) > Self.grace { next.insert(host.name) }
         }
         if next != stale { stale = next }
