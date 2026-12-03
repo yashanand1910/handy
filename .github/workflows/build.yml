@@ -78,7 +78,9 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
-          xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/Handy.app
+          app=build/Build/Products/Debug-iphonesimulator/Handy.app
+          rm -rf "$app/PlugIns" # the simulator rejects the unsigned widget extension; not needed here
+          xcrun simctl install "$udid" "$app"
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$udid" appearance $mode
