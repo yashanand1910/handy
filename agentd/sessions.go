@@ -320,6 +320,19 @@ func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"queued": false})
 }
 
+// handleStop interrupts the session's turn. Queued replies then go out as usual.
+func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	a, ok := d.find(body["ID"])
+	if !ok || a.socket == "" {
+		http.Error(w, "session isn't running in nvim on this machine", http.StatusNotFound)
+		return
+	}
+	if err := avanteStop(a.socket); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
 // handleUnqueue drops a queued reply before it's delivered.
 func (d *daemon) handleUnqueue(w http.ResponseWriter, r *http.Request) {
 	body, _ := decode(r)

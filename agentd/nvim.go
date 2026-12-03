@@ -90,6 +90,11 @@ func avanteSend(socket, id, text string) error {
 	return runLua(socket, sendLua, id, text)
 }
 
+// avante can only cancel every in-flight request in this nvim, not one chat's.
+const stopLua = `require("avante.api").stop() return ""`
+
+func avanteStop(socket string) error { return runLua(socket, stopLua) }
+
 func avanteNew(socket, text string) error {
 	return runLua(socket, newLua, text)
 }
