@@ -42,4 +42,6 @@ jobs:
           # registered device. The export signs for App Store Connect (cloud-managed certificate).
           xcodebuild -quiet -project Handy.xcodeproj -scheme Handy -destination generic/platform=iOS -archivePath build/Handy.xcarchive \
             CODE_SIGNING_ALLOWED=NO archive
+          # An unsigned archive doesn't record the team
+          /usr/libexec/PlistBuddy -c "Add :teamID string $DEVELOPMENT_TEAM" ExportOptions.plist
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build "${auth[@]}"
