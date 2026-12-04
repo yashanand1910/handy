@@ -112,7 +112,7 @@ jobs:
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$udid" appearance $mode
-            for screen in list chat busy first reply; do
+            for screen in list chat busy first reply activity; do
               xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
               sleep 4
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"

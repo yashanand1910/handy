@@ -11,6 +11,8 @@ struct HandyApp: App {
         WindowGroup {
             Group {
                 switch Demo.screen {
+                case "activity":
+                    ActivityDemo()
                 case "chat", "busy", "live", "first", "reply":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:

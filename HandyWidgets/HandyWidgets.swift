@@ -27,81 +27,42 @@ struct OpenHandyControl: ControlWidget {
 struct AgentsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentsAttributes.self) { context in
+            // No tint of our own: the system's see-through background
             LockScreenView(host: context.attributes.host, state: context.state)
-                .padding()
-                .activityBackgroundTint(Color(red: 0.23, green: 0.29, blue: 0.39).opacity(0.9))
-                .activitySystemActionForegroundColor(.white)
+                .padding(16)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.host, systemImage: "smallcircle.filled.circle").font(.caption)
+                    Label(context.attributes.host, systemImage: "smallcircle.filled.circle")
+                        .font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Counts(state: s).font(.caption)
+                    ActivityCounts(state: s)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Detail(state: s)
+                    if let lead = s.sessions?.first {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(lead.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if !lead.step.isEmpty {
+                                Text(lead.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            if lead.total > 0 {
+                                Segments(done: lead.done, total: lead.total, active: lead.status == "working")
+                            }
+                        }
+                    }
                 }
             } compactLeading: {
-                Image(systemName: s.waiting > 0 ? "hand.raised" : "smallcircle.filled.circle")
-                    .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
+                LeadRing(state: s)
             } compactTrailing: {
-                Text("\(s.working + s.waiting + s.finished)").foregroundStyle(.secondary)
+                if let lead = s.sessions?.first, lead.total > 0 {
+                    Text("\(lead.done)/\(lead.total)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                } else {
+                    Text("\(s.working + s.waiting)").foregroundStyle(.secondary)
+                }
             } minimal: {
-                Image(systemName: s.waiting > 0 ? "hand.raised" : "smallcircle.filled.circle")
-                    .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
-            }
-        }
-    }
-}
-
-struct LockScreenView: View {
-    let host: String
-    let state: AgentsAttributes.ContentState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(host).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                Counts(state: state).font(.caption)
-            }
-            Detail(state: state)
-        }
-        .foregroundStyle(.white)
-    }
-}
-
-struct Counts: View {
-    let state: AgentsAttributes.ContentState
-
-    var body: some View {
-        if state.waiting > 0 {
-            Text("\(state.waiting) needs you").foregroundStyle(TaskState.attention.color)
-        } else if state.working > 0 {
-            Text("\(state.working) working").foregroundStyle(TaskState.active.color)
-        } else if state.finished > 0 {
-            Label("\(state.finished) done", systemImage: TaskState.done.symbol).foregroundStyle(TaskState.done.color)
-        } else {
-            Text("all quiet").foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct Detail: View {
-    let state: AgentsAttributes.ContentState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !state.title.isEmpty {
-                Text(state.title).font(.subheadline.weight(.medium)).lineLimit(1)
-            }
-            if !state.step.isEmpty {
-                Text(state.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            if state.total > 0 {
-                ProgressView(value: Double(state.done), total: Double(state.total)).tint(.white.opacity(0.6))
+                LeadRing(state: s)
             }
         }
     }

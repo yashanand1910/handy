@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Sample data for CI screenshots: launch with `-demo list|chat|busy|first|reply`
 /// (first: a chat just started, only your prompt so far; reply: then a short reply you haven't seen). Never touches the network.
@@ -60,4 +61,33 @@ enum Demo {
         Message(id: "t4", role: "tool", text: "Edit: live.go"),
         Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **us-east-1**"),
     ]
+
+    /// A busy machine's Live Activity content, for `-demo activity`.
+    static let activity = AgentsAttributes.ContentState(
+        working: 2, waiting: 1, finished: 1, title: "Fix flaky reconnect test", step: "Running the test suite",
+        done: 2, total: 5, queued: 3,
+        sessions: [
+            .init(title: "Fix flaky reconnect test", status: "working", step: "Running the test suite", done: 2, total: 5, queued: 2),
+            .init(title: "Tidy tmux config", status: "waiting", step: "Allow Bash: git push?", done: 0, total: 0, queued: 0),
+            .init(title: "Handy header blur", status: "working", step: "Edit: ChatView.swift", done: 3, total: 4, queued: 1),
+            .init(title: "Release notes", status: "done", step: "", done: 3, total: 3, queued: 0),
+        ])
+}
+
+/// `-demo activity`: the Live Activity as the lock screen shows it (CI can't screenshot the
+/// real lock screen), on a stand-in wallpaper and the system's see-through material.
+struct ActivityDemo: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack {
+                Spacer()
+                LockScreenView(host: "us-east-1", state: Demo.activity)
+                    .padding(16)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 12)
+                Spacer().frame(height: 120)
+            }
+        }
+    }
 }
