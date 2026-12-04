@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // errHeld means the reply can't go in right now and should wait in the queue.
@@ -52,7 +53,14 @@ func resume(id, text string) error {
 		cwd = home
 	}
 	logf, _ := os.OpenFile(filepath.Join(home, ".local/state/agentd/resume.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	cmd := exec.Command(claudeBin(), "-p", "--resume", id, "--permission-mode", "auto", "--", text)
+	args := []string{claudeBin(), "-p", "--resume", id, "--permission-mode", "auto", "--", text}
+	// Under systemd, run it as its own unit: inside agentd's, restarting agentd would kill it.
+	if run, err := exec.LookPath("systemd-run"); err == nil && os.Getenv("INVOCATION_ID") != "" {
+		args = append([]string{run, "--user", "--quiet", "--collect", "--wait", "--pipe",
+			"--unit", fmt.Sprintf("handy-resume-%s-%d", short(id), time.Now().Unix()),
+			"--working-directory", cwd}, args...)
+	}
+	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = cwd, logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -72,37 +80,6 @@ func claudeBin() string {
 		return p
 	}
 	return filepath.Join(home, ".local/bin/claude")
-}
-
-func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
-	body, ok := decode(r)
-	id, prompt := body["ID"], strings.TrimSpace(body["Prompt"])
-	if !ok || id == "" || prompt == "" {
-		http.Error(w, "need ID and Prompt", http.StatusBadRequest)
-		return
-	}
-	a, running := d.find(id)
-	var err error
-	switch {
-	case !running:
-		err = resume(id, prompt)
-	case a.Status != "idle":
-		err = errHeld
-	default:
-		err = deliver(a, prompt)
-	}
-	if err == errHeld {
-		d.mu.Lock()
-		d.queue[id] = append(d.queue[id], prompt)
-		d.mu.Unlock()
-		writeJSON(w, map[string]bool{"queued": true})
-		return
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
-	}
-	writeJSON(w, map[string]bool{"queued": false})
 }
 
 // handleStop interrupts the session's turn. Queued replies then go out as usual.
@@ -141,6 +118,7 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	delete(d.queue, a.ID)
 	delete(d.hooks, a.ID)
+	d.saveQueue()
 	d.mu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -27,6 +26,7 @@ type Agent struct {
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
+	Failed   []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
 	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
 	Updated  int64    `json:"updated"`        // transcript's last change, unix seconds
@@ -66,7 +66,8 @@ type daemon struct {
 	name string
 
 	mu      sync.Mutex
-	queue   map[string][]string // replies waiting for a busy session to finish its turn
+	queue   map[string][]*reply // per session, in order; see queue.go
+	pumpMu  sync.Mutex
 	push    pushState
 	apns    *apnsClient
 	lastSum *Summary
@@ -77,8 +78,9 @@ type daemon struct {
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]string{}, status: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
+	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
 	d.loadPush()
+	d.loadQueue()
 	d.apns = loadAPNs()
 	return d
 }
@@ -294,7 +296,14 @@ func (d *daemon) sessions() []Agent {
 	d.mu.Lock()
 	for i, r := range list {
 		agents[i] = r.Agent
-		agents[i].Queued = append([]string(nil), d.queue[r.ID]...)
+		for _, q := range d.queue[r.ID] {
+			switch {
+			case q.Failed:
+				agents[i].Failed = append(agents[i].Failed, q.Text)
+			case q.Sent.IsZero():
+				agents[i].Queued = append(agents[i].Queued, q.Text)
+			}
+		}
 	}
 	d.mu.Unlock()
 	return agents
@@ -351,62 +360,6 @@ func indexOf(msgs []Message, id string) int {
 		}
 	}
 	return -1
-}
-
-// handleUnqueue drops a queued reply before it's delivered.
-func (d *daemon) handleUnqueue(w http.ResponseWriter, r *http.Request) {
-	body, _ := decode(r)
-	id, prompt := body["ID"], strings.TrimSpace(body["Prompt"])
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	q := d.queue[id]
-	for i, p := range q {
-		if p == prompt {
-			d.queue[id] = append(q[:i:i], q[i+1:]...)
-			if len(d.queue[id]) == 0 {
-				delete(d.queue, id)
-			}
-			return
-		}
-	}
-	http.Error(w, "already sent", http.StatusConflict)
-}
-
-// queueLoop delivers queued replies once their session goes idle.
-func (d *daemon) queueLoop() {
-	for range time.Tick(2 * time.Second) {
-		d.mu.Lock()
-		empty := len(d.queue) == 0
-		d.mu.Unlock()
-		if empty {
-			continue
-		}
-		running := map[string]Agent{}
-		for _, a := range d.sessions() {
-			running[a.ID] = a
-		}
-		d.mu.Lock()
-		for id, prompts := range d.queue {
-			a, ok := running[id]
-			var err error
-			switch {
-			case !ok:
-				err = resume(id, prompts[0]) // closed (or a background turn ended): resume it
-			case a.Status == "idle":
-				err = deliver(a, prompts[0])
-			default:
-				continue
-			}
-			if err == nil {
-				if d.queue[id] = prompts[1:]; len(d.queue[id]) == 0 {
-					delete(d.queue, id)
-				}
-			} else if err != errHeld {
-				log.Printf("queued reply to %s: %v", id, err)
-			}
-		}
-		d.mu.Unlock()
-	}
 }
 
 // handleNew starts a chat in the repo's nvim, opening a tmux window for the repo first if

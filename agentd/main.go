@@ -57,6 +57,7 @@ func main() {
 	mux.HandleFunc("POST /seen", d.handleSeen)
 	mux.HandleFunc("POST /hook", d.handleHook)
 	mux.HandleFunc("POST /unqueue", d.handleUnqueue)
+	mux.HandleFunc("POST /retry", d.handleRetry)
 	mux.HandleFunc("POST /stop", d.handleStop)
 	mux.HandleFunc("POST /close", d.handleClose)
 	mux.HandleFunc("GET /history", d.handleHistory)
