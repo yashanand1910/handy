@@ -58,6 +58,10 @@ struct ChatView: View {
     @State private var jumping = false
     /// An animated scroll to the end is already on its way (see toBottom)
     @State private var scrollPending = false
+    /// Just after you send or a message arrives at the end, the input is still changing
+    /// height (the strip coming or going, the card leaving): keep following until it settles.
+    @State private var settleUntil = Date.distantPast
+    private var settling: Bool { Date() < settleUntil }
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
@@ -178,7 +182,7 @@ struct ChatView: View {
                 // Following, and something other than you moved the end out of view: go back, in
                 // the same motion as whatever moved it (the input, the strip, a message)
                 // (only from the very end: near it, the input opens over the chat instead)
-                if atBottom && !userScrolling && old.flush && !edges.flush { toBottom(animated: positioned) }
+                if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned) }
                 if edges.top && positioned { showOlder(settled.count) }
             }
             .onScrollPhaseChange { _, phase in
@@ -273,7 +277,7 @@ struct ChatView: View {
                     room = max(120, top - headerHeight)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
-                    if flush && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
+                    if (flush || (settling && atBottom)) && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
                 }
         }
         .onAppear {
@@ -284,6 +288,7 @@ struct ChatView: View {
             reconcile()
             // Follow new messages only while you're at the bottom; otherwise the pill counts them.
             if atBottom, new.last?.id != old.last?.id {
+                settleUntil = Date().addingTimeInterval(1)
                 toBottom(animated: true)
                 markSeen()
             }
@@ -291,7 +296,11 @@ struct ChatView: View {
         .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(.snappy(duration: 0.22)) { queueOpen = false } } }
         .onChange(of: outbox.count) { old, new in
             // Your own reply always takes you to the end
-            if new > old { atBottom = true; toBottom(animated: true) }
+            if new > old {
+                atBottom = true
+                settleUntil = Date().addingTimeInterval(1)
+                toBottom(animated: true)
+            }
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .navigationTitle(title)

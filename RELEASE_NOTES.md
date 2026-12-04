@@ -1,1 +1,1 @@
-- **No more bouncing bubble when you send:** the reply box, the answer card and the working strip now all change together, once, as your message appears
+- **No more bouncing bubble when you send:** the reply box, the answer card and the working strip change together, once, and the chat stays on your new message while they settle
