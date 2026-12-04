@@ -16,7 +16,7 @@ struct OpenHandyControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "dev.yashanand.handy.open") {
             ControlWidgetButton(action: OpenHandyIntent()) {
-                Label("Handy", systemImage: "bubble.left.and.text.bubble.right.fill")
+                Label("Handy", systemImage: "smallcircle.filled.circle") // the logo: a ring around a dot
             }
         }
         .displayName("Open Handy")
@@ -35,7 +35,7 @@ struct AgentsLiveActivity: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.host, systemImage: "circle.circle").font(.caption)
+                    Label(context.attributes.host, systemImage: "smallcircle.filled.circle").font(.caption)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Counts(state: s).font(.caption)
@@ -44,12 +44,12 @@ struct AgentsLiveActivity: Widget {
                     Detail(state: s)
                 }
             } compactLeading: {
-                Image(systemName: s.waiting > 0 ? "hand.raised" : "circle.circle")
+                Image(systemName: s.waiting > 0 ? "hand.raised" : "smallcircle.filled.circle")
                     .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
             } compactTrailing: {
                 Text("\(s.working + s.waiting + s.finished)").foregroundStyle(.secondary)
             } minimal: {
-                Image(systemName: s.waiting > 0 ? "hand.raised" : "circle.circle")
+                Image(systemName: s.waiting > 0 ? "hand.raised" : "smallcircle.filled.circle")
                     .foregroundStyle(s.waiting > 0 ? .orange : .secondary)
             }
         }

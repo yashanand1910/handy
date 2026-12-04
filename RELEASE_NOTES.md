@@ -1,2 +1,2 @@
+- **Handy's logo everywhere:** the lock-screen control, Live Activity and Dynamic Island show Handy's ring-and-dot instead of stand-in icons
 - **Live Activity stays put:** it no longer disappears between turns of a chat, and it updates when agentd started it while Handy was closed
-- Notification previews: still investigating the blank box
