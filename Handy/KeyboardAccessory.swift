@@ -5,10 +5,12 @@ import UIKit
 /// bar: it sits at the bottom when the keyboard is down, rides on top of the keyboard when
 /// it's up, and an interactive dismiss starts tracking at the bar's top edge.
 struct KeyboardAccessory<Content: View>: UIViewRepresentable {
+    let frame: KeyboardFrame
     let content: Content
 
     func makeUIView(context: Context) -> AccessoryHost {
         let v = AccessoryHost()
+        v.bar.onHeight = { [weak frame] h in frame?.bar = h }
         v.set(AnyView(content))
         return v
     }
@@ -24,7 +26,7 @@ struct KeyboardAccessory<Content: View>: UIViewRepresentable {
 
 /// A zero-size view that stays first responder while on screen, so its accessory shows.
 final class AccessoryHost: UIView {
-    private let bar = AccessoryBar()
+    let bar = AccessoryBar()
     private var hosting: UIHostingController<AnyView>?
 
     override var canBecomeFirstResponder: Bool { true }
@@ -49,7 +51,7 @@ final class AccessoryHost: UIView {
             let h = UIHostingController(rootView: sized)
             h.view.backgroundColor = .clear
             h.sizingOptions = .intrinsicContentSize
-            bar.embed(h.view)
+            bar.embed(h)
             hosting = h
         }
     }
@@ -73,7 +75,11 @@ final class AccessoryHost: UIView {
 /// The accessory itself: as tall as its SwiftUI content, plus the home indicator's inset
 /// while the keyboard is down. Transparent, so the content's glass shows the chat beneath.
 final class AccessoryBar: UIView {
-    private weak var content: UIView?
+    private weak var hosting: UIHostingController<AnyView>?
+    private var content: UIView? { hosting?.view }
+    private var measuredWidth: CGFloat = 0
+    /// Its height on screen (content plus home indicator), for the chat's bottom margin.
+    var onHeight: ((CGFloat) -> Void)?
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 60))
@@ -83,8 +89,9 @@ final class AccessoryBar: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func embed(_ v: UIView) {
-        content = v
+    func embed(_ h: UIHostingController<AnyView>) {
+        hosting = h
+        let v: UIView = h.view
         addSubview(v)
         v.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -101,11 +108,20 @@ final class AccessoryBar: UIView {
     }
 
     override var intrinsicContentSize: CGSize {
-        let width = bounds.width > 0 ? bounds.width : (window?.bounds.width ?? 390)
-        let h = content?.systemLayoutSizeFitting(CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-                                                 withHorizontalFittingPriority: .required,
-                                                 verticalFittingPriority: .fittingSizeLevel).height ?? 60
-        return CGSize(width: UIView.noIntrinsicMetric, height: h + safeAreaInsets.bottom)
+        let width = bounds.width > 0 ? bounds.width : (window?.bounds.width ?? UIScreen.main.bounds.width)
+        let h = hosting?.sizeThatFits(in: CGSize(width: width, height: .infinity)).height ?? 60
+        let total = ceil(h) + safeAreaInsets.bottom
+        DispatchQueue.main.async { [weak self] in self?.onHeight?(total) }
+        return CGSize(width: UIView.noIntrinsicMetric, height: total)
+    }
+
+    /// Measured before it knew its width? Measure again now that it does.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width != measuredWidth {
+            measuredWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
     }
 
     override func safeAreaInsetsDidChange() {
@@ -118,13 +134,17 @@ final class AccessoryBar: UIView {
 /// can run full height underneath and still scroll its last message clear of the input.
 @MainActor @Observable
 final class KeyboardFrame {
-    var overlap: CGFloat = 0
+    /// The keyboard's top, from keyboard notifications (includes the input when it's up).
+    var keyboard: CGFloat = 0
+    /// The input's own height, reported by the bar: what's covered when the keyboard is down.
+    var bar: CGFloat = 0
+    var overlap: CGFloat { max(keyboard, bar) }
 
     init() {
         NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
             guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let screen = UIScreen.main.bounds.height
-            MainActor.assumeIsolated { self?.overlap = max(0, screen - end.minY) }
+            MainActor.assumeIsolated { self?.keyboard = max(0, screen - end.minY) }
         }
     }
 }
