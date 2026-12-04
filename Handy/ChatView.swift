@@ -153,7 +153,6 @@ struct ChatView: View {
             }
         }
         .background(KeyboardAccessory(frame: keyboard, content: inputBar.environment(store)))
-        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
