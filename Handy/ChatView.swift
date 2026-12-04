@@ -86,8 +86,10 @@ struct ChatView: View {
     @State private var collapsed = false
     @State private var typing = false
     @State private var stripOpen = false
-    /// How many of the newest rows are on screen; scrolling to the top shows more.
-    @State private var window = 50
+    /// The oldest message on screen: rows from its row onwards are built, and scrolling to
+    /// the top moves it back. It's a fixed point, not "the newest N": a new message at the
+    /// end must never drop a row off the top (that slid the whole chat as it arrived).
+    @State private var topMessage: String?
     /// The one source of scrolling. It follows the message you scrolled to, so rows added
     /// above (older pages) don't move what you're reading.
     @State private var scroll = ScrollPosition(edge: .bottom)
@@ -118,13 +120,14 @@ struct ChatView: View {
         let rows = self.rows
         let current = running(rows)
         let settled = current == nil ? rows : Array(rows.dropLast())
-        let shown = Array(settled.suffix(window))
+        let start = firstShown(settled)
+        let shown = Array(settled[start...])
         // Scrolled up: a way back down, which also counts Claude's replies you haven't seen
         let pill = positioned && !nearBottom
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
-                // what's above you. Only the newest rows are built (see window).
+                // what's above you. Only the rows from topMessage on are built.
                 VStack(alignment: .leading, spacing: 14) {
                     if loadingOlder {
                         ProgressView().frame(maxWidth: .infinity)
@@ -183,7 +186,7 @@ struct ChatView: View {
                 // the same motion as whatever moved it (the input, the strip, a message)
                 // (only from the very end: near it, the input opens over the chat instead)
                 if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned) }
-                if edges.top && positioned { showOlder(settled.count) }
+                if edges.top && positioned { showOlder(settled, from: start) }
             }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
@@ -285,6 +288,7 @@ struct ChatView: View {
         }
         .onChange(of: messages) { old, new in
             if !positioned { position(); return }
+            anchorTop(rows) // a no-op unless the list was replaced
             reconcile()
             // Follow new messages only while you're at the bottom; otherwise the pill counts them.
             if atBottom, new.last?.id != old.last?.id {
@@ -367,11 +371,12 @@ struct ChatView: View {
 
     /// Opens at the first message you hadn't seen, or at the bottom.
     private func position() {
+        anchorTop(rows)
         divider = unseen.first?.id
         if let divider {
             atBottom = false
             // Build enough rows to reach it
-            if let i = rows.firstIndex(where: { $0.id == divider }) { window = max(window, rows.count - i + 10) }
+            if let i = rows.firstIndex(where: { $0.id == divider }) { anchorTop(rows, atMost: i - 10) }
             scroll.scrollTo(id: divider, anchor: .top)
         } else {
             scroll.scrollTo(edge: .bottom)
@@ -423,12 +428,27 @@ struct ChatView: View {
     }
 
     /// Near the top: build more of the rows already loaded, then fetch the page before.
-    private func showOlder(_ total: Int) {
-        if total > window {
-            window += 40
+    private func showOlder(_ rows: [Row], from start: Int) {
+        if start > 0 {
+            topMessage = rows[max(0, start - 40)].messages.first?.id
         } else if !olderDone && messages.count >= 40 {
             Task { await loadOlder() }
         }
+    }
+
+    /// Where the built rows start: the row holding topMessage (the newest 50 until it's set).
+    private func firstShown(_ rows: [Row]) -> Int {
+        if let topMessage, let i = rows.firstIndex(where: { $0.messages.contains { $0.id == topMessage } }) { return i }
+        return max(0, rows.count - 50)
+    }
+
+    /// Fixes the top of the built rows 50 back from the end (or earlier, to include `atMost`),
+    /// unless it's already fixed on a message that's still there.
+    private func anchorTop(_ rows: [Row], atMost: Int? = nil) {
+        guard !rows.isEmpty else { return }
+        var i = firstShown(rows)
+        if let atMost { i = max(0, min(i, atMost)) }
+        topMessage = rows[i].messages.first?.id
     }
 
     /// New messages fade in at the end.
@@ -470,8 +490,7 @@ struct ChatView: View {
         defer { loadingOlder = false }
         guard let older = try? await API(host: host).messages(agentID, before: first) else { return }
         if older.isEmpty { olderDone = true; return }
-        window += older.count
-        store.messages[agentID] = older + messages
+        store.messages[agentID] = older + messages // topMessage holds: the page shows as you scroll on
     }
 
     private func markSeen() {
