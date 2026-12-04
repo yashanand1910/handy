@@ -1,2 +1,2 @@
+- **Live Activity shows the steps** when one session is running alone: its latest few, the current one highlighted, with tool icons
 - **Header like Messages:** no band of its own; the chat simply blurs away under the title as it scrolls up
-- **Queue button stays put** when you queue a reply: the clock bounces and the count rolls

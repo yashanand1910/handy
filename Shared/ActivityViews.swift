@@ -40,6 +40,20 @@ struct LockScreenView: View {
     }
 }
 
+/// A tool step's icon from its summary ("Bash: Run tests"), for the chat and the activity.
+func toolIcon(_ summary: String) -> String {
+    switch summary.prefix(while: { $0 != ":" }) {
+    case "Bash": return "terminal"
+    case "Read": return "doc.text"
+    case "Edit", "Write", "MultiEdit", "NotebookEdit": return "pencil"
+    case "Grep", "Glob": return "magnifyingglass"
+    case "WebFetch", "WebSearch": return "globe"
+    case "Agent", "Task": return "person.2"
+    case "TodoWrite", "TaskCreate", "TaskUpdate": return "checklist"
+    default: return "wrench.and.screwdriver"
+    }
+}
+
 /// The lead session: what it is, what it's doing, how far along.
 private struct LeadView: View {
     let line: AgentsAttributes.Line
@@ -52,7 +66,24 @@ private struct LeadView: View {
                 Spacer(minLength: 4)
                 if line.queued > 0 { QueuedTag(count: line.queued) }
             }
-            if !line.step.isEmpty {
+            if let steps = line.steps, !steps.isEmpty {
+                // Alone on the activity: its latest steps, the current one highlighted
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                        let current = i == steps.count - 1 && line.status == "working"
+                        HStack(spacing: 6) {
+                            Image(systemName: current ? "circle.dotted.circle" : "checkmark.circle.fill")
+                                .foregroundStyle(current ? TaskState.active.tint : TaskState.done.tint)
+                                .frame(width: 13)
+                            Image(systemName: toolIcon(step)).foregroundStyle(.secondary).frame(width: 13)
+                            Text(step).lineLimit(1)
+                                .foregroundStyle(current ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                                .fontWeight(current ? .semibold : .regular)
+                        }
+                        .font(.caption2)
+                    }
+                }
+            } else if !line.step.isEmpty {
                 Text(line.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             if line.total > 0 {

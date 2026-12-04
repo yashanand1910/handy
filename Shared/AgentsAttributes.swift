@@ -23,6 +23,7 @@ struct AgentsAttributes: ActivityAttributes {
         var done: Int
         var total: Int
         var queued: Int
+        var steps: [String]? // the latest tool steps, when it's the only session shown
     }
 
     var host: String

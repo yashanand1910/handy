@@ -1060,18 +1060,7 @@ struct ToolsView: View {
         }
     }
 
-    static func icon(_ summary: String) -> String {
-        let tool = summary.prefix { $0 != ":" }
-        switch tool {
-        case "Bash": return "terminal"
-        case "Read": return "doc.text"
-        case "Edit", "Write", "MultiEdit", "NotebookEdit": return "pencil"
-        case "Grep", "Glob": return "magnifyingglass"
-        case "WebFetch", "WebSearch": return "globe"
-        case "Agent", "Task": return "person.2"
-        case "TodoWrite", "TaskCreate", "TaskUpdate": return "checklist"
-        default: return "wrench.and.screwdriver"
-        }
+    static func icon(_ summary: String) -> String { toolIcon(summary) }
     }
 }
 
