@@ -57,6 +57,8 @@ struct ChatView: View {
     @State private var queueOpen = false
     /// The status bar plus the title bar, measured from the chat, for the header fade.
     @State private var headerHeight: CGFloat = 0
+    /// The chat's visible height, between the header and the input (less with the keyboard up).
+    @State private var room: CGFloat = 400
     /// Scrolls on command. ScrollPosition can't: setting it to the edge it already holds is
     /// no change, so "back to the bottom" silently did nothing after the first time.
     @State private var proxy: ScrollViewProxy?
@@ -165,6 +167,9 @@ struct ChatView: View {
                 if dragging && new < old - 4 { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+            } action: { _, r in room = r }
             .onScrollGeometryChange(for: Bool.self) { g in
                 g.contentSize.height <= g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
             } action: { _, f in fits = f }
@@ -212,7 +217,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
                 // Whatever changes the input's height (the strip opening, a new line, the queue),
@@ -517,6 +522,8 @@ struct ChatInput: View {
     /// What's running now, shown in the strip until it's done.
     let steps: [Message]
     let queue: [Queued]
+    /// The chat's visible height above the input: the open queue fits in it, scrolling beyond
+    let room: CGFloat
     let host: Host
     let link: Reach
     let error: String?
@@ -528,6 +535,7 @@ struct ChatInput: View {
     let stop: () -> Void
     let cancel: (Queued) -> Void
     @State private var scrollable = false
+    @State private var queueHeight: CGFloat = 0
 
     private var canSend: Bool { link == .online }
     private var draft: Binding<String> {
@@ -617,11 +625,19 @@ struct ChatInput: View {
         Color.clear.frame(height: 0)
             .overlay(alignment: .bottomTrailing) {
                 if queueOpen {
-                    QueueList(queue: queue, cancel: cancel)
-                        .frame(width: 300, alignment: .trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, gutter)
-                        .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
+                    // As tall as it needs, up to the room above (less with the keyboard up);
+                    // past that it scrolls, opening at the newest (nearest the button)
+                    ScrollView {
+                        QueueList(queue: queue, cancel: cancel)
+                            .frame(width: 300, alignment: .trailing)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.bottom)
+                    .frame(width: 300, height: max(0, min(queueHeight, room - 2 * gutter)))
+                    .padding(.bottom, gutter)
+                    .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
                 }
             }
     }
