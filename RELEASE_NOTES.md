@@ -2,4 +2,5 @@
 - **A short chat starts below the header** instead of under its blur
 - **No "1 new" pill when the reply is already on screen**
 - **What's new shows each change once:** builds that shipped with repeated notes are merged
+- **Long queues scroll** when they don't fit above the input, keyboard up or down
 - Fixed: the queue's count badge sat behind the clock
