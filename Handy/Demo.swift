@@ -62,6 +62,21 @@ enum Demo {
         Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **us-east-1**"),
     ]
 
+    /// Usage for the list screen's card.
+    static let usage = Usage(
+        account: "a1", email: "me@example.com",
+        limits: [
+            .init(label: "5-hour", percent: 38, severity: "normal", resetsAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(2 * 3600 + 600))),
+            .init(label: "Week", percent: 61, severity: "normal", resetsAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(3 * 86400))),
+            .init(label: "Week · Fable", percent: 82, severity: "warning", resetsAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(3 * 86400))),
+        ],
+        limitsAt: ISO8601DateFormatter().string(from: Date()),
+        days: [0.4, 0, 2.0, 2.2, 0.8, 2.9, 2.7].enumerated().map { i, m in
+            .init(date: "2026-12-0\(i + 1)", tokens: Int(m * 1_000_000))
+        },
+        models: [.init(name: "Opus 5.5", tokens: 9_400_000), .init(name: "Fable 5.2", tokens: 1_600_000)],
+        projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "cedana", tokens: 900_000)])
+
     /// A busy machine's Live Activity content, for `-demo activity`.
     static let activity = AgentsAttributes.ContentState(
         working: 2, waiting: 1, finished: 1, title: "Fix flaky reconnect test", step: "Running the test suite",

@@ -45,6 +45,10 @@ struct AgentsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                // No title: Claude usage sits at the top instead
+                UsageCard()
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 if !store.hosts.isEmpty {
                     MachineStrip(selected: $machine)
                         .listRowInsets(EdgeInsets())
@@ -97,7 +101,8 @@ struct AgentsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Sessions")
+            .navigationTitle("Sessions") // the back button's label; not shown here
+            .toolbar(removing: .title)
             .navigationDestination(for: Route.self) { ChatView(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

@@ -39,6 +39,8 @@ final class Store {
     private(set) var seen: [String: String]
     /// Unsent replies per session, kept across leaving the chat and relaunching.
     var drafts: [String: String] // saved on leaving the app, not per keystroke
+    /// Each machine's Claude usage (limits are the account's, tokens the machine's).
+    var usage: [String: Usage] = [:]
     /// Published builds, newest first (any machine's /releases).
     private(set) var releases: [Release] = []
     /// A chat to open, e.g. from a tapped notification.
@@ -121,6 +123,12 @@ final class Store {
             },
             Task { [weak self] in
                 while !Task.isCancelled {
+                    await self?.loadUsage()
+                    try? await Task.sleep(for: .seconds(60))
+                }
+            },
+            Task { [weak self] in
+                while !Task.isCancelled {
                     await self?.loadReleases()
                     try? await Task.sleep(for: .seconds(15 * 60))
                 }
@@ -158,9 +166,22 @@ final class Store {
         }
     }
 
+    func loadUsage() async {
+        if Demo.screen != nil { return }
+        await withTaskGroup(of: (String, Usage?).self) { group in
+            for host in hosts where host.online {
+                group.addTask { (host.name, try? await API(host: host).usage()) }
+            }
+            for await (name, u) in group {
+                if let u, usage[name] != u { usage[name] = u }
+            }
+        }
+    }
+
     /// One-off fetch, for pull to refresh and right after starting a session.
     func refresh() async {
         await discover()
+        Task { await loadUsage() }
         for host in hosts where host.online {
             if let s = try? await API(host: host).state() { update(host.name, s) }
         }
@@ -279,6 +300,7 @@ final class Store {
         seen = ["s1": screen == "reply" ? prompt.id : "m6", "s2": "x1"]
         jumpReady = ["us-east-1"]
         connected = ["us-east-1"]
+        usage = ["us-east-1": Demo.usage]
     }
 
     /// Demo.live: the session starts or finishes a turn.

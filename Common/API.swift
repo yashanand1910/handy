@@ -51,6 +51,39 @@ struct Past: Codable, Hashable, Identifiable {
     var repo: String { (cwd as NSString).lastPathComponent }
 }
 
+/// A machine's Claude usage (GET /usage): its account's plan limits, and its own tokens.
+struct Usage: Codable, Hashable {
+    struct Limit: Codable, Hashable {
+        let label: String    // "5-hour", "Week", "Week · Fable"
+        let percent: Double  // used
+        let severity: String // normal | warning | critical
+        let resetsAt: String // ISO 8601
+        var resets: Date? { Usage.date(resetsAt) }
+    }
+    struct Day: Codable, Hashable { let date: String; let tokens: Int }
+    struct Count: Codable, Hashable { let name: String; let tokens: Int }
+
+    let account: String
+    let email: String
+    let limits: [Limit]
+    let limitsAt: String
+    let days: [Day]
+    let models: [Count]
+    let projects: [Count]
+
+    var fetched: Date? { Usage.date(limitsAt) }
+    var today: Int { days.last?.tokens ?? 0 }
+    var week: Int { days.reduce(0) { $0 + $1.tokens } }
+
+    static func date(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+}
+
 /// A published build (GET /releases): tag v1.0.<build>, notes in Markdown.
 struct Release: Codable, Hashable, Identifiable {
     let tag: String
@@ -136,6 +169,8 @@ struct API {
         if let cwd, let q = cwd.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "&cwd=\(q)" }
         return try JSONDecoder().decode([Past].self, from: await call(path, timeout: 20))
     }
+
+    func usage() async throws -> Usage { try JSONDecoder().decode(Usage.self, from: await call("/usage", timeout: 20)) }
 
     func releases() async throws -> [Release] { try JSONDecoder().decode([Release].self, from: await call("/releases", timeout: 20)) }
 
