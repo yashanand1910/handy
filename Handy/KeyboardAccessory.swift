@@ -42,9 +42,12 @@ final class AccessoryHost: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func set(_ content: AnyView) {
-        let sized = AnyView(content.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak bar] _ in
-            bar?.invalidateIntrinsicContentSize()
-        })
+        // The height SwiftUI actually lays out sizes the bar (and the chat's room for it).
+        let sized = AnyView(content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak bar] h in
+                bar?.contentHeight = h
+            })
         if let hosting {
             hosting.rootView = sized
         } else {
@@ -77,7 +80,6 @@ final class AccessoryHost: UIView {
 final class AccessoryBar: UIView {
     private weak var hosting: UIHostingController<AnyView>?
     private var content: UIView? { hosting?.view }
-    private var measuredWidth: CGFloat = 0
     /// Its height on screen (content plus home indicator), for the chat's bottom margin.
     var onHeight: ((CGFloat) -> Void)?
 
@@ -107,26 +109,28 @@ final class AccessoryBar: UIView {
         v.isFirstResponder || v.subviews.contains { firstResponder(in: $0) }
     }
 
-    override var intrinsicContentSize: CGSize {
-        let width = bounds.width > 0 ? bounds.width : (window?.bounds.width ?? UIScreen.main.bounds.width)
-        let h = hosting?.sizeThatFits(in: CGSize(width: width, height: .infinity)).height ?? 60
-        let total = ceil(h) + safeAreaInsets.bottom
-        DispatchQueue.main.async { [weak self] in self?.onHeight?(total) }
-        return CGSize(width: UIView.noIntrinsicMetric, height: total)
+    /// The SwiftUI content's laid-out height, reported from inside SwiftUI.
+    var contentHeight: CGFloat = 0 {
+        didSet {
+            guard abs(contentHeight - oldValue) > 0.5 else { return }
+            invalidateIntrinsicContentSize()
+            report()
+        }
     }
 
-    /// Measured before it knew its width? Measure again now that it does.
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if bounds.width != measuredWidth {
-            measuredWidth = bounds.width
-            invalidateIntrinsicContentSize()
-        }
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: ceil(contentHeight) + safeAreaInsets.bottom)
+    }
+
+    private func report() {
+        let total = ceil(contentHeight) + safeAreaInsets.bottom
+        DispatchQueue.main.async { [weak self] in self?.onHeight?(total) }
     }
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         invalidateIntrinsicContentSize()
+        report()
     }
 }
 
