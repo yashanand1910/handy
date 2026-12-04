@@ -222,8 +222,8 @@ final class MarkdownTextView: UITextView {
 
     override var keyCommands: [UIKeyCommand]? {
         [("b", MarkdownFormat.bold), ("i", .italic), ("e", .code), ("k", .link)].map { key, f in
-            let c = UIKeyCommand(title: f.title, action: #selector(runFormat(_:)), input: key, modifierFlags: .command)
-            c.propertyList = f.title
+            let c = UIKeyCommand(title: f.title, image: nil, action: #selector(runFormat(_:)), input: key,
+                                 modifierFlags: .command, propertyList: f.title)
             c.wantsPriorityOverSystemBehavior = true
             return c
         }
