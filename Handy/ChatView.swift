@@ -15,6 +15,7 @@ struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool
     let belowView: CGFloat // content hidden under the bottom edge, rounded to 10pt
+    let insets: CGFloat    // top + bottom insets (navigation bar, input)
 }
 
 struct ChatView: View {
@@ -95,8 +96,15 @@ struct ChatView: View {
                 let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
                                    bottom: visibleBottom >= g.contentSize.height - 60,
-                                   belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10)
-            } action: { _, edges in
+                                   belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10,
+                                   insets: g.contentInsets.top + g.contentInsets.bottom)
+            } action: { old, edges in
+                // Bars and the input arriving or resizing shift the content; if you were at
+                // the bottom, stay there.
+                if old.bottom && !edges.bottom && old.insets != edges.insets {
+                    scroll.scrollTo(edge: .bottom)
+                    return
+                }
                 layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView) at \(Date().timeIntervalSince1970)")
                 belowView = edges.belowView
                 if atBottom != edges.bottom { atBottom = edges.bottom }
@@ -106,9 +114,9 @@ struct ChatView: View {
             // The input (the keyboard's accessory) covers the bottom: make exactly that the
             // chat's bottom safe area, so its end sits above the input. Not clipping lets
             // messages scroll on under the glass.
-            .ignoresSafeArea(.all, edges: .bottom)
-            .safeAreaPadding(.bottom, keyboard.overlap)
+            .safeAreaPadding(.bottom, keyboard.overlap) // inside, so the chat sees it
             .scrollClipDisabled()
+            .ignoresSafeArea(.all, edges: .bottom)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // At the bottom, anything that changes size (a message, the input, a late layout)
             // keeps you at the bottom. Scrolled up, nothing moves what you're reading.
