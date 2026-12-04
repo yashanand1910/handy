@@ -1,3 +1,2 @@
+- **Answer card** hugs its questions (no empty space), and scrolls only when there are many
 - **Smoother turns:** when a message arrives as the task strip leaves (or you hit Stop), the chat makes one scroll instead of several fighting each other
-- **Answer card** shows three questions without clipping
-- Tidier inside: the chat screen is split into smaller files, and the Live Activity is registered from one place

@@ -8,14 +8,16 @@ struct AnswerCard: View {
     /// Question index -> chosen option indexes
     @Binding var picks: [Int: Set<Int>]
     let dismiss: () -> Void
+    @State private var height: CGFloat = 60
 
     var body: some View {
-        // As tall as its questions, scrolling only when there are many
-        ViewThatFits(in: .vertical) {
-            questions
-            ScrollView { questions }.scrollIndicators(.hidden)
+        // As tall as its questions, up to a cap; past that it scrolls
+        ScrollView {
+            questions.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .frame(maxHeight: 340)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(height, 340))
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 12)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sensoryFeedback(.selection, trigger: picks)
