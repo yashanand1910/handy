@@ -122,12 +122,13 @@ struct ProjectView: View {
         starting = true
         defer { starting = false }
         do {
-            try await API(host: repo.host).start(repo: repo.path, prompt: prompt)
+            let id = try await API(host: repo.host).start(repo: repo.path, prompt: prompt)
+            let title = prompt
             prompt = ""
             await store.refresh()
-            // The new session is the newest one in this project.
-            if let a = running.max(by: { ($0.updated ?? 0) < ($1.updated ?? 0) }) {
-                open(Route(host: repo.host, id: a.id, title: a.name))
+            // Without an id, guessing would open some other busy session: show the list instead.
+            if let id {
+                open(Route(host: repo.host, id: id, title: running.first { $0.id == id }?.name ?? title))
             } else {
                 dismiss()
             }

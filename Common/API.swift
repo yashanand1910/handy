@@ -139,7 +139,13 @@ struct API {
 
     func releases() async throws -> [Release] { try JSONDecoder().decode([Release].self, from: await call("/releases", timeout: 20)) }
 
-    func start(repo: String, prompt: String) async throws { _ = try await call("/new", ["Repo": repo, "Prompt": prompt]) }
+    /// Starts a session and returns its id, or nil if Claude was slow to start (or agentd predates ids).
+    /// Opening nvim and Claude can take most of a minute.
+    func start(repo: String, prompt: String) async throws -> String? {
+        let data = try await call("/new", ["Repo": repo, "Prompt": prompt], timeout: 90)
+        let id = (try? JSONDecoder().decode([String: String].self, from: data))?["id"] ?? ""
+        return id.isEmpty ? nil : id
+    }
 
     /// The app was opened: finished sessions no longer need the Live Activity.
     func seen() async throws { _ = try await call("/seen", [:]) }

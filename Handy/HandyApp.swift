@@ -11,7 +11,7 @@ struct HandyApp: App {
         WindowGroup {
             Group {
                 switch Demo.screen {
-                case "chat", "busy", "live":
+                case "chat", "busy", "live", "first":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:
                     AgentsView()
@@ -34,7 +34,7 @@ struct HandyApp: App {
         }
         .onChange(of: scenePhase, initial: true) {
             if let screen = Demo.screen {
-                store.loadDemo(busy: screen == "busy")
+                store.loadDemo(busy: screen == "busy" || screen == "first", first: screen == "first")
                 return
             }
             switch scenePhase {

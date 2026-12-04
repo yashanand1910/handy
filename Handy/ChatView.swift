@@ -163,6 +163,9 @@ struct ChatView: View {
                 if dragging && new < old - 4 { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
+            .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentInsets.top, -g.contentOffset.y, g.contentSize.height] } action: { _, v in
+                if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) fade ends \(v[0] + HeaderFade.overhang) content height \(v[2])") }
+            }
             // So does tapping the chat (its buttons and links still win)
             .onTapGesture { putInputAway() }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -837,6 +840,8 @@ struct OutgoingView: View {
 struct HeaderFade: View {
     /// From the screen's top edge to the bottom of the title bar
     let height: CGFloat
+    /// How far the fade reaches below the title bar
+    static let overhang: CGFloat = 32
 
     var body: some View {
         VStack(spacing: 0) {
@@ -848,7 +853,7 @@ struct HeaderFade: View {
                                            .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 }
-                .frame(height: height + 32)
+                .frame(height: height + Self.overhang)
             Spacer(minLength: 0)
         }
         .ignoresSafeArea(edges: .top)

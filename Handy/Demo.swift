@@ -1,6 +1,7 @@
 import Foundation
 
-/// Sample data for CI screenshots: launch with `-demo list|chat|busy`. Never touches the network.
+/// Sample data for CI screenshots: launch with `-demo list|chat|busy|first`
+/// (first: a chat just started, only your prompt so far). Never touches the network.
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
 
