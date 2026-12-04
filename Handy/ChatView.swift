@@ -147,7 +147,10 @@ struct ChatView: View {
             // Where you are: at the bottom (follow new messages, mark read), or near the top
             // (show older rows, then fetch the page before).
             .onScrollGeometryChange(for: ScrollEdges.self) { g in
-                let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
+                // The visible rect spans the whole screen, bars included; the chat's own end is
+                // where the input starts. (containerSize already leaves out the header and input:
+                // subtracting the input again judged the end 200pt early.)
+                let visibleBottom = g.visibleRect.maxY - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    flush: visibleBottom >= g.contentSize.height - 2)
@@ -178,7 +181,7 @@ struct ChatView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
 
             .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentSize.height <= g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+                g.contentSize.height <= g.containerSize.height // the height between the header and the input
             } action: { _, f in fits = f }
             .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentInsets.top, -g.contentOffset.y, g.contentSize.height] } action: { _, v in
                 if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) fade ends \(v[0] + HeaderFade.overhang) content height \(v[2])") }
