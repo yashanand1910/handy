@@ -159,7 +159,7 @@ struct ChatView: View {
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectStyle(.hard, for: .top) // soft let text clash with the title
             .onAppear { self.proxy = proxy }
         }
         .overlay { if !positioned { ProgressView() } }
