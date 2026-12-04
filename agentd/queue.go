@@ -162,7 +162,7 @@ func (d *daemon) pump(id string) {
 	}
 
 	a, running := d.find(id)
-	if running && a.Status != "idle" {
+	if running && (a.Status != "idle" || !answered(readTranscript(id), time.Now())) {
 		return // mid-turn: hold it
 	}
 	if q.Failed {
@@ -195,6 +195,15 @@ func (d *daemon) pump(id string) {
 	}
 	d.saveQueue()
 	d.mu.Unlock()
+}
+
+// answered says Claude has finished replying to your last message. A reply that just
+// landed reads as idle until Claude starts on it (avante and the hooks lag the transcript),
+// and sending the next queued reply then would interrupt that turn. So a session whose
+// last message from you has no answer yet still counts as busy, for up to two minutes
+// (then the turn most likely died without one).
+func answered(t transcript, now time.Time) bool {
+	return !t.midTurn && (!t.unanswered || now.Sub(t.mod) > 2*time.Minute)
 }
 
 func short(id string) string { return id[:min(8, len(id))] }

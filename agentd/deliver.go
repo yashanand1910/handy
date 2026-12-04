@@ -3,10 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -41,45 +41,47 @@ func tmuxPaste(pane, text string) error {
 	return exec.Command("tmux", "send-keys", "-t", pane, "Enter").Run()
 }
 
-// resume runs a turn of a closed session in the background (claude -p --resume), in the
-// session's directory. The process shows up as a running session until the turn ends.
+// resume reopens a closed session in a fresh nvim in its directory (see startNvim), loads
+// it into avante, and sends the reply there. It returns once nvim is starting; the rest runs
+// in the background. If the reply doesn't land, the queue's retry finds the session running
+// in that nvim and sends it there, so a retry never opens a second nvim.
 func resume(id, text string) error {
 	t := readTranscript(id)
 	if t.mod.IsZero() {
 		return errors.New("no such session on this machine")
 	}
 	cwd := t.cwd
-	if cwd == "" {
+	if st, err := os.Stat(cwd); cwd == "" || err != nil || !st.IsDir() {
 		cwd = home
 	}
-	logf, _ := os.OpenFile(filepath.Join(home, ".local/state/agentd/resume.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	args := []string{claudeBin(), "-p", "--resume", id, "--permission-mode", "auto", "--", text}
-	// Under systemd, run it as its own unit: inside agentd's, restarting agentd would kill it.
-	if run, err := exec.LookPath("systemd-run"); err == nil && os.Getenv("INVOCATION_ID") != "" {
-		args = append([]string{run, "--user", "--quiet", "--collect", "--wait", "--pipe",
-			"--unit", fmt.Sprintf("handy-resume-%s-%d", short(id), time.Now().Unix()),
-			"--working-directory", cwd}, args...)
-	}
-	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = cwd, logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
+	started := make(chan error, 1)
 	go func() {
-		cmd.Wait()
-		if logf != nil {
-			logf.Close()
+		socket, err := startNvim(cwd)
+		started <- err
+		if err != nil {
+			return
 		}
+		if err := runLua(socket, resumeLua, id, cwd); err != nil {
+			log.Printf("resume %s: %v", short(id), err)
+			return
+		}
+		for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
+			if runLua(socket, loadedLua, id) == nil {
+				if err := avanteSend(socket, id, text); err != nil {
+					log.Printf("resume %s: send: %v", short(id), err)
+				}
+				return
+			}
+		}
+		log.Printf("resume %s: avante didn't finish loading the session", short(id))
 	}()
-	return nil
-}
-
-func claudeBin() string {
-	if p, err := exec.LookPath("claude"); err == nil {
-		return p
+	// Wait only for the pane and the nvim command, not for avante
+	select {
+	case err := <-started:
+		return err
+	case <-time.After(3 * time.Second):
+		return nil
 	}
-	return filepath.Join(home, ".local/bin/claude")
 }
 
 // handleStop interrupts the session's turn. Queued replies then go out as usual.
@@ -111,7 +113,12 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if a.Frontend == "nvim" {
-		err = runLua(a.socket, closeLua, a.ID)
+		if err = runLua(a.socket, closeLua, a.ID); err == nil {
+			// The nvim goes too, back to its shell, unless it still has work in it
+			if why := runLua(a.socket, quitLua); why != nil {
+				log.Printf("close %s: kept nvim open: %v", short(a.ID), why)
+			}
+		}
 	} else {
 		err = syscall.Kill(a.pid, syscall.SIGTERM)
 	}

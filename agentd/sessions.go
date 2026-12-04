@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -362,8 +363,8 @@ func indexOf(msgs []Message, id string) int {
 	return -1
 }
 
-// handleNew starts a chat in the repo's nvim, opening a tmux window for the repo first if
-// none has one. It returns once the prompt is submitted.
+// handleNew starts a chat in a fresh nvim in the repo (see startNvim). It returns once the
+// prompt is submitted.
 func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 	body, ok := decode(r)
 	repo, prompt := filepath.Clean(body["Repo"]), strings.TrimSpace(body["Prompt"])
@@ -375,56 +376,68 @@ func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such repo "+repo, http.StatusBadRequest)
 		return
 	}
-
-	pid, err := repoNvim(repo)
+	socket, err := startNvim(repo)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		return
 	}
-	var socket string
-	for deadline := time.Now().Add(50 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		if socket == "" {
-			socket = descendantSocket(pid)
-		}
-		if socket != "" && avanteReady(socket) {
-			if err := avanteNew(socket, prompt); err != nil {
-				http.Error(w, err.Error(), http.StatusBadGateway)
-			}
-			return
-		}
+	if err := avanteNew(socket, prompt); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
 	}
-	http.Error(w, "nvim or avante didn't start in time", http.StatusGatewayTimeout)
 }
 
-// repoNvim returns the pid of a tmux pane running nvim in repo, creating one if needed:
-// a pane in the repo's window if it has one, else a new window in the busiest session.
-func repoNvim(repo string) (int, error) {
-	panes := listPanes()
-	for _, p := range panes {
-		if p.path == repo && p.command == "nvim" {
-			return p.pid, nil
+// startNvim opens nvim in dir for a session of its own, and returns its socket once avante
+// is loaded. It never reuses a running nvim or session: it takes an idle zsh in dir, else
+// opens a pane for one (see freePane). nvim runs inside that zsh, so quitting it leaves a
+// free shell for the next session.
+func startNvim(dir string) (string, error) {
+	id, pid, err := freePane(dir)
+	if err != nil {
+		return "", err
+	}
+	// Clear anything half-typed at the prompt, then start nvim
+	if out, err := exec.Command("tmux", "send-keys", "-t", id, "C-u", "nvim", "Enter").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("tmux send-keys: %v %s", err, out)
+	}
+	for deadline := time.Now().Add(50 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if socket := descendantSocket(pid); socket != "" && avanteReady(socket) {
+			return socket, nil
 		}
 	}
-	args := []string{"new-window", "-n", filepath.Base(repo)}
+	return "", errors.New("nvim or avante didn't start in time")
+}
+
+// freePane returns a tmux pane (id and shell pid) with zsh idle at its prompt in dir: an
+// existing one, else a new pane in dir's window, else a new window in the busiest session.
+func freePane(dir string) (string, int, error) {
+	panes := listPanes()
+	for _, p := range panes {
+		if p.path == dir && p.command == "zsh" {
+			return p.id, p.pid, nil
+		}
+	}
+	args := []string{"new-window", "-n", filepath.Base(dir)}
 	for _, wdw := range listWindows() {
-		if wdw.Path == repo {
+		if wdw.Path == dir {
 			args = []string{"split-window", "-h", "-t", wdw.Target}
 			break
 		}
 	}
 	if len(panes) == 0 {
-		args = []string{"new-session", "-d", "-s", filepath.Base(repo)}
+		args = []string{"new-session", "-d", "-s", filepath.Base(dir)}
 	} else if args[0] == "new-window" {
 		session, _ := tmux("list-sessions", "-F", "#{session_activity}\t#{session_name}")
 		lines := strings.Split(session, "\n")
 		sort.Strings(lines)
 		args = append(args, "-t", strings.SplitN(lines[len(lines)-1], "\t", 2)[1]+":")
 	}
-	out, err := tmux(append(args, "-P", "-F", "#{pane_pid}", "-c", repo, "nvim")...)
-	if err != nil {
-		return 0, fmt.Errorf("tmux %s: %v", args[0], err)
+	out, err := tmux(append(args, "-P", "-F", "#{pane_id}\t#{pane_pid}", "-c", dir, "zsh")...)
+	f := strings.Split(out, "\t")
+	if err != nil || len(f) != 2 {
+		return "", 0, fmt.Errorf("tmux %s: %v", args[0], err)
 	}
-	return strconv.Atoi(out)
+	pid, err := strconv.Atoi(f[1])
+	return f[0], pid, err
 }
 
 // descendantSocket finds the RPC socket of the nvim running under a pane's pid.

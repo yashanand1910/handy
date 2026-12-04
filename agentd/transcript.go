@@ -25,6 +25,7 @@ type transcript struct {
 	done, total                  int
 	todos                        []Todo
 	midTurn                      bool // the last assistant message didn't end the turn
+	unanswered                   bool // your last message has no reply yet (nor was it interrupted)
 	messages                     []Message
 	mod                          time.Time
 }
@@ -167,8 +168,10 @@ func (p *parser) feed(r *bufio.Reader) {
 						switch {
 						case e.Type == "user" && b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted"):
 							t.midTurn = false // the turn ended without an end_turn
+							t.unanswered = false
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
 							t.messages = append(t.messages, Message{id, "user", b.Text})
+							t.unanswered = true
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
@@ -212,6 +215,7 @@ func (p *parser) feed(r *bufio.Reader) {
 						}
 					}
 					if e.Type == "assistant" {
+						t.unanswered = false
 						t.midTurn = e.Message.StopReason != "end_turn"
 					}
 				}

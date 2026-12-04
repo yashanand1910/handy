@@ -13,11 +13,14 @@ nvim, in tmux.
 - **Messages, title and progress:** read from the transcript,
   `~/.claude/projects/*/<id>.jsonl`. Progress comes from the todo list.
 - **Replies:** to the avante chat (nvim), pasted into the tmux pane (terminal `claude`), or,
-  for a closed session, a background `claude -p --resume`. A reply sent mid-turn is held
-  until the turn ends.
+  for a closed session, reopened in a fresh nvim (as for new sessions) and loaded into
+  avante. A reply sent mid-turn is held until the turn ends.
 - **Notifications:** when a session finishes or needs you, an alert you can reply to.
-- **New sessions:** start a chat in an nvim already open in the repo. If none is, agentd
-  opens one in the repo's tmux window, or in a new window of the busiest session.
+- **New sessions:** always a fresh nvim of their own, never a running nvim or session: it
+  starts in a pane with zsh idle in the repo, else in a new pane in the repo's tmux window,
+  else in a new window of the busiest session.
+- **Closing** a session in nvim quits that nvim too (back to its zsh), unless another chat
+  is open in it or a file has unsaved changes.
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes, and
   ended once every session is idle.
 

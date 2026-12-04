@@ -84,3 +84,38 @@ func TestTranscriptIncremental(t *testing.T) {
 		t.Fatalf("incremental %+v\nfull %+v", got, want)
 	}
 }
+
+func TestAnswered(t *testing.T) {
+	parse := func(s string) transcript { return parseTranscript(bufio.NewReader(strings.NewReader(s))) }
+	landed := `{"type":"assistant","uuid":"a0","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Hi."}]}}
+{"type":"user","uuid":"u1","message":{"content":"next"}}
+`
+	if tr := parse(landed); tr.midTurn || !tr.unanswered {
+		t.Errorf("a reply that just landed should be unanswered: %+v", tr)
+	}
+	if tr := parse(landed + `{"type":"assistant","uuid":"a1","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","name":"Bash","input":{}}]}}
+`); tr.unanswered {
+		t.Errorf("Claude started on it: %+v", tr)
+	}
+	if tr := parse(landed + `{"type":"user","uuid":"u2","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+`); tr.unanswered {
+		t.Errorf("an interrupted turn is over: %+v", tr)
+	}
+
+	now := time.Now()
+	cases := []struct {
+		name string
+		t    transcript
+		want bool
+	}{
+		{"answered", transcript{mod: now}, true},
+		{"just landed", transcript{unanswered: true, mod: now}, false},
+		{"mid turn", transcript{midTurn: true, mod: now}, false},
+		{"never answered", transcript{unanswered: true, mod: now.Add(-3 * time.Minute)}, true},
+	}
+	for _, c := range cases {
+		if got := answered(c.t, now); got != c.want {
+			t.Errorf("%s: answered = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

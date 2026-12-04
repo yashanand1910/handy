@@ -108,6 +108,42 @@ end
 return "this chat is no longer open in nvim"
 `
 
+// Quits nvim (from closing its last chat) unless another chat is still open in it or a file
+// has unsaved changes. Scheduled, so the RPC call returns before nvim exits.
+const quitLua = `
+for _, s in pairs(require("avante").sidebars) do
+  local id = s.chat_history and s.chat_history.acp_session_id
+  if id and id ~= "" and s:is_open() then return "another chat is open in it" end
+end
+for _, b in ipairs(vim.api.nvim_list_bufs()) do
+  if vim.bo[b].buftype == "" and vim.bo[b].modified then
+    return "unsaved changes in " .. vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":~:.")
+  end
+end
+vim.schedule(function() vim.cmd("qa!") end)
+return ""
+`
+
+// Loads a Claude session into avante's sidebar by id (avante replays its conversation).
+const resumeLua = `
+local id, cwd = ...
+require("avante.acp_session_selector").resume(vim.api.nvim_get_current_buf(), { sessionId = id, cwd = cwd })
+return ""
+`
+
+// Empty once the session's chat is open and avante has finished loading it.
+const loadedLua = `
+local id = ...
+for _, s in pairs(require("avante").sidebars) do
+  local h = s.chat_history
+  if h and h.acp_session_id == id then
+    if s.pending_acp_import or h.acp_session_import_pending then return "loading" end
+    return ""
+  end
+end
+return "not open"
+`
+
 func avanteNew(socket, text string) error {
 	return runLua(socket, newLua, text)
 }
