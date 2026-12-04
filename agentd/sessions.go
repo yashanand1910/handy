@@ -38,7 +38,9 @@ type Agent struct {
 
 	socket string // the owning nvim's RPC socket, if any
 	pane   string // its tmux pane id, if any
-	pid    int    // the claude process
+	pid    int
+	// lastRole is who wrote the newest message (user or assistant)
+	lastRole string // the claude process
 }
 
 // name is how the app labels the session.
@@ -78,12 +80,13 @@ type daemon struct {
 	quietSince time.Time             // when everything last went idle and seen; zero while active
 	hooks      map[string]*hookState // session id -> what its hooks said last
 	status     map[string]string     // session id -> status at the last push tick
+	lastMsg    map[string]string     // session id -> newest message at the last push tick
 	unseen     map[string]string     // sessions finished since the app was opened: id -> name
 	seen       bool                  // the app was opened since the last push tick
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
+	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
 	d.loadPush()
 	d.loadQueue()
 	d.apns = loadAPNs()
@@ -321,6 +324,9 @@ func (d *daemon) scan() []Agent {
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
 		a.Last, a.Updated, a.Model = lastID(t.messages), t.mod.Unix(), t.model
+		if i := indexOf(t.messages, a.Last); i >= 0 {
+			a.lastRole = t.messages[i].Role
+		}
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}

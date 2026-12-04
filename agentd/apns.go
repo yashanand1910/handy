@@ -145,7 +145,12 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 	for _, a := range agents {
 		now[a.ID] = a.Status
 		before := d.status[a.ID]
-		if a.Status == "idle" && before != "" && before != "idle" {
+		// Finished: it was busy at the last look, or (a turn shorter than the 3s between
+		// looks) it's idle with a reply from Claude that wasn't there before
+		last, known := d.lastMsg[a.ID]
+		d.lastMsg[a.ID] = a.Last
+		quick := before == "idle" && known && a.Last != last && a.lastRole == "assistant"
+		if a.Status == "idle" && ((before != "" && before != "idle") || quick) {
 			d.unseen[a.ID] = a.name()
 			notices = append(notices, notice{a, "finished"})
 		}
@@ -192,6 +197,7 @@ func (d *daemon) notify(n notice) {
 		},
 		"host": d.name, "url": url, "session": n.a.ID, "kind": n.kind,
 	}
+	log.Printf("notify %s: %s, to %d device(s)", short(n.a.ID), n.kind, len(devices))
 	for _, t := range devices {
 		if err := d.apns.sendAs("alert", t, payload, true); err == errBadToken {
 			d.mu.Lock()
