@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -6,6 +7,20 @@ import WidgetKit
 struct HandyWidgets: WidgetBundle {
     var body: some Widget {
         AgentsLiveActivity()
+        OpenHandyControl()
+    }
+}
+
+/// A control for the lock screen's corner buttons, Control Center and the Action button.
+struct OpenHandyControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "dev.yashanand.handy.open") {
+            ControlWidgetButton(action: OpenHandyIntent()) {
+                Label("Handy", systemImage: "bubble.left.and.text.bubble.right.fill")
+            }
+        }
+        .displayName("Open Handy")
+        .description("Your Claude sessions, one tap away.")
     }
 }
 

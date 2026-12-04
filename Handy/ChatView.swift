@@ -215,6 +215,11 @@ struct ChatView: View {
             ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
+                // Whatever changes the input's height (the strip opening, a new line, the queue),
+                // at the bottom the chat moves up with it in the same motion. Scrolled up, it stays.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
+                    if atBottom && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
+                }
         }
         .onAppear {
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
@@ -716,22 +721,9 @@ struct ActivityStrip: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !steps.isEmpty { StepList(tools: steps, running: agent.busy) }
+                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: agent.busy)) }
                     if !steps.isEmpty && !todos.isEmpty { Divider() }
-                    if !todos.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                                let state = TaskState(t.status)
-                                Label {
-                                    Text(t.text)
-                                } icon: {
-                                    Image(systemName: state.symbol)
-                                }
-                                .font(.caption)
-                                .foregroundStyle(state.color)
-                            }
-                        }
-                    }
+                    if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos)) }
                 }
                 .transition(.opacity)
             }
@@ -890,7 +882,7 @@ struct ToolsView: View {
                 if tools.count > 1 { withAnimation(motion) { open.toggle() } }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: TaskState.done.symbol)
+                    Image(systemName: TaskState.done.symbol).foregroundStyle(TaskState.done.tint)
                     Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -905,8 +897,8 @@ struct ToolsView: View {
             }
             .buttonStyle(.plain)
             if open {
-                StepList(tools: tools, running: false)
-                    .padding(.leading, 12)
+                Timeline(items: TimelineItem.steps(tools, running: false))
+                    .padding(.leading, 10).padding(.top, 2)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -927,24 +919,64 @@ struct ToolsView: View {
     }
 }
 
-/// Tool steps, each with its icon; the last one is active while it runs.
-struct StepList: View {
-    let tools: [Message]
-    let running: Bool
+/// One step or todo in a Timeline.
+struct TimelineItem: Identifiable {
+    let id: String
+    let text: String
+    let state: TaskState
+    var icon: String?
+
+    /// Tool steps: all done, but the last while it runs.
+    static func steps(_ tools: [Message], running: Bool) -> [TimelineItem] {
+        tools.enumerated().map { i, t in
+            TimelineItem(id: t.id, text: t.text, state: running && i == tools.count - 1 ? .active : .done,
+                         icon: ToolsView.icon(t.text))
+        }
+    }
+
+    static func todos(_ todos: [Todo]) -> [TimelineItem] {
+        todos.enumerated().map { i, t in TimelineItem(id: "\(i)", text: t.text, state: TaskState(t.status)) }
+    }
+}
+
+/// Steps and todos as a timeline: a marker per item (a green tick when done, a pulsing ring
+/// while active, a hollow circle before it starts) joined by a thin line, then the text.
+struct Timeline: View {
+    let items: [TimelineItem]
+    private let marker: CGFloat = 15
+    private let gap: CGFloat = 9
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                let step: TaskState = running && i == tools.count - 1 ? .active : .done
-                Label {
-                    Text(t.text)
-                } icon: {
-                    Image(systemName: ToolsView.icon(t.text))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                let last = i == items.count - 1
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: item.state.symbol)
+                        .foregroundStyle(item.state.tint)
+                        .symbolEffect(.pulse, isActive: item.state == .active)
+                        .frame(width: marker)
+                    if let icon = item.icon {
+                        Image(systemName: icon).foregroundStyle(.secondary).frame(width: 14)
+                    }
+                    Text(item.text)
+                        .foregroundStyle(item.state == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(item.state.color))
+                        .fontWeight(item.state == .active ? .semibold : .regular)
+                        .lineLimit(2)
                 }
                 .font(.caption)
-                .foregroundStyle(step.color)
-                .lineLimit(2)
+                .padding(.bottom, last ? 0 : gap)
+                // The line down to the next marker
+                .background(alignment: .topLeading) {
+                    if !last {
+                        Capsule().fill(.quaternary)
+                            .frame(width: 1.5)
+                            .padding(.top, marker + 3)
+                            .padding(.bottom, 1)
+                            .padding(.leading, marker / 2 - 0.75)
+                    }
+                }
             }
         }
+        .animation(motion, value: items.map(\.state))
     }
 }

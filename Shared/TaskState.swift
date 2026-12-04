@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// One colour rule for every task-like thing (tool steps, todos, sessions, the Live
-/// Activity): active is the accent colour, done is grey, not started is plain, needs you is
-/// orange.
+/// Activity): active is the accent colour, done is grey (with a green tick), not started is
+/// plain, needs you is orange.
 enum TaskState {
     case pending, active, done, attention
 
@@ -24,11 +24,21 @@ enum TaskState {
         }
     }
 
+    /// The marker's colour: a done item's tick is green, so finished reads at a glance.
+    var tint: Color {
+        switch self {
+        case .pending: .secondary
+        case .active: .accentColor
+        case .done: .green
+        case .attention: .orange
+        }
+    }
+
     var symbol: String {
         switch self {
         case .pending: "circle"
         case .active: "circle.dotted.circle"
-        case .done: "checkmark.circle"
+        case .done: "checkmark.circle.fill"
         case .attention: "hand.raised.fill"
         }
     }

@@ -1,6 +1,5 @@
-- **Queue:** a round count beside what Claude's doing, above the send button. Tap it to see your queued replies over a blurred chat, and cancel any of them
-- **Seamless sending:** your message rises once and stays put when it lands; the task strip, new messages and scrolling all move together in one motion
-- **Put the input away** by tapping the chat or dragging it down. Swiping inside a long reply now scrolls the text
-- **Header** fades softly into the chat instead of sitting on a bar
-- Fixed: reopening a chat landed a little above the bottom
-- Notification previews: still being fixed. If you see "Loading the chat…" but no chat, or nothing at all, tell me which
+- **Handy on your lock screen:** add the "Open Handy" control to a lock-screen corner, Control Center or the Action button
+- **Formatting:** select text in the reply box for a Format menu (bold, italic, strikethrough, code, link, quote, heading). Choose it again to undo. On a keyboard: ⌘B, ⌘I, ⌘E, ⌘K
+- **Lists that type themselves:** Return continues a bullet, number or checkbox; Return on an empty item ends the list, and Backspace takes the marker off in one go. Wrapped lines line up under the text
+- **Steps and todos as a timeline:** a green tick when done, a pulsing ring for what's running, joined by a thin line, in the task strip and the chat
+- **The chat moves with the input:** opening the task strip, a new line or the queue pushes the chat up in the same motion when you're at the bottom
