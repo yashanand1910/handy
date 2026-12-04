@@ -40,9 +40,8 @@ struct LockScreenView: View {
     }
 }
 
-/// Every line on the activity: an icon right-aligned in this column, then text after `gap`,
-/// so all text starts at the same edge as the titles.
-private let iconColumn: CGFloat = 18
+/// The space between a line's icon and its text. Everything on the activity starts at the
+/// same left edge: the title, the step markers, the progress bar, the other sessions' icons.
 private let gap: CGFloat = 6
 
 /// The lead session: what it is, what it's doing, how far along.
@@ -51,8 +50,9 @@ private struct LeadView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // No icon: the title takes the full width, starting at the left edge where the
+            // step markers below start (the counts above already say what it's doing)
             HStack(spacing: gap) {
-                StatusIcon(status: line.status).frame(width: iconColumn, alignment: .trailing)
                 Text(line.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if line.queued > 0 { QueuedTag(count: line.queued) }
@@ -65,7 +65,6 @@ private struct LeadView: View {
                         HStack(spacing: gap) {
                             Image(systemName: current ? "circle.dotted.circle" : "checkmark.circle.fill")
                                 .foregroundStyle(current ? TaskState.active.tint : TaskState.done.tint)
-                                .frame(width: iconColumn, alignment: .trailing)
                             Text(step).lineLimit(1)
                                 .foregroundStyle(current ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                                 .fontWeight(current ? .semibold : .regular)
@@ -75,14 +74,12 @@ private struct LeadView: View {
                 }
             } else if !line.step.isEmpty {
                 Text(line.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    .padding(.leading, iconColumn + gap)
             }
             if line.total > 0 {
                 HStack(spacing: 8) {
                     Segments(done: line.done, total: line.total, active: line.status == "working")
                     Text("\(line.done)/\(line.total)").font(.caption2.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
                 }
-                .padding(.leading, iconColumn + gap)
             }
         }
     }
@@ -94,7 +91,7 @@ private struct ActivityRow: View {
 
     var body: some View {
         HStack(spacing: gap) {
-            StatusIcon(status: line.status).font(.caption2).frame(width: iconColumn, alignment: .trailing)
+            StatusIcon(status: line.status).font(.caption2)
             Text(line.title).font(.caption).lineLimit(1)
             Spacer(minLength: 4)
             if line.queued > 0 { QueuedTag(count: line.queued) }

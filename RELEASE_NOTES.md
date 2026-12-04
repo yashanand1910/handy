@@ -1,2 +1,2 @@
-- **Notification preview polished:** the last few messages only, formatted like the chat (headings, lists, code), smooth to scroll, and no stray "Loading" text
-- **Notifications for quick replies:** turns that finished within a few seconds never notified; they do now
+- **Live Activity:** the session title has no icon and starts at the left edge, in line with the step markers, progress bar and other sessions below it
+- **Notification preview polished:** the last few messages, formatted like the chat
