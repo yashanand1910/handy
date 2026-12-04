@@ -1,2 +1,3 @@
-- **Handy's logo everywhere:** the lock-screen control, Live Activity and Dynamic Island show Handy's ring-and-dot instead of stand-in icons
+- **Queue button** is a clock with the count as a blue badge on its corner. Its list opens above the task strip instead of over it, and waiting replies are clear glass, so blue means sent
+- **Handy's logo everywhere:** the lock-screen control, Live Activity and Dynamic Island show Handy's ring-and-dot
 - **Live Activity stays put:** it no longer disappears between turns of a chat, and it updates when agentd started it while Handy was closed

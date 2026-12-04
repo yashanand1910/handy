@@ -529,9 +529,11 @@ struct ChatInput: View {
                         ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
                         if !queue.isEmpty { queueButton }
                     }
+                    .overlay(alignment: .topTrailing) { openQueue }
                     .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
                 } else if !queue.isEmpty {
                     HStack { Spacer(); queueButton }
+                        .overlay(alignment: .topTrailing) { openQueue }
                 }
                 if !canSend {
                     HStack(spacing: 4) {
@@ -554,31 +556,44 @@ struct ChatInput: View {
         .animation(motion, value: canSend)
     }
 
-    /// The queue as a round count; tap to open its bubbles above it.
+    /// The queue: a clock with its count as a badge; tap to open its bubbles.
     private var queueButton: some View {
         let line = MarkdownEditor.lineHeight
         return Button {
             withAnimation(motion) { queueOpen.toggle() }
         } label: {
-            Text("\(queue.count)")
-                .font(.callout.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white)
+            Image(systemName: "clock")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
                 .frame(width: line, height: line)
-                .contentTransition(.numericText())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(.accentColor.opacity(0.6)).interactive(), in: Circle())
+        .glassEffect(.regular.interactive(), in: Circle())
+        // The count rides on the corner, like a notification badge
+        .overlay(alignment: .topTrailing) {
+            Text("\(queue.count)")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .contentTransition(.numericText())
+                .padding(.horizontal, 5)
+                .frame(minWidth: 18, minHeight: 18)
+                .background(Color.accentColor, in: Capsule())
+                .offset(x: 5, y: -5)
+                .allowsHitTesting(false)
+        }
         .accessibilityLabel("\(queue.count) queued")
-        // Floats above without moving the input
-        .overlay(alignment: .bottomTrailing) {
-            if queueOpen {
-                QueueList(queue: queue, cancel: cancel)
-                    .frame(width: 300, alignment: .trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .offset(y: -(line + gutter))
-                    .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
-            }
+    }
+
+    /// The open queue, floating just above the row it opens from (the strip included), so it
+    /// never covers the strip and never moves the input.
+    @ViewBuilder private var openQueue: some View {
+        if queueOpen {
+            QueueList(queue: queue, cancel: cancel)
+                .frame(width: 300, alignment: .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .alignmentGuide(.top) { d in d[.bottom] + gutter }
+                .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
         }
     }
 
@@ -642,9 +657,13 @@ struct QueueList: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Cancel")
                     }
-                    UserBubble(text: q.text, tint: .accentColor)
+                    // Clear glass while waiting; blue is for what's been sent
+                    Text(inlineMarkdown(q.text))
                         .lineLimit(4)
-                        .opacity(0.85)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .transition(.opacity.combined(with: .scale(0.9, anchor: .trailing)))
             }
