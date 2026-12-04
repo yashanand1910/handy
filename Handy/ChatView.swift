@@ -48,6 +48,8 @@ struct ChatView: View {
     /// You're following the end. Only your own scrolling changes it; anything else that
     /// pushes the end out of view (a message, the input, the task strip) is undone.
     @State private var atBottom = true
+    /// The whole chat fits on screen, so nothing in it is out of view.
+    @State private var fits = false
     @State private var userScrolling = false
     /// Your finger is on the chat (not momentum), for "drag down puts the input away".
     @State private var dragging = false
@@ -163,6 +165,9 @@ struct ChatView: View {
                 if dragging && new < old - 4 { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height <= g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+            } action: { _, f in fits = f }
             .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentInsets.top, -g.contentOffset.y, g.contentSize.height] } action: { _, v in
                 if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) fade ends \(v[0] + HeaderFade.overhang) content height \(v[2])") }
             }
@@ -305,8 +310,10 @@ struct ChatView: View {
         DispatchQueue.main.async {
             // Late layout (the input's height, link cards) may have moved the end: land on it
             if divider == nil { toBottom(animated: false) }
+            // It all fits: what you hadn't seen is already in view, and the end with it
+            if fits { atBottom = true }
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
-            if divider == nil { markSeen() }
+            if atBottom { markSeen() }
         }
     }
 
