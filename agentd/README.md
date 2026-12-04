@@ -71,5 +71,5 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /releases` | Handy's GitHub releases (`v1.0.<build>`), newest first |
 | `POST /hook` | Claude Code hook events, from `agentd hook` |
 | `POST /seen` | The app was opened: finished sessions leave the Live Activity |
-| `POST /new {"Repo", "Prompt"}` | Start a session in a repo under `~/code` |
+| `POST /new {"Repo", "Prompt"}` | Start a session in a repo under `~/code`; returns `{"id"}` (`""` if Claude was slow to start) |
 | `POST /push {"Kind": "device", "start" or "update", "Token", "Label"}` | The app's notification and Live Activity push tokens |

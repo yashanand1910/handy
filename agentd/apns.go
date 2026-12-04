@@ -74,8 +74,15 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 			d.push.Update = body["Token"]
 			d.lastSum = nil // send the current state to the new activity
 		}
+	case "ended":
+		// You dismissed the activity (or iOS ended it): start a new one on the next change,
+		// without waiting out the start limit
+		if d.push.Update != "" {
+			log.Printf("live activity ended on the phone")
+		}
+		d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
 	default:
-		http.Error(w, "Kind is device, start or update", http.StatusBadRequest)
+		http.Error(w, "Kind is device, start, update or ended", http.StatusBadRequest)
 		return
 	}
 	d.savePush()
@@ -228,6 +235,10 @@ func (d *daemon) pushLoop() {
 		}
 
 		d.mu.Lock()
+		// iOS ends a Live Activity after 8 hours at most; past that, updates go nowhere
+		if d.push.Update != "" && !d.push.Started.IsZero() && time.Since(d.push.Started) > 8*time.Hour {
+			d.push.Update, d.lastSum = "", nil
+		}
 		s := summarize(agents, d.unseen)
 		p, last, seen := d.push, d.lastSum, d.seen
 		d.seen = false

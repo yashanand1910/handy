@@ -365,7 +365,7 @@ func indexOf(msgs []Message, id string) int {
 }
 
 // handleNew starts a chat in a fresh nvim in the repo (see startNvim). It returns once the
-// prompt is submitted.
+// prompt is submitted, with the new session's id ("" if it took too long to get one).
 func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 	body, ok := decode(r)
 	repo, prompt := filepath.Clean(body["Repo"]), strings.TrimSpace(body["Prompt"])
@@ -384,7 +384,16 @@ func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := avanteNew(socket, prompt); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
 	}
+	// The nvim is fresh, so its only chat is the new one; it gets an id once Claude starts.
+	id := ""
+	for deadline := time.Now().Add(20 * time.Second); id == "" && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		for k := range avanteChats(socket) {
+			id = k
+		}
+	}
+	writeJSON(w, map[string]string{"id": id})
 }
 
 // startNvim opens nvim in dir for a session of its own, and returns its socket once avante
