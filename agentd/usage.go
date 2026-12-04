@@ -47,11 +47,15 @@ type UsageCount struct {
 	Tokens int    `json:"tokens"`
 }
 
+var limitsFile = filepath.Join(home, ".local/state/agentd/usage.json")
+
+const limitsEvery = 5 * time.Minute
+
 var usageCache struct {
 	sync.Mutex
 	limits []UsageLimit
 	at     time.Time            // last successful fetch
-	tried  time.Time            // last attempt: a failure keeps the old limits and waits a minute too
+	tried  time.Time            // last attempt: a failure keeps the old limits and waits too
 	files  map[string]fileUsage // per transcript, recounted only when it changes
 }
 
@@ -81,10 +85,23 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 
 	usageCache.Lock()
 	defer usageCache.Unlock()
-	if time.Since(usageCache.tried) > time.Minute {
+	if usageCache.limits == nil { // after a restart: the last limits, until a fetch works
+		var saved struct {
+			Limits []UsageLimit
+			At     time.Time
+		}
+		if b, err := os.ReadFile(limitsFile); err == nil && json.Unmarshal(b, &saved) == nil {
+			usageCache.limits, usageCache.at = saved.Limits, saved.At
+		}
+	}
+	// The endpoint rate-limits after a handful of calls (a 429 for ~5 minutes), so ask at
+	// most every few minutes, whether the last try worked or not; limits move slowly.
+	if time.Since(usageCache.tried) > limitsEvery && time.Since(usageCache.at) > limitsEvery {
 		usageCache.tried = time.Now()
 		if l, err := fetchLimits(); err == nil {
 			usageCache.limits, usageCache.at = l, time.Now()
+			b, _ := json.Marshal(map[string]any{"limits": l, "at": usageCache.at})
+			os.WriteFile(limitsFile, b, 0o600)
 		}
 	}
 	u.Limits, u.LimitsAt = usageCache.limits, usageCache.at
