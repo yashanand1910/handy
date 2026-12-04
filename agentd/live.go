@@ -87,7 +87,8 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			key.Sessions[i] = a
 		}
-		if k, _ := json.Marshal(key); !bytes.Equal(k, lastKey) {
+		// A chat's stream carries only its messages: the app's machine stream has the state
+		if k, _ := json.Marshal(key); session == "" && !bytes.Equal(k, lastKey) {
 			b, _ := json.Marshal(st)
 			fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
 			lastKey, sent = k, true
