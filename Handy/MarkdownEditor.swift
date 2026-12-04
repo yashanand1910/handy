@@ -7,8 +7,6 @@ import UIKit
 struct MarkdownEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
-    /// Set when the text outgrows the box and scrolls inside it.
-    var scrollable: Binding<Bool> = .constant(false)
     var maxLines: CGFloat = 6
 
     /// One line's height: the input's button matches it.
@@ -49,8 +47,6 @@ struct MarkdownEditor: UIViewRepresentable {
         let width = proposal.width ?? 300
         let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let cap = (uiView.font?.lineHeight ?? 20) * maxLines + 16
-        let over = fit.height > cap
-        if scrollable.wrappedValue != over { DispatchQueue.main.async { scrollable.wrappedValue = over } }
         return CGSize(width: width, height: max(Self.lineHeight, min(fit.height, cap)))
     }
 

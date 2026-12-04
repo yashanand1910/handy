@@ -6,6 +6,17 @@ enum Config {
     static let token = Bundle.main.object(forInfoDictionaryKey: "HandyToken") as? String ?? ""
     static let seeds = (Bundle.main.object(forInfoDictionaryKey: "HandySeeds") as? String ?? "")
         .split(separator: " ").map(String.init)
+
+    /// The domains your machines live under, from the seeds ("yashanand.dev").
+    private static let domains = Set(seeds.compactMap { URL(string: $0)?.host()?.split(separator: ".", maxSplits: 1).last.map(String.init) })
+
+    /// Whether a URL is one of your machines: https, handy-<name>.<your domain>. The token
+    /// goes nowhere else, whatever a machine list or a notification says.
+    static func trusts(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host(), host.hasPrefix("handy-"),
+              let domain = host.split(separator: ".", maxSplits: 1).last else { return false }
+        return domains.contains(String(domain))
+    }
 }
 
 /// A machine running agentd, as its /machines lists it.
@@ -231,7 +242,7 @@ struct API {
     }
 
     private func request(_ path: String, _ body: [String: String]? = nil, timeout: TimeInterval) throws -> URLRequest {
-        guard let u = URL(string: url + path) else { throw APIError(errorDescription: "Bad URL \(url)") }
+        guard let u = URL(string: url + path), Config.trusts(u) else { throw APIError(errorDescription: "Not one of your machines: \(url)") }
         var req = URLRequest(url: u, timeoutInterval: timeout)
         req.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
         if let body {

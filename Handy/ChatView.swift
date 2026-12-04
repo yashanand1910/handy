@@ -158,7 +158,7 @@ struct ChatView: View {
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    flush: visibleBottom >= g.contentSize.height - 2)
             } action: { old, edges in
-                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom) at \(Date().timeIntervalSince1970)")
+                if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom)") }
                 if flush != edges.flush { flush = edges.flush }
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
                 if jumping { return }
@@ -179,17 +179,15 @@ struct ChatView: View {
                 dragging = phase == .interacting
             }
             // Dragging the chat down (back through it) puts the input away
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
-                if dragging && new < old - 4 { putInputAway() }
+            // (in 8pt steps: this runs while you scroll, and needn't on every frame)
+            .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 8) } action: { old, new in
+                if dragging && new < old { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
 
             .onScrollGeometryChange(for: Bool.self) { g in
                 g.contentSize.height <= g.containerSize.height // the height between the header and the input
             } action: { _, f in fits = f }
-            .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentInsets.top, -g.contentOffset.y, g.contentSize.height] } action: { _, v in
-                if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) content height \(v[2])") }
-            }
             // So does tapping the chat (its buttons and links still win)
             .onTapGesture { putInputAway() }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -594,7 +592,6 @@ struct ChatInput: View {
     let send: (String) -> Void
     let stop: () -> Void
     let cancel: (Queued) -> Void
-    @State private var scrollable = false
     @State private var queueHeight: CGFloat = 0
     /// A reply you just queued, warping from the reply box into the clock.
     @State private var flying: Flight?
@@ -732,8 +729,7 @@ struct ChatInput: View {
                         icon: {
                             Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up") : "lock.fill")
                                 .contentTransition(.symbolEffect(.replace))
-                        },
-                        scrollable: $scrollable)
+                        })
             .matchedGeometryEffect(id: "box", in: flight, isSource: true)
             .transition(.blurReplace)
     }
@@ -1067,7 +1063,6 @@ struct ToolsView: View {
         }
     }
 
-    static func icon(_ summary: String) -> String { toolIcon(summary) }
 }
 
 /// One step or todo in a Timeline.
@@ -1075,13 +1070,11 @@ struct TimelineItem: Identifiable {
     let id: String
     let text: String
     let state: TaskState
-    var icon: String?
 
     /// Tool steps: all done, but the last while it runs.
     static func steps(_ tools: [Message], running: Bool) -> [TimelineItem] {
         tools.enumerated().map { i, t in
-            TimelineItem(id: t.id, text: t.text, state: running && i == tools.count - 1 ? .active : .done,
-                         icon: ToolsView.icon(t.text))
+            TimelineItem(id: t.id, text: t.text, state: running && i == tools.count - 1 ? .active : .done)
         }
     }
 

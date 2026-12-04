@@ -167,7 +167,8 @@ final class Store {
     }
 
     func loadUsage() async {
-        if Demo.screen != nil { return }
+        // Only Home shows it: no polling behind an open chat
+        if Demo.screen != nil || visible != nil { return }
         await withTaskGroup(of: (String, Usage?).self) { group in
             for host in hosts where host.online {
                 group.addTask { (host.name, try? await API(host: host).usage()) }

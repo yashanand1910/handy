@@ -17,13 +17,11 @@ struct ReplyBox<Icon: View>: View {
     let label: String
     let action: () -> Void
     @ViewBuilder let icon: Icon
-    /// The text scrolls inside the box (so a swipe there scrolls, not collapses).
-    var scrollable: Binding<Bool> = .constant(false)
 
     var body: some View {
         let line = MarkdownEditor.lineHeight
         HStack(alignment: .bottom, spacing: gutter) {
-            MarkdownEditor(text: $text, focused: $focused, scrollable: scrollable)
+            MarkdownEditor(text: $text, focused: $focused)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
                         Text(placeholder).foregroundStyle(.tertiary).lineLimit(1)

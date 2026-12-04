@@ -1,4 +1,3 @@
-import LinkPresentation
 import SwiftUI
 
 /// Claude's replies, rendered natively: Foundation parses the Markdown, and each block
@@ -20,8 +19,18 @@ struct RichText: View {
         .textSelection(.enabled)
     }
 
-    /// Up to three distinct web links, for preview cards.
-    static func links(in text: String) -> [URL] {
+    @MainActor private static var linkCache: [String: [URL]] = [:]
+
+    /// Up to three distinct web links, for cards. Found once per text: the chat redraws often.
+    @MainActor static func links(in text: String) -> [URL] {
+        if let hit = linkCache[text] { return hit }
+        let found = findLinks(in: text)
+        if linkCache.count > 500 { linkCache.removeAll() }
+        linkCache[text] = found
+        return found
+    }
+
+    private static func findLinks(in text: String) -> [URL] {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
         var out: [URL] = []
         for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -179,12 +188,7 @@ struct BlockView: View {
         case .table(let header, let rows):
             TableCard(header: header, rows: rows)
         case .image(let url):
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 12).fill(.quaternary).frame(height: 160)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            RemoteImage(url: url)
         case .rule:
             Divider().padding(.vertical, 4)
         }
@@ -299,63 +303,65 @@ struct CopyButton: View {
     }
 }
 
-/// A link's page title and icon (LinkPresentation), fetched once per URL.
+/// A link from Claude's reply: where it goes, to open in the browser. Nothing is fetched
+/// for it. Text Claude writes can come from a web page or file it read, so loading a URL
+/// just because it appeared would let that text send data out (or track you) unasked.
 struct LinkCard: View {
     let url: URL
-    @State private var meta: Meta?
-
-    @MainActor private static var cache: [URL: Meta] = [:]
-
-    struct Meta {
-        var title: String?
-        var icon: UIImage?
-    }
 
     var body: some View {
         Link(destination: url) {
             HStack(spacing: 10) {
-                Group {
-                    if let icon = meta?.icon {
-                        Image(uiImage: icon).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "globe").foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 32, height: 32)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Image(systemName: "globe").foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(meta?.title ?? url.host() ?? url.absoluteString)
+                    Text(url.host() ?? url.absoluteString)
                         .font(.subheadline.weight(.medium)).lineLimit(1)
                         .foregroundStyle(.primary)
-                    Text(url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(url.path().isEmpty || url.path() == "/" ? url.absoluteString : url.path())
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
             }
             .padding(10)
-            .frame(height: 56) // fixed: the title arriving mustn't move the chat
+            .frame(height: 56)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .task(id: url) { await load() }
     }
+}
 
-    private func load() async {
-        if let m = Self.cache[url] { meta = m; return }
-        let md: LPLinkMetadata? = await withCheckedContinuation { c in
-            let p = LPMetadataProvider()
-            p.timeout = 8
-            p.startFetchingMetadata(for: url) { md, _ in c.resume(returning: md) }
-        }
-        var m = Meta(title: md?.title)
-        if let provider = md?.iconProvider ?? md?.imageProvider {
-            m.icon = await withCheckedContinuation { c in
-                provider.loadObject(ofClass: UIImage.self) { obj, _ in c.resume(returning: obj as? UIImage) }
+/// An image in Claude's reply: loaded only when you tap it (see LinkCard for why).
+struct RemoteImage: View {
+    let url: URL
+    @State private var load = false
+
+    var body: some View {
+        if load {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 12).fill(.quaternary).frame(height: 160).overlay { ProgressView() }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            Button { load = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "photo").foregroundStyle(.secondary).frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Image").font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                        Text("Tap to load from \(url.host() ?? "the web")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .frame(height: 56)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
-        Self.cache[url] = m
-        withAnimation(.easeOut) { meta = m }
     }
 }
 

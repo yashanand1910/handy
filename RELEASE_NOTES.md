@@ -1,2 +1,3 @@
-- **Tidier step lists:** just the done and running markers, lined up under the heading's icon, with every line's text starting where the heading's text does, in the task strip, the chat and the Live Activity
-- **Pick the model for a new session** from a menu above the prompt
+- **Safer by default:** links and images in Claude's replies are no longer fetched on their own. Links show where they go; images load when you tap them. Your machines' token is only ever sent to your own machines
+- **Lighter on battery:** far fewer background updates while Claude works, no usage polling behind an open chat, and less work while you scroll
+- Fixed: starting a new session with a chosen model could send the prompt into an existing session

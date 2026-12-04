@@ -40,20 +40,6 @@ struct LockScreenView: View {
     }
 }
 
-/// A tool step's icon from its summary ("Bash: Run tests"), for the chat and the activity.
-func toolIcon(_ summary: String) -> String {
-    switch summary.prefix(while: { $0 != ":" }) {
-    case "Bash": return "terminal"
-    case "Read": return "doc.text"
-    case "Edit", "Write", "MultiEdit", "NotebookEdit": return "pencil"
-    case "Grep", "Glob": return "magnifyingglass"
-    case "WebFetch", "WebSearch": return "globe"
-    case "Agent", "Task": return "person.2"
-    case "TodoWrite", "TaskCreate", "TaskUpdate": return "checklist"
-    default: return "wrench.and.screwdriver"
-    }
-}
-
 /// Every line on the activity: an icon right-aligned in this column, then text after `gap`,
 /// so all text starts at the same edge as the titles.
 private let iconColumn: CGFloat = 18

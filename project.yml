@@ -79,6 +79,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         HandyToken: ${AGENTD_TOKEN}
+        HandySeeds: https://handy-us-east-1.yashanand.dev https://handy-beam.yashanand.dev # which hosts get the token
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
