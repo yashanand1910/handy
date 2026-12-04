@@ -42,6 +42,9 @@ struct ChatView: View {
     /// A row to flash, after tapping the activity strip scrolls to it.
     @State private var flash: String?
     @State private var belowView: CGFloat = 0
+    /// Stuck to the bottom: layout changes keep you there. Only your own drag unsticks it.
+    @State private var stick = true
+    @State private var dragging = false
 
     private var host: Host { store.host(named: route.host.name) ?? route.host }
     private var agentID: String { route.id }
@@ -103,11 +106,13 @@ struct ChatView: View {
                                    belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10,
                                    insets: g.contentInsets.top + g.contentInsets.bottom,
                                    container: g.containerSize.height)
-            } action: { old, edges in
-                // Bars and the input arriving or resizing shift the content; if you were at
-                // the bottom, stay there.
-                if old.bottom && !edges.bottom && (old.insets != edges.insets || old.container != edges.container) {
-                    scroll.scrollTo(edge: .bottom)
+            } action: { _, edges in
+                if edges.bottom {
+                    stick = true
+                } else if dragging {
+                    stick = false
+                } else if stick {
+                    scroll.scrollTo(edge: .bottom) // a layout change, not you: stay at the bottom
                     return
                 }
                 layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView) at \(Date().timeIntervalSince1970)")
@@ -119,6 +124,7 @@ struct ChatView: View {
             // iOS already ends the chat at the input's top edge (it's the keyboard's
             // accessory); not clipping there lets messages scroll on under the glass.
             .scrollClipDisabled()
+            .onScrollPhaseChange { _, phase in dragging = phase == .interacting || phase == .decelerating }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // At the bottom, anything that changes size (a message, the input, a late layout)
             // keeps you at the bottom. Scrolled up, nothing moves what you're reading.
@@ -129,7 +135,7 @@ struct ChatView: View {
             .overlay(alignment: .bottom) {
                 if positioned && !atBottom && !unseen.isEmpty {
                     Button {
-                        if let id = unseen.first?.id { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
+                        if let id = unseen.first?.id { stick = false; withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
                     } label: {
                         Label("\(unseen.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
@@ -159,7 +165,7 @@ struct ChatView: View {
                 if new > old { withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) } }
             }
             .onChange(of: flash) {
-                if let id = flash { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .center) } }
+                if let id = flash { stick = false; withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .center) } }
             }
             // The input (or keyboard) grew: if that's all that pushed the end out of view, you
             // were at the bottom, so stay there.
@@ -325,6 +331,7 @@ struct ChatView: View {
     private func position() {
         divider = unseen.first?.id
         if let divider {
+            stick = false
             scroll.scrollTo(id: divider, anchor: .top)
         } else {
             scroll.scrollTo(edge: .bottom)
