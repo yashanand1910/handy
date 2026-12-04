@@ -34,9 +34,9 @@ struct ChatView: View {
     @State private var typing = false
     @State private var stripOpen = false
     @State private var keyboard = KeyboardFrame()
-    /// The message at the top of the screen. SwiftUI keeps it in place when messages are
-    /// added above (older pages) or below (new ones), so reading never jumps.
-    @State private var anchor: String?
+    /// The one source of scrolling. It follows the message you scrolled to, so messages
+    /// added above (older pages) or below (new ones) don't move what you're reading.
+    @State private var scroll = ScrollPosition(edge: .bottom)
     /// A row to flash, after tapping the activity strip scrolls to it.
     @State private var flash: String?
     @State private var belowView: CGFloat = 0
@@ -60,7 +60,7 @@ struct ChatView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
+        Group {
             ScrollView {
                 // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
                 // what's above you.
@@ -86,7 +86,7 @@ struct ChatView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
             }
-            .scrollPosition(id: $anchor, anchor: .top)
+            .scrollPosition($scroll)
             // Where you are: at the bottom (follow new messages, mark read), or near the top
             // (fetch the page before).
             .onScrollGeometryChange(for: ScrollEdges.self) { g in
@@ -110,7 +110,7 @@ struct ChatView: View {
             .overlay(alignment: .bottom) {
                 if positioned && !atBottom && !unseen.isEmpty {
                     Button {
-                        if let id = unseen.first?.id { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) } }
+                        if let id = unseen.first?.id { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
                     } label: {
                         Label("\(unseen.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
@@ -125,32 +125,38 @@ struct ChatView: View {
             .animation(.snappy, value: atBottom)
             .animation(.snappy, value: unseen.count)
             .onAppear {
-                if !messages.isEmpty { position(proxy) } else if !canSend { positioned = true } // nothing to wait for
+                if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
             }
             .onChange(of: messages) { old, new in
-                if !positioned { position(proxy); return }
+                if !positioned { position(); return }
                 reconcile()
                 // Follow new messages only while you're at the bottom; otherwise the pill counts them.
                 if atBottom, new.last?.id != old.last?.id {
-                    withAnimation(.spring(duration: 0.35)) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) }
                     markSeen()
                 }
             }
             .onChange(of: outbox.count) { old, new in
-                if new > old { withAnimation(.spring(duration: 0.35)) { proxy.scrollTo("end", anchor: .bottom) } }
+                if new > old { withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) } }
             }
             .onChange(of: flash) {
-                if let id = flash { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+                if let id = flash { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .center) } }
             }
             // The input (or keyboard) grew: if that's all that pushed the end out of view, you
             // were at the bottom, so stay there.
             .onChange(of: keyboard.overlap) { old, new in
                 if atBottom || belowView <= max(0, new - old) + 60 {
-                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation { scroll.scrollTo(edge: .bottom) }
                 }
             }
         }
         .background(KeyboardAccessory(frame: keyboard, content: inputBar.environment(store)))
+        .overlay(alignment: .top) {
+            if Demo.screen != nil { // CI screenshots: what the layout sees
+                Text("kb \(Int(keyboard.keyboard)) bar \(Int(keyboard.bar)) below \(Int(belowView)) bottom \(atBottom ? "y" : "n")")
+                    .font(.caption.monospaced()).padding(4).background(.yellow)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -302,12 +308,12 @@ struct ChatView: View {
     // MARK: Loading
 
     /// Opens at the first message you hadn't seen, or at the bottom.
-    private func position(_ proxy: ScrollViewProxy) {
+    private func position() {
         divider = unseen.first?.id
         if let divider {
-            proxy.scrollTo(divider, anchor: .top)
+            scroll.scrollTo(id: divider, anchor: .top)
         } else {
-            proxy.scrollTo("end", anchor: .bottom)
+            scroll.scrollTo(edge: .bottom)
         }
         // Reveal after this layout pass, so the jump itself is never visible. Opening at the
         // bottom means everything is read (the bottom edge already "appeared" while hidden).
