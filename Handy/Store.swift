@@ -267,11 +267,16 @@ final class Store {
     }
 
     /// Fills the store with Demo data instead of connecting (CI screenshots).
-    func loadDemo(busy: Bool, first: Bool = false) {
+    func loadDemo(_ screen: String) {
         hosts = [Demo.host]
-        states = ["us-east-1": Demo.state(busy: busy)]
-        messages = ["s1": first ? Array(Demo.messages.prefix(1)) : Demo.messages]
-        seen = ["s1": "m6", "s2": "x1"]
+        states = ["us-east-1": Demo.state(busy: screen == "busy" || screen == "first")]
+        let prompt = Demo.messages[0]
+        switch screen {
+        case "first": messages = ["s1": [prompt]]
+        case "reply": messages = ["s1": [prompt, Message(id: "r1", role: "assistant", text: "On it: running it 20 times first.")]]
+        default: messages = ["s1": Demo.messages]
+        }
+        seen = ["s1": screen == "reply" ? prompt.id : "m6", "s2": "x1"]
         jumpReady = ["us-east-1"]
         connected = ["us-east-1"]
     }
