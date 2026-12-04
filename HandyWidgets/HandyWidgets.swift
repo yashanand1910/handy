@@ -8,6 +8,56 @@ struct HandyWidgets: WidgetBundle {
     var body: some Widget {
         AgentsLiveActivity()
         OpenHandyControl()
+        UsageWidget()
+    }
+}
+
+/// Claude usage on the lock screen: the rectangular slot under the time.
+struct UsageWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: UsageEntry.kind, provider: UsageProvider()) { entry in
+            UsageWidgetView(limits: entry.limits, today: entry.today)
+                .containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("Claude usage")
+        .description("Your 5-hour and weekly limits, and today's tokens.")
+        .supportedFamilies([.accessoryRectangular])
+    }
+}
+
+struct UsageEntry: TimelineEntry {
+    static let kind = "dev.yashanand.handy.usage"
+    let date: Date
+    let limits: [Usage.Limit]
+    let today: Int?
+}
+
+/// Asks the built-in machines for usage (limits are the account's, so any one will do;
+/// tokens add up). iOS decides how often: about every 15 minutes at best.
+struct UsageProvider: TimelineProvider {
+    func placeholder(in context: Context) -> UsageEntry {
+        UsageEntry(date: .now, limits: ["5-hour", "Week"].map { .init(label: $0, percent: 40, severity: "normal", resetsAt: "") }, today: 1_200_000)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (UsageEntry) -> Void) {
+        if context.isPreview { completion(placeholder(in: context)); return }
+        Task { completion(await load()) }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
+        Task { completion(Timeline(entries: [await load()], policy: .after(.now.addingTimeInterval(15 * 60)))) }
+    }
+
+    private func load() async -> UsageEntry {
+        var usage: [String: Usage] = [:]
+        await withTaskGroup(of: (String, Usage?).self) { group in
+            for seed in Config.seeds {
+                group.addTask { (seed, try? await API(url: seed).usage()) }
+            }
+            for await (seed, u) in group { usage[seed] = u }
+        }
+        let s = UsageSummary(usage)
+        return UsageEntry(date: .now, limits: s.accounts.first?.limits ?? [], today: s.isEmpty ? nil : s.today)
     }
 }
 

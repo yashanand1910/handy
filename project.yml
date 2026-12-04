@@ -48,7 +48,7 @@ targets:
   HandyWidgets:
     type: app-extension
     platform: iOS
-    sources: [HandyWidgets, Shared]
+    sources: [HandyWidgets, Shared, Common]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.widgets
@@ -60,6 +60,8 @@ targets:
         CFBundleDisplayName: Handy
         CFBundleShortVersionString: $(MARKETING_VERSION) # XcodeGen's default is a fixed 1.0 (1)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HandyToken: ${AGENTD_TOKEN} # the usage widget asks the machines itself
+        HandySeeds: https://handy-us-east-1.yashanand.dev https://handy-beam.yashanand.dev
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   # Long-press a notification: the chat so far, with replies sent in place

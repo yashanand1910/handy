@@ -13,6 +13,8 @@ struct HandyApp: App {
                 switch Demo.screen {
                 case "activity":
                     ActivityDemo()
+                case "widget":
+                    UsageWidgetDemo()
                 case "solo":
                     ActivityDemo(state: Demo.activitySolo)
                 case "chat", "busy", "live", "first", "reply":

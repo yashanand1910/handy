@@ -1,1 +1,1 @@
-- **The session's model is in the chat header**, next to the machine's status (e.g. "us-east-1 ● online · Fable 5.2")
+- **Usage on your lock screen:** a "Claude usage" widget for the rectangular slot under the time, with your limit rings and today's tokens. Add it from the lock screen's Customize → Add Widgets → Handy

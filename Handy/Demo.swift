@@ -117,3 +117,23 @@ struct ActivityDemo: View {
         }
     }
 }
+
+/// `-demo widget`: the lock-screen usage widget, at its real size on a stand-in wallpaper.
+struct UsageWidgetDemo: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack(spacing: 12) {
+                Text("9:41").font(.system(size: 96, weight: .semibold)).foregroundStyle(.white)
+                HStack(spacing: 12) {
+                    UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today)
+                        .frame(width: 160, height: 72)
+                        .foregroundStyle(.white)
+                    Color.clear.frame(width: 160, height: 72)
+                }
+                Spacer()
+            }
+            .padding(.top, 60)
+        }
+    }
+}

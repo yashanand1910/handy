@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// How the app can reach a machine right now. Sending needs .online.
 enum Reach: Equatable {
@@ -173,9 +174,11 @@ final class Store {
             for host in hosts where host.online {
                 group.addTask { (host.name, try? await API(host: host).usage()) }
             }
+            var changed = false
             for await (name, u) in group {
-                if let u, usage[name] != u { usage[name] = u }
+                if let u, usage[name] != u { usage[name] = u; changed = true }
             }
+            if changed { WidgetCenter.shared.reloadTimelines(ofKind: "dev.yashanand.handy.usage") }
         }
     }
 
