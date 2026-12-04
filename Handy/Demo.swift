@@ -62,6 +62,20 @@ enum Demo {
         Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **us-east-1**"),
     ]
 
+    /// `-demo asks`: Claude's last message asks three things; the card offers their choices.
+    static let question = Message(id: "q1", role: "assistant", text: """
+        Both runs pass now. Before I wrap up:
+
+        1. **Push:** OK to push the fix to `main`?
+        2. **Changelog:** should I add an entry, and where?
+        3. **Follow-ups:** want any of these while I'm here: a regression test, the same fix in `beam`, or a note in the README?
+        """)
+    static let asks = Asks(message: "q1", questions: [
+        .init(question: "Push the fix to main?", options: ["Yes, push it", "No, open a PR"], multi: false),
+        .init(question: "Changelog entry?", options: ["Add under Fixed", "Add under Unreleased", "Skip it"], multi: false),
+        .init(question: "Follow-ups", options: ["Regression test", "Same fix in beam", "README note"], multi: true),
+    ])
+
     /// Usage for the list screen's card.
     static let usage = Usage(
         account: "a1", email: "me@example.com",

@@ -298,10 +298,11 @@ final class Store {
         let prompt = Demo.messages[0]
         switch screen {
         case "first": messages = ["s1": [prompt]]
+        case "asks": messages = ["s1": Demo.messages + [Demo.question]]
         case "reply": messages = ["s1": [prompt, Message(id: "r1", role: "assistant", text: "On it: running it 20 times first.")]]
         default: messages = ["s1": Demo.messages]
         }
-        seen = ["s1": screen == "reply" ? prompt.id : "m6", "s2": "x1"]
+        seen = ["s1": screen == "reply" ? prompt.id : screen == "asks" ? "q1" : "m6", "s2": "x1"]
         jumpReady = ["us-east-1"]
         connected = ["us-east-1"]
         usage = ["us-east-1": Demo.usage]

@@ -1,1 +1,3 @@
-- **Notification previews should finally work:** the preview crashed at launch because a system framework it needs wasn't linked. Long-press a notification to see the chat and reply
+- **Answer without typing:** when Claude's last message asks you something, each question shows its choices above the reply box. Pick one per question (several where it says "pick any"), then send. Anything you type goes along with your picks
+- **Permission prompts have buttons:** when Claude waits for permission, its own choices (allow, always allow, reject) appear above the reply box
+- **Notification previews should finally work:** the preview crashed at launch because a system framework it needs wasn't linked

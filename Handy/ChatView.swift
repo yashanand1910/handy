@@ -63,6 +63,8 @@ struct ChatView: View {
     @State private var dragging = false
     /// The queue's bubbles are open over a blurred chat.
     @State private var queueOpen = false
+    /// Tap-to-answer choices for Claude's last message, when it asks something.
+    @State private var asks: Asks?
     /// The status bar plus the title bar, measured from the chat (for the open queue's room).
     @State private var headerHeight: CGFloat = 0
     /// The chat's visible height, between the header and the input (less with the keyboard up).
@@ -253,9 +255,10 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, room: room, host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
-                      send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
+                      send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
+                      permit: { c in Task { await permit(c) } })
                 // Whatever changes the input's height (the strip opening, a new line, the queue)
                 // moves the chat up with it only when the very end is in view. Even slightly
                 // above it, the input opens over the chat and nothing scrolls.
@@ -329,6 +332,8 @@ struct ChatView: View {
         }
         .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
         .task { if Demo.screen == "live" { await demoLive() } }
+        // Once a turn ends on a message from Claude, ask for its choices
+        .task(id: asksKey) { await loadAsks() }
         .onChange(of: agent?.queued) { reconcile() }
         .onAppear {
             store.visible = agentID
@@ -507,6 +512,29 @@ struct ChatView: View {
         outbox.removeAll { $0.id == item.id }
     }
 
+    /// The message choices would answer, once the turn is over: Claude's, and the latest.
+    private var asksKey: String? {
+        guard agent?.busy != true, let last = messages.last(where: { $0.role != "tool" }), last.role == "assistant" else { return nil }
+        return last.id
+    }
+
+    private func loadAsks() async {
+        if Demo.screen == "asks" { asks = Demo.asks; return }
+        guard let key = asksKey, canSend, Demo.screen == nil else {
+            withAnimation(motion) { asks = nil }
+            return
+        }
+        if asks?.message == key { return }
+        withAnimation(motion) { asks = nil }
+        if let a = try? await API(host: host).asks(agentID), a.message == key, !a.questions.isEmpty, asksKey == key {
+            withAnimation(motion) { asks = a }
+        }
+    }
+
+    private func permit(_ choice: Choice) async {
+        do { try await API(host: host).permit(agentID, choice.id) } catch { self.error = error.localizedDescription }
+    }
+
     private func stop() async {
         do { try await API(host: host).stop(agentID) } catch { self.error = error.localizedDescription }
     }
@@ -581,6 +609,7 @@ struct ChatInput: View {
     /// What's running now, shown in the strip until it's done.
     let steps: [Message]
     let queue: [Queued]
+    let asks: Asks?
     /// The chat's visible height above the input: the open queue fits in it, scrolling beyond
     let room: CGFloat
     let host: Host
@@ -593,6 +622,11 @@ struct ChatInput: View {
     let send: (String) -> Void
     let stop: () -> Void
     let cancel: (Queued) -> Void
+    let permit: (Choice) -> Void
+    /// Your picks in the answer card: question -> chosen options
+    @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
+    /// The message whose choices you hid
+    @State private var hidden: String?
     @State private var queueHeight: CGFloat = 0
     /// A reply you just queued, warping from the reply box into the clock.
     @State private var flying: Flight?
@@ -629,6 +663,16 @@ struct ChatInput: View {
                     HStack { Spacer(); queueButton }
                         .overlay(alignment: .topTrailing) { openQueue }
                 }
+                // Claude is waiting for permission: its choices, one tap
+                if let choices = agent?.permit, !choices.isEmpty, canSend {
+                    PermitRow(choices: choices, permit: permit)
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                }
+                // Claude's last message asks something: its choices
+                if let asks = shownAsks {
+                    AnswerCard(asks: asks, picks: $picks, dismiss: { withAnimation(motion) { hidden = asks.message } })
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                }
                 // The machine's state lives in the header only; here, sending just locks
                 if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -663,7 +707,10 @@ struct ChatInput: View {
                 }
             }
         }
+        .onChange(of: asks?.message) { picks = [:] } // new choices, fresh picks
         .animation(motion, value: agent?.busy)
+        .animation(motion, value: agent?.permit)
+        .animation(motion, value: shownAsks)
         .animation(motion, value: collapsed)
         .animation(motion, value: queue)
         .animation(motion, value: canSend)
@@ -719,12 +766,23 @@ struct ChatInput: View {
             }
     }
 
+    /// The answer card, unless you hid it, put the input away, or Claude is busy again.
+    private var shownAsks: Asks? {
+        guard let asks, !asks.questions.isEmpty, asks.message != hidden, !collapsed, agent?.busy != true else { return nil }
+        return asks
+    }
+
     private var replyRow: some View {
-        let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ReplyBox(text: draft, focused: $typing, placeholder: placeholder, enabled: canSend && !text.isEmpty,
+        // Your picks first, then whatever you typed
+        let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let picked = shownAsks?.reply(picks) ?? ""
+        let text = [picked, typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
+                        enabled: canSend && !text.isEmpty,
                         label: agent?.busy == true ? "Queue" : "Send",
                         action: {
                             draft.wrappedValue = ""
+                            picks = [:]
                             send(text)
                         },
                         icon: {

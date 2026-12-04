@@ -45,6 +45,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let updated: Int?
     let frontend: String? // nvim | terminal | background
     var model: String? = nil // of the latest reply, e.g. "Fable 5.2"
+    var permit: [Choice]? = nil // answers to its open permission prompt
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
@@ -61,6 +62,24 @@ struct Past: Codable, Hashable, Identifiable {
     let running: Bool
 
     var repo: String { (cwd as NSString).lastPathComponent }
+}
+
+/// One answer to a permission prompt (allow, always allow, reject...).
+struct Choice: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+}
+
+/// Tap-to-answer choices for a session's last message (GET /sessions/<id>/asks).
+struct Asks: Codable, Hashable {
+    struct Question: Codable, Hashable {
+        let question: String
+        let options: [String]
+        let multi: Bool
+    }
+
+    let message: String // the message they answer; "" when it asks nothing
+    let questions: [Question]
 }
 
 /// A model a new session can start on (GET /models).
@@ -191,6 +210,12 @@ struct API {
         if let cwd, let q = cwd.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "&cwd=\(q)" }
         return try JSONDecoder().decode([Past].self, from: await call(path, timeout: 20))
     }
+
+    /// Choices for the session's last message. The first ask for a message takes a few
+    /// seconds (a small model reads it); after that it's instant.
+    func asks(_ id: String) async throws -> Asks { try JSONDecoder().decode(Asks.self, from: await call("/sessions/\(id)/asks", timeout: 45)) }
+
+    func permit(_ id: String, _ option: String) async throws { _ = try await call("/permit", ["ID": id, "Option": option]) }
 
     func models() async throws -> [Model] { try JSONDecoder().decode([Model].self, from: await call("/models", timeout: 15)) }
 
