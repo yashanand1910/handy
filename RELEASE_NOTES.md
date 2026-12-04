@@ -1,2 +1,3 @@
-- **Fixed: in long chats, a new message slid in from far above.** Each new row was dropping the oldest row off the top, and the whole chat slid by its height. The top of the chat is now a fixed point
-- **No more bouncing bubble when you send:** the reply box, the answer card and the working strip change together, once
+- **Your messages are light grey now** (dark grey in dark mode) instead of bright blue
+- **Appearance setting:** Settings has Automatic, Light and Dark
+- **One Live Activity per machine:** a quiet one no longer lingers next to a new one, and answering in a session no longer leaves a stale copy behind

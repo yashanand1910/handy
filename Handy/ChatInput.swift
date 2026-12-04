@@ -278,7 +278,7 @@ struct QueueList: View {
                         .accessibilityLabel("Cancel")
                     }
                     // The same bubble as a sent message
-                    UserBubble(text: q.text, tint: .accentColor)
+                    UserBubble(text: q.text)
                         .lineLimit(4)
                         .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }

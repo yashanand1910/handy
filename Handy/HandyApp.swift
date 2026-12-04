@@ -6,6 +6,7 @@ struct HandyApp: App {
     @State private var store = Store()
     @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("appearance") private var appearance = "auto" // auto | light | dark, from Settings
 
     var body: some Scene {
         WindowGroup {
@@ -24,6 +25,7 @@ struct HandyApp: App {
                 }
             }
             .environment(store)
+            .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
             .onAppear { delegate.store = store }
             .onOpenURL { store.handle($0) }
             .sheet(item: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) { host in
