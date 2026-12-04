@@ -3,6 +3,11 @@ on:
   push:
   workflow_dispatch:
 
+# A newer push to the same branch replaces the run in flight
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
     runs-on: macos-26 # App Store Connect needs the iOS 26 SDK (Xcode 26)
@@ -82,6 +87,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      # Boot while the app compiles; the screenshot step waits for it
+      - name: Boot the simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          echo "device $udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
       - run: brew install xcodegen && xcodegen
       - name: Build for the simulator
         run: |
@@ -89,9 +101,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Screenshot
         run: |
-          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
-          echo "device $udid"
-          xcrun simctl boot "$udid"
+          udid=$UDID
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
           app=build/Build/Products/Debug-iphonesimulator/Handy.app
@@ -102,9 +112,18 @@ jobs:
             xcrun simctl ui "$udid" appearance $mode
             for screen in list chat busy; do
               xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
-              sleep 6
+              sleep 4
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"
             done
+          done
+          # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
+          # scrolled up. Frames every ~0.5s, to check motion and layout between states.
+          xcrun simctl ui "$udid" appearance light
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo live
+          sleep 1
+          for i in $(seq -w 1 24); do
+            xcrun simctl io "$udid" screenshot "shots/live-$i.png" >/dev/null 2>&1
+            sleep 0.3
           done
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log

@@ -1,4 +1,8 @@
-- **Scrolling fixed:** the chat no longer jumps while you scroll up or when older messages load, and it opens with the last message clear of the input
-- **Replies always arrive:** queued and failed replies stay visible in the chat even after you leave it. One that never reaches Claude is kept as failed, with Retry and Delete, instead of vanishing
-- **Tap what Claude's doing** (above the input) to jump to it in the chat; the todo count opens the list
-- **One colour rule everywhere:** active in the accent colour, done in grey, needs you in orange, including expanded steps, todos and the Live Activity
+- **Smoother chat:** new messages fade in and follow you only when you're at the bottom; scrolled up, the "new" pill counts them. Stopping Claude or the input changing size no longer pushes the chat under the input
+- **What's running lives above the input:** tap it for the steps so far and the todo list; the steps join the chat once they're done
+- **Reply box:** the last line stays in view and long replies scroll inside the box; typing no longer stutters; the send button is exactly one line tall
+- **No more double entrances:** a sent message stays in place when it lands
+- **Machine pills** line up with the list and filter sessions by machine; the dot's colour shows its status
+- **Jump in setup** opens instantly from Settings
+- Fixed: single finished steps were a lighter grey than the rest
+- Long chats open faster: older messages load as you scroll up

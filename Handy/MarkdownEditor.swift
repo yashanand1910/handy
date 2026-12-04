@@ -2,18 +2,25 @@ import SwiftUI
 import UIKit
 
 /// The reply box: a text view that styles Markdown as you type (headings, bold, italic, code,
-/// lists, quotes, links) and grows up to a few lines before scrolling.
+/// lists, quotes, links) and grows up to a few lines, then scrolls inside.
 struct MarkdownEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
+    /// Set when the text outgrows the box and scrolls inside it.
+    var scrollable: Binding<Bool> = .constant(false)
     var maxLines: CGFloat = 6
+
+    /// One line's height: the input's button matches it.
+    static var lineHeight: CGFloat { ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight + 16) }
 
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
         v.font = .preferredFont(forTextStyle: .body)
         v.adjustsFontForContentSizeCategory = true
         v.backgroundColor = .clear
-        v.isScrollEnabled = false
+        // Always scrollable: the height cap does the rest, so the caret's line is never hidden
+        v.isScrollEnabled = true
+        v.showsVerticalScrollIndicator = true
         v.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
         v.textContainer.lineFragmentPadding = 0
         v.delegate = context.coordinator
@@ -38,9 +45,9 @@ struct MarkdownEditor: UIViewRepresentable {
         let width = proposal.width ?? 300
         let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let cap = (uiView.font?.lineHeight ?? 20) * maxLines + 16
-        let scroll = fit.height > cap
-        if uiView.isScrollEnabled != scroll { DispatchQueue.main.async { uiView.isScrollEnabled = scroll } }
-        return CGSize(width: width, height: min(fit.height, cap))
+        let over = fit.height > cap
+        if scrollable.wrappedValue != over { DispatchQueue.main.async { scrollable.wrappedValue = over } }
+        return CGSize(width: width, height: max(Self.lineHeight, min(fit.height, cap)))
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -52,6 +59,8 @@ struct MarkdownEditor: UIViewRepresentable {
         func textViewDidChange(_ v: UITextView) {
             MarkdownHighlighter.apply(to: v)
             parent.text = v.text
+            // The box may have just grown or hit its cap: keep the caret's line in view
+            DispatchQueue.main.async { v.scrollRangeToVisible(v.selectedRange) }
         }
 
         func textViewDidBeginEditing(_ v: UITextView) { if !parent.focused { parent.focused = true } }

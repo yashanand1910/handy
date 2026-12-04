@@ -26,8 +26,9 @@ struct SettingsView: View {
                 }
                 Section("Jump in") {
                     ForEach(store.hosts.filter(\.online)) { host in
-                        Button {
-                            store.jumpSetup = host
+                        // Pushed, not a second sheet: one over Settings waits for Settings to go
+                        NavigationLink {
+                            JumpSetupView(host: host)
                         } label: {
                             HStack {
                                 Text("Handy \(host.name)").foregroundStyle(.primary)

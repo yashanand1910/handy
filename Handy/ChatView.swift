@@ -1,4 +1,8 @@
+import OSLog
 import SwiftUI
+
+/// Layout numbers for CI (demo mode): `log show --predicate 'subsystem == "dev.yashanand.handy"'`.
+let layoutLog = Logger(subsystem: "dev.yashanand.handy", category: "layout")
 
 /// A reply on its way. It shows as a bubble the moment you tap send, then follows the reply
 /// until it lands in the transcript: sending, queued (Claude is mid-turn), delivered, or
@@ -14,9 +18,6 @@ struct Outgoing: Identifiable, Equatable {
 struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool
-    let belowView: CGFloat // content hidden under the bottom edge, rounded to 10pt
-    let insets: CGFloat    // top + bottom insets (navigation bar, input)
-    let container: CGFloat // visible height: shrinks when the input or keyboard grows
 }
 
 struct ChatView: View {
@@ -35,16 +36,11 @@ struct ChatView: View {
     @State private var collapsed = false
     @State private var typing = false
     @State private var stripOpen = false
-    @State private var keyboard = KeyboardFrame()
-    /// The one source of scrolling. It follows the message you scrolled to, so messages
-    /// added above (older pages) or below (new ones) don't move what you're reading.
+    /// How many of the newest rows are on screen; scrolling to the top shows more.
+    @State private var window = 50
+    /// The one source of scrolling. It follows the message you scrolled to, so rows added
+    /// above (older pages) don't move what you're reading.
     @State private var scroll = ScrollPosition(edge: .bottom)
-    /// A row to flash, after tapping the activity strip scrolls to it.
-    @State private var flash: String?
-    @State private var belowView: CGFloat = 0
-    /// Stuck to the bottom: layout changes keep you there. Only your own drag unsticks it.
-    @State private var stick = true
-    @State private var dragging = false
 
     private var host: Host { store.host(named: route.host.name) ?? route.host }
     private var agentID: String { route.id }
@@ -53,10 +49,6 @@ struct ChatView: View {
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
-    private var draft: Binding<String> {
-        Binding(get: { store.drafts[agentID] ?? "" },
-                set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
-    }
 
     /// Messages after the last one you saw (tool lines don't count).
     private var unseen: [Message] {
@@ -64,119 +56,108 @@ struct ChatView: View {
         return messages[(i + 1)...].filter { $0.role != "tool" }
     }
 
+    /// The steps Claude is running right now. They live in the strip above the input, and
+    /// join the chat once the turn moves on.
+    private func running(_ rows: [Row]) -> Row? {
+        agent?.busy == true && rows.last?.role == "tools" ? rows.last : nil
+    }
+
     var body: some View {
-        Group {
-            ScrollView {
-                // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
-                // what's above you.
-                VStack(alignment: .leading, spacing: 14) {
-                    if loadingOlder {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
-                    ForEach(rows) { row in
-                        if row.id == divider { NewDivider() }
-                        RowView(row: row, running: agent?.busy == true && row.id == rows.last?.id, flash: flash == row.id)
-                            .id(row.id)
-                            .transition(.opacity.combined(with: .offset(y: 14)))
-                    }
-                    ForEach(outbox) { item in
-                        OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
-                                     remove: { Task { await remove(item) } })
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    // What agentd still holds, even if this chat was closed when you sent it.
-                    ForEach(held, id: \.text) { h in
-                        OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
-                                     remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
-                            .transition(.opacity)
-                    }
-                    Color.clear.frame(height: 12).id("end")
+        let rows = self.rows
+        let current = running(rows)
+        let settled = current == nil ? rows : Array(rows.dropLast())
+        let shown = Array(settled.suffix(window))
+        let pill = positioned && !atBottom && !unseen.isEmpty
+        ScrollView {
+            // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
+            // what's above you. Only the newest rows are built (see window).
+            VStack(alignment: .leading, spacing: 14) {
+                if loadingOlder {
+                    ProgressView().frame(maxWidth: .infinity)
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal)
-                .padding(.top, 8)
-            }
-            .scrollPosition($scroll)
-            // Where you are: at the bottom (follow new messages, mark read), or near the top
-            // (fetch the page before).
-            .onScrollGeometryChange(for: ScrollEdges.self) { g in
-                let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
-                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
-                                   bottom: visibleBottom >= g.contentSize.height - 60,
-                                   belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10,
-                                   insets: g.contentInsets.top + g.contentInsets.bottom,
-                                   container: g.containerSize.height)
-            } action: { _, edges in
-                if edges.bottom {
-                    stick = true
-                } else if dragging {
-                    stick = false
-                } else if stick {
-                    scroll.scrollTo(edge: .bottom) // a layout change, not you: stay at the bottom
-                    return
+                ForEach(shown) { row in
+                    if row.id == divider { NewDivider() }
+                    RowView(row: row)
+                        .id(row.id)
+                        // Your own message takes the place of its sent bubble: no second entrance
+                        .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
                 }
-                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView) at \(Date().timeIntervalSince1970)")
-                belowView = edges.belowView
-                if atBottom != edges.bottom { atBottom = edges.bottom }
-                if edges.bottom { markSeen() }
-                if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
+                ForEach(outbox) { item in
+                    OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
+                                 remove: { Task { await remove(item) } })
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .identity))
+                }
+                // What agentd still holds, even if this chat was closed when you sent it.
+                ForEach(held, id: \.text) { h in
+                    OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
+                                 remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
+                        .transition(.opacity)
+                }
+                Color.clear.frame(height: 12).id("end")
             }
-            // iOS already ends the chat at the input's top edge (it's the keyboard's
-            // accessory); not clipping there lets messages scroll on under the glass.
-            .scrollClipDisabled()
-            .onScrollPhaseChange { _, phase in dragging = phase == .interacting || phase == .decelerating }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            // At the bottom, anything that changes size (a message, the input, a late layout)
-            // keeps you at the bottom. Scrolled up, nothing moves what you're reading.
-            .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
-            .scrollDismissesKeyboard(.interactively)
-            .opacity(positioned ? 1 : 0)
-            .overlay { if !positioned { ProgressView() } }
-            .overlay(alignment: .bottom) {
-                if positioned && !atBottom && !unseen.isEmpty {
+            .scrollTargetLayout()
+            .padding(.horizontal)
+            .padding(.top, 8)
+        }
+        .scrollPosition($scroll)
+        // Where you are: at the bottom (follow new messages, mark read), or near the top
+        // (show older rows, then fetch the page before).
+        .onScrollGeometryChange(for: ScrollEdges.self) { g in
+            let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
+            return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
+                               bottom: visibleBottom >= g.contentSize.height - 60)
+        } action: { _, edges in
+            layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) at \(Date().timeIntervalSince1970)")
+            if atBottom != edges.bottom { atBottom = edges.bottom }
+            if edges.bottom { markSeen() }
+            if edges.top && positioned { showOlder(settled.count) }
+        }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // At the bottom, anything that changes size (a message, the input, the keyboard, the
+        // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
+        .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
+        .scrollDismissesKeyboard(.interactively)
+        .opacity(positioned ? 1 : 0)
+        .overlay { if !positioned { ProgressView() } }
+        .overlay(alignment: .bottom) {
+            ZStack {
+                if pill {
                     Button {
-                        if let id = unseen.first?.id { stick = false; withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
+                        if let id = unseen.first?.id { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
                     } label: {
                         Label("\(unseen.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
                             .padding(.horizontal, 6)
                     }
                     .buttonStyle(.glassProminent)
-                    .padding(.bottom, keyboard.overlap + 10)
-                    .ignoresSafeArea(edges: .bottom)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.snappy, value: atBottom)
-            .animation(.snappy, value: unseen.count)
-            .onAppear {
-                if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
-            }
-            .onChange(of: messages) { old, new in
-                if !positioned { position(); return }
-                reconcile()
-                // Follow new messages only while you're at the bottom; otherwise the pill counts them.
-                if atBottom, new.last?.id != old.last?.id {
-                    withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) }
-                    markSeen()
-                }
-            }
-            .onChange(of: outbox.count) { old, new in
-                if new > old { withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) } }
-            }
-            .onChange(of: flash) {
-                if let id = flash { stick = false; withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .center) } }
-            }
-            // The input (or keyboard) grew: if that's all that pushed the end out of view, you
-            // were at the bottom, so stay there.
-            .onChange(of: keyboard.overlap) { old, new in
-                layoutLog.notice("overlap \(old) -> \(new), atBottom \(atBottom), below \(belowView)")
-                if atBottom || belowView <= max(0, new - old) + 60 {
-                    withAnimation { scroll.scrollTo(edge: .bottom) }
-                }
+            .padding(.bottom, 10)
+            .animation(.snappy, value: pill)
+        }
+        // The input floats over the chat's end: the chat scrolls on under its glass, and its
+        // height (task strip, more lines, the keyboard) is the chat's bottom inset.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], host: host, link: link,
+                      error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen,
+                      send: send, stop: { Task { await stop() } })
+        }
+        .onAppear {
+            if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
+        }
+        .onChange(of: messages) { old, new in
+            if !positioned { position(); return }
+            reconcile()
+            // Follow new messages only while you're at the bottom; otherwise the pill counts them.
+            if atBottom, new.last?.id != old.last?.id {
+                withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) }
+                markSeen()
             }
         }
-        .background(KeyboardAccessory(frame: keyboard, content: inputBar.environment(store)))
+        .onChange(of: outbox.count) { old, new in
+            if new > old { withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) } }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -208,120 +189,16 @@ struct ChatView: View {
                 }
             }
         }
-        .task(id: link == .online) { if link == .online { await follow() } }
+        .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
+        .task { if Demo.screen == "live" { await demoLive() } }
         .onChange(of: agent?.queued) { reconcile() }
         .onAppear {
             store.visible = agentID
-            if Demo.screen == "busy" { draft.wrappedValue = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
+            if Demo.screen == "busy" { store.drafts[agentID] = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
         }
         .onDisappear {
             if atBottom { markSeen() }
             store.visible = nil
-        }
-    }
-
-    // MARK: Input
-
-    /// The floating input: the current turn latched on top, then the reply box. Both are
-    /// glass in one container, so they read as one piece and morph as the strip comes and goes.
-    private var inputBar: some View {
-        GlassEffectContainer(spacing: 10) {
-            VStack(spacing: 8) {
-                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
-                    ActivityStrip(agent: agent, open: $stripOpen, canStop: canSend, stop: { Task { await stop() } },
-                                  show: { showRunning() })
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if !canSend {
-                    HStack(spacing: 4) {
-                        Text(host.name)
-                        ReachBadge(link: link)
-                        Text("· sending is paused")
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                } else if let error {
-                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-                if collapsed { collapsedPill } else { replyRow }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
-        }
-        .animation(.spring(duration: 0.35), value: agent?.busy)
-        .animation(.spring(duration: 0.35), value: collapsed)
-        .animation(.easeInOut, value: canSend)
-    }
-
-    private var replyRow: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            MarkdownEditor(text: draft, focused: $typing)
-                .overlay(alignment: .topLeading) {
-                    if draft.wrappedValue.isEmpty {
-                        Text(placeholder).foregroundStyle(.tertiary)
-                            .padding(.horizontal, 6).padding(.vertical, 8)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 2)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            Button(action: send) {
-                Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up") : "lock.fill")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 36, height: 36)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .accessibilityLabel(agent?.busy == true ? "Queue" : "Send")
-            .disabled(!canSend || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { g in
-            if g.translation.height > 40 && abs(g.translation.width) < 40 {
-                typing = false
-                collapsed = true
-            }
-        })
-    }
-
-    /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
-    private var collapsedPill: some View {
-        Button {
-            collapsed = false
-            typing = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.up")
-                Text(draft.wrappedValue.isEmpty ? placeholder : draft.wrappedValue).lineLimit(1)
-                    .foregroundStyle(draft.wrappedValue.isEmpty ? .secondary : .primary)
-                Spacer(minLength: 0)
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
-            if g.translation.height < -20 { collapsed = false; typing = true }
-        })
-    }
-
-    private var placeholder: String {
-        if !canSend { return "\(host.name) is \(link.label)" }
-        if agent == nil { return "Reply to resume" }
-        return agent?.busy == true ? "Queue a reply" : "Reply"
-    }
-
-    /// Tapping what Claude is doing scrolls to it in the chat and flashes it.
-    private func showRunning() {
-        guard let row = rows.last(where: { $0.role == "tools" }) ?? rows.last else { return }
-        flash = nil
-        DispatchQueue.main.async { flash = row.id }
-        Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            if flash == row.id { flash = nil }
         }
     }
 
@@ -331,7 +208,8 @@ struct ChatView: View {
     private func position() {
         divider = unseen.first?.id
         if let divider {
-            stick = false
+            // Build enough rows to reach it
+            if let i = rows.firstIndex(where: { $0.id == divider }) { window = max(window, rows.count - i + 10) }
             scroll.scrollTo(id: divider, anchor: .top)
         } else {
             scroll.scrollTo(edge: .bottom)
@@ -342,6 +220,20 @@ struct ChatView: View {
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
             if divider == nil { markSeen() }
         }
+    }
+
+    /// Near the top: build more of the rows already loaded, then fetch the page before.
+    private func showOlder(_ total: Int) {
+        if total > window {
+            window += 40
+        } else if !olderDone && messages.count >= 40 {
+            Task { await loadOlder() }
+        }
+    }
+
+    /// New messages fade in at the end.
+    private func append(_ new: [Message]) {
+        withAnimation(.easeOut(duration: 0.25)) { store.messages[agentID] = messages + new }
     }
 
     /// Streams new messages, starting after the newest one we already have.
@@ -356,7 +248,7 @@ struct ChatView: View {
                         if e.messages != messages { store.messages[agentID] = e.messages }
                         olderDone = false
                     } else if !e.messages.isEmpty {
-                        store.messages[agentID] = messages + e.messages
+                        append(e.messages)
                     }
                     if !positioned && messages.isEmpty { positioned = true } // an empty chat
                 }
@@ -366,14 +258,14 @@ struct ChatView: View {
         }
     }
 
-    /// Near the top: prepend the page before. The scroll position stays on the message you
-    /// were reading.
+    /// Prepends the page before. The scroll position stays on the message you were reading.
     private func loadOlder() async {
         guard !loadingOlder, let first = messages.first?.id else { return }
         loadingOlder = true
         defer { loadingOlder = false }
         guard let older = try? await API(host: host).messages(agentID, before: first) else { return }
         if older.isEmpty { olderDone = true; return }
+        window += older.count
         store.messages[agentID] = older + messages
     }
 
@@ -396,12 +288,10 @@ struct ChatView: View {
         do { try await API(host: host).retry(agentID, text) } catch { self.error = error.localizedDescription }
     }
 
-    private func send() {
-        let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func send(_ text: String) {
         guard !text.isEmpty, canSend else { return }
-        draft.wrappedValue = ""
         let item = Outgoing(text: text, phase: .sending, before: count(text))
-        outbox.append(item)
+        withAnimation(.snappy) { outbox.append(item) }
         Task { await deliver(item.id) }
     }
 
@@ -409,6 +299,7 @@ struct ChatView: View {
         guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
         outbox[i].phase = .sending
         let text = outbox[i].text
+        if Demo.screen != nil { set(id, .delivered); return }
         do {
             let queued = try await API(host: host).send(agentID, text)
             set(id, queued ? .queued : .delivered)
@@ -449,25 +340,157 @@ struct ChatView: View {
     private func count(_ text: String) -> Int {
         messages.filter { $0.role == "user" && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text }.count
     }
+
+    // MARK: Demo
+
+    /// `-demo live` for CI frames: send a reply, Claude works and stops, replies at the
+    /// bottom (followed), then replies again while you're scrolled up (the pill).
+    private func demoLive() async {
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let text = "Run it again, **twice**"
+        await wait(1.5)
+        store.drafts[agentID] = text
+        await wait(1.5)
+        store.drafts[agentID] = nil
+        send(text)
+        await wait(1)
+        append([Message(id: "d1", role: "user", text: text)])
+        store.demoBusy(true)
+        append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
+        await wait(1.5)
+        append([Message(id: "d3", role: "tool", text: "Read: StoreTests.swift")])
+        await wait(1.5)
+        store.demoBusy(false)
+        await wait(0.5)
+        append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
+        await wait(1.5)
+        withAnimation { scroll.scrollTo(edge: .top) }
+        await wait(1)
+        append([Message(id: "d5", role: "assistant", text: "Also tidied the test helper.")])
+    }
+}
+
+/// The floating input: the current task latched on top, then the reply box. Its own view,
+/// so typing only redraws the input, never the chat.
+struct ChatInput: View {
+    @Environment(Store.self) private var store
+    let agentID: String
+    let agent: Agent?
+    /// What's running now, shown in the strip until it's done.
+    let steps: [Message]
+    let host: Host
+    let link: Reach
+    let error: String?
+    @Binding var collapsed: Bool
+    @Binding var typing: Bool
+    @Binding var stripOpen: Bool
+    let send: (String) -> Void
+    let stop: () -> Void
+    @State private var scrollable = false
+
+    private var canSend: Bool { link == .online }
+    private var draft: Binding<String> {
+        Binding(get: { store.drafts[agentID] ?? "" },
+                set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
+    }
+    private var placeholder: String {
+        if !canSend { return "\(host.name) is \(link.label)" }
+        if agent == nil { return "Reply to resume" }
+        return agent?.busy == true ? "Queue a reply" : "Reply"
+    }
+
+    var body: some View {
+        GlassEffectContainer(spacing: gutter) {
+            VStack(spacing: gutter) {
+                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                    ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                }
+                if !canSend {
+                    HStack(spacing: 4) {
+                        Text(host.name)
+                        ReachBadge(link: link)
+                        Text("· sending is paused")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                } else if let error {
+                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if collapsed { collapsedPill } else { replyRow }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, gutter)
+        }
+        .animation(.spring(duration: 0.35), value: agent?.busy)
+        .animation(.spring(duration: 0.35), value: collapsed)
+        .animation(.easeInOut, value: canSend)
+    }
+
+    private var replyRow: some View {
+        let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ReplyBox(text: draft, focused: $typing, placeholder: placeholder, enabled: canSend && !text.isEmpty,
+                        label: agent?.busy == true ? "Queue" : "Send",
+                        action: {
+                            draft.wrappedValue = ""
+                            send(text)
+                        },
+                        icon: {
+                            Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up") : "lock.fill")
+                                .contentTransition(.symbolEffect(.replace))
+                        },
+                        scrollable: $scrollable)
+            // Swipe down to put the box away, unless the text is scrolling inside it
+            .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { g in
+                if !scrollable && g.translation.height > 40 && abs(g.translation.width) < 40 {
+                    typing = false
+                    collapsed = true
+                }
+            })
+    }
+
+    /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
+    private var collapsedPill: some View {
+        Button {
+            collapsed = false
+            typing = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.up")
+                Text(draft.wrappedValue.isEmpty ? placeholder : draft.wrappedValue).lineLimit(1)
+                    .foregroundStyle(draft.wrappedValue.isEmpty ? .secondary : .primary)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
+            if g.translation.height < -20 { collapsed = false; typing = true }
+        })
+    }
 }
 
 /// The current turn, latched onto the input: what Claude is doing, progress, and Stop. Tap
-/// it for the todo list.
+/// it for the steps so far and the todo list.
 struct ActivityStrip: View {
     let agent: Agent
+    let steps: [Message]
     @Binding var open: Bool
     let canStop: Bool
     let stop: () -> Void
-    /// Scroll the chat to what's running.
-    let show: () -> Void
 
     private var todos: [Todo] { agent.todos ?? [] }
     private var waiting: Bool { agent.status == "waiting" }
+    private var expandable: Bool { !steps.isEmpty || !todos.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Button(action: show) {
+                Button {
+                    if expandable { withAnimation(.snappy) { open.toggle() } }
+                } label: {
                     HStack(spacing: 10) {
                         Group {
                             if waiting {
@@ -485,32 +508,27 @@ struct ActivityStrip: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
                                 .font(.subheadline.weight(.semibold))
-                            if let a = agent.activity, !a.isEmpty {
+                            if let a = agent.activity ?? steps.last?.text, !a.isEmpty {
                                 Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .contentTransition(.interpolate)
                             }
                         }
                         Spacer(minLength: 0)
+                        HStack(spacing: 4) {
+                            if agent.total > 0 {
+                                Text("\(agent.done)/\(agent.total)").font(.caption.monospacedDigit().weight(.semibold))
+                            }
+                            if expandable {
+                                Image(systemName: "chevron.up").font(.caption2.weight(.bold))
+                                    .rotationEffect(.degrees(open ? 180 : 0))
+                            }
+                        }
+                        .foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Shows it in the chat")
-                if agent.total > 0 {
-                    Button {
-                        withAnimation(.snappy) { open.toggle() }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("\(agent.done)/\(agent.total)").font(.caption.monospacedDigit().weight(.semibold))
-                            Image(systemName: "chevron.up").font(.caption2.weight(.bold))
-                                .rotationEffect(.degrees(open ? 180 : 0))
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("Todo list")
-                }
+                .accessibilityHint(Text(expandable ? "Shows the steps and todos" : ""))
                 if agent.busy {
                     Button(action: stop) {
                         Image(systemName: "stop.fill").font(.caption).frame(width: 28, height: 28)
@@ -522,19 +540,25 @@ struct ActivityStrip: View {
                 }
             }
             if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                        let state = TaskState(t.status)
-                        Label {
-                            Text(t.text)
-                        } icon: {
-                            Image(systemName: state.symbol)
+                VStack(alignment: .leading, spacing: 10) {
+                    if !steps.isEmpty { StepList(tools: steps, running: agent.busy) }
+                    if !steps.isEmpty && !todos.isEmpty { Divider() }
+                    if !todos.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                                let state = TaskState(t.status)
+                                Label {
+                                    Text(t.text)
+                                } icon: {
+                                    Image(systemName: state.symbol)
+                                }
+                                .font(.caption)
+                                .foregroundStyle(state.color)
+                            }
                         }
-                        .font(.caption)
-                        .foregroundStyle(state.color)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 14)
@@ -543,6 +567,7 @@ struct ActivityStrip: View {
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(.snappy, value: agent.activity)
         .animation(.snappy, value: agent.done)
+        .animation(.snappy, value: steps.count)
         .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
     }
 }
@@ -629,31 +654,21 @@ extension ChatView {
 
 struct RowView: View {
     let row: Row
-    let running: Bool
-    var flash = false
 
     var body: some View {
-        Group {
-            switch row.role {
-            case "user":
-                HStack {
-                    Spacer(minLength: 48)
-                    UserBubble(text: row.messages[0].text, tint: .accentColor)
-                }
-            case "tools":
-                ToolsView(tools: row.messages, running: running)
-            default:
-                RichText(text: row.messages[0].text)
-                    .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
-                    }
+        switch row.role {
+        case "user":
+            HStack {
+                Spacer(minLength: 48)
+                UserBubble(text: row.messages[0].text, tint: .accentColor)
             }
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.accentColor.opacity(flash ? 0.18 : 0))
-                .padding(-6)
-                .animation(.easeInOut(duration: 0.4), value: flash)
+        case "tools":
+            ToolsView(tools: row.messages)
+        default:
+            RichText(text: row.messages[0].text)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                }
         }
     }
 }
@@ -672,24 +687,20 @@ struct UserBubble: View {
     }
 }
 
-/// Tool calls ("Bash: Run tests") folded into "N steps", expandable, each with an icon.
-/// Tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow
-/// TaskState everywhere: the running step is active, finished ones are done (grey).
+/// Finished tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow
+/// TaskState everywhere: finished steps are done (grey), whether one or many.
 struct ToolsView: View {
     let tools: [Message]
-    let running: Bool
     @State private var open = false
-
-    private var state: TaskState { running ? .active : .done }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(.snappy) { open.toggle() }
+                // A single step has nothing to unfold (not .disabled: that would grey it twice)
+                if tools.count > 1 { withAnimation(.snappy) { open.toggle() } }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: running ? "gearshape.2" : TaskState.done.symbol)
-                        .symbolEffect(.rotate, isActive: running)
+                    Image(systemName: TaskState.done.symbol)
                     Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -698,29 +709,15 @@ struct ToolsView: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(state.color)
+                .foregroundStyle(TaskState.done.color)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(Color(.tertiarySystemFill), in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(tools.count == 1)
-            .phaseAnimator(running ? [0.55, 1.0] : [1.0]) { v, phase in v.opacity(phase) } animation: { _ in .easeInOut(duration: 0.9) }
             if open {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                        let step: TaskState = running && i == tools.count - 1 ? .active : .done
-                        Label {
-                            Text(t.text)
-                        } icon: {
-                            Image(systemName: Self.icon(t.text))
-                        }
-                        .font(.caption)
-                        .foregroundStyle(step.color)
-                        .lineLimit(2)
-                    }
-                }
-                .padding(.leading, 12)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                StepList(tools: tools, running: false)
+                    .padding(.leading, 12)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -740,3 +737,24 @@ struct ToolsView: View {
     }
 }
 
+/// Tool steps, each with its icon; the last one is active while it runs.
+struct StepList: View {
+    let tools: [Message]
+    let running: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
+                let step: TaskState = running && i == tools.count - 1 ? .active : .done
+                Label {
+                    Text(t.text)
+                } icon: {
+                    Image(systemName: ToolsView.icon(t.text))
+                }
+                .font(.caption)
+                .foregroundStyle(step.color)
+                .lineLimit(2)
+            }
+        }
+    }
+}

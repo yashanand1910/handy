@@ -11,7 +11,7 @@ struct HandyApp: App {
         WindowGroup {
             Group {
                 switch Demo.screen {
-                case "chat", "busy":
+                case "chat", "busy", "live":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:
                     AgentsView()
@@ -21,7 +21,11 @@ struct HandyApp: App {
             .onAppear { delegate.store = store }
             .onOpenURL { store.handle($0) }
             .sheet(item: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) { host in
-                JumpSetupView(host: host).environment(store)
+                NavigationStack {
+                    JumpSetupView(host: host)
+                        .toolbar { Button("Done", systemImage: "xmark") { store.jumpSetup = nil } }
+                }
+                .environment(store)
             }
             .sheet(isPresented: Binding(get: { whatsNew != nil }, set: { if !$0 { closeWhatsNew() } })) {
                 WhatsNewView(releases: whatsNew ?? [])

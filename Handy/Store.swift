@@ -38,7 +38,7 @@ final class Store {
     /// The newest message you've seen in each session, for unread dots and where a chat opens.
     private(set) var seen: [String: String]
     /// Unsent replies per session, kept across leaving the chat and relaunching.
-    var drafts: [String: String] { didSet { Self.save("drafts", drafts) } }
+    var drafts: [String: String] // saved on leaving the app, not per keystroke
     /// Published builds, newest first (any machine's /releases).
     private(set) var releases: [Release] = []
     /// A chat to open, e.g. from a tapped notification.
@@ -138,6 +138,7 @@ final class Store {
         connected = []
         stale = []
         Self.save("states", states)
+        Self.save("drafts", drafts)
     }
 
     /// Asks the machines we know, then the built-in seeds, for the full list.
@@ -258,6 +259,11 @@ final class Store {
         seen = ["s1": "m6", "s2": "x1"]
         jumpReady = ["dev1"]
         connected = ["dev1"]
+    }
+
+    /// Demo.live: the session starts or finishes a turn.
+    func demoBusy(_ busy: Bool) {
+        states["dev1"] = Demo.state(busy: busy)
     }
 
     /// Lands in the agent's tmux pane via the "Handy <host>" Shortcut, which opens the host's

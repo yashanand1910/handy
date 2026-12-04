@@ -101,28 +101,10 @@ struct ProjectView: View {
         .navigationTitle(repo.name)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            HStack(alignment: .bottom, spacing: 8) {
-                MarkdownEditor(text: $prompt, focused: $typing)
-                    .overlay(alignment: .topLeading) {
-                        if prompt.isEmpty {
-                            Text("New session in \(repo.name)").foregroundStyle(.tertiary)
-                                .padding(.horizontal, 6).padding(.vertical, 8).allowsHitTesting(false)
-                        }
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 2)
-                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                Button {
-                    Task { await start() }
-                } label: {
-                    Group {
-                        if starting { ProgressView() } else { Image(systemName: "arrow.up") }
-                    }
-                    .font(.body.weight(.semibold))
-                    .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || starting)
+            ReplyBox(text: $prompt, focused: $typing, placeholder: "New session in \(repo.name)",
+                     enabled: !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
+                     label: "Start", action: { Task { await start() } }) {
+                if starting { ProgressView() } else { Image(systemName: "arrow.up") }
             }
             .padding(.horizontal).padding(.bottom, 8)
         }

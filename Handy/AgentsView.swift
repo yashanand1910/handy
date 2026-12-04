@@ -16,6 +16,8 @@ struct AgentsView: View {
     @State private var showNew = false
     @State private var showSettings = false
     @State private var recent: [(Host, Past)] = []
+    /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
+    @State private var machine: String?
 
     /// A project on a machine, with its running sessions, most recently active first.
     private struct Project: Identifiable {
@@ -29,20 +31,22 @@ struct AgentsView: View {
     private var projects: [Project] {
         var byID: [String: Project] = [:]
         for host in store.hosts {
-            for a in store.states[host.name]?.sessions ?? [] {
+            for a in store.states[host.name]?.sessions ?? [] where machine == nil || machine == host.name {
                 byID[host.name + a.cwd, default: Project(host: host, cwd: a.cwd, agents: [])].agents.append(a)
             }
         }
         return byID.values.sorted { $0.updated > $1.updated }
     }
 
-    private var closed: [(Host, Past)] { Array(recent.filter { !$0.1.running }.prefix(12)) }
+    private var closed: [(Host, Past)] {
+        Array(recent.filter { !$0.1.running && (machine == nil || machine == $0.0.name) }.prefix(12))
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 if !store.hosts.isEmpty {
-                    MachineStrip()
+                    MachineStrip(selected: $machine)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
@@ -159,38 +163,52 @@ struct MachineChip: View {
     }
 }
 
-/// Every machine at a glance: name, and a word whenever it isn't online.
+/// Every machine at a glance: its name and a status dot (the colour says it all). Tap one to
+/// show only its sessions, again to show all.
 struct MachineStrip: View {
     @Environment(Store.self) private var store
+    @Binding var selected: String?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(store.hosts) { host in
-                    HStack(spacing: 6) {
-                        Image(systemName: "desktopcomputer").font(.caption)
-                        Text(host.name).font(.subheadline.weight(.medium))
-                        ReachBadge(link: store.link(host))
+                    let on = selected == host.name
+                    Button {
+                        withAnimation(.snappy) { selected = on ? nil : host.name }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "desktopcomputer").font(.caption)
+                            Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
+                            ReachBadge(link: store.link(host), word: false)
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .contentShape(Capsule())
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .glassEffect(.regular, in: Capsule())
+                    .buttonStyle(.plain)
+                    .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 20)
             .padding(.vertical, 4)
         }
+        // Lined up with the cards below; pills scroll on past the edge instead of clipping
+        .scrollClipDisabled()
     }
 }
 
-/// A machine's connection: a dot that's green when live, and a word when it isn't.
+/// A machine's connection: a dot that's green when live, and a word when it isn't (unless
+/// word is off, where the colour alone does).
 struct ReachBadge: View {
     let link: Reach
+    var word = true
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(link.color)
                 .symbolEffect(.pulse, isActive: link == .connecting)
-            if link != .online {
+            if word && link != .online {
                 Text(link.label).foregroundStyle(link.color)
                     .transition(.opacity.combined(with: .move(edge: .leading)))
             }

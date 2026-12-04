@@ -28,7 +28,8 @@ struct JumpSetupCard: View {
     }
 }
 
-/// The steps to make the "Handy <name>" Shortcut, with what to copy and a test.
+/// The steps to make the "Handy <name>" Shortcut, with what to copy and a test. Pushed from
+/// Settings, or a sheet (in its own NavigationStack) from Home and Shortcuts.
 struct JumpSetupView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -37,49 +38,46 @@ struct JumpSetupView: View {
     private var name: String { "Handy \(host.name)" }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Jump in opens a session's tmux pane in Rootshell. iOS only lets Shortcuts do that, so it needs one Shortcut per machine, made once.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                Section("In Shortcuts") {
-                    Step(n: 1) {
-                        HStack {
-                            Text("New Shortcut named **\(name)**")
-                            Spacer()
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = name }
-                                .buttonStyle(.glass).controlSize(.small)
-                        }
-                    }
-                    Step(n: 2) { Text("Add Rootshell's **Open Connection Profile**, and pick your profile for **\(host.name)**") }
-                    Step(n: 3) { Text("Set its **Command** to **Shortcut Input**") }
-                    Button {
-                        UIApplication.shared.open(URL(string: "shortcuts://create-shortcut")!)
-                    } label: {
-                        Label("Open Shortcuts", systemImage: "square.2.layers.3d")
+        List {
+            Section {
+                Text("Jump in opens a session's tmux pane in Rootshell. iOS only lets Shortcuts do that, so it needs one Shortcut per machine, made once.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("In Shortcuts") {
+                Step(n: 1) {
+                    HStack {
+                        Text("New Shortcut named **\(name)**")
+                        Spacer()
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = name }
+                            .buttonStyle(.glass).controlSize(.small)
                     }
                 }
-                Section {
-                    Button {
-                        store.runJump("echo 'Jump in works'", on: host)
-                    } label: {
-                        Label("Test it", systemImage: "play")
-                    }
-                    Button {
-                        store.markJumpReady(host)
-                        dismiss()
-                    } label: {
-                        Label("It works", systemImage: "checkmark.circle")
-                    }
-                } footer: {
-                    Text("Test runs the Shortcut with a harmless command. If it's missing, you'll come back here.")
+                Step(n: 2) { Text("Add Rootshell's **Open Connection Profile**, and pick your profile for **\(host.name)**") }
+                Step(n: 3) { Text("Set its **Command** to **Shortcut Input**") }
+                Button {
+                    UIApplication.shared.open(URL(string: "shortcuts://create-shortcut")!)
+                } label: {
+                    Label("Open Shortcuts", systemImage: "square.2.layers.3d")
                 }
             }
-            .navigationTitle("Jump in on \(host.name)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done", systemImage: "xmark") { dismiss() } }
+            Section {
+                Button {
+                    store.runJump("echo 'Jump in works'", on: host)
+                } label: {
+                    Label("Test it", systemImage: "play")
+                }
+                Button {
+                    store.markJumpReady(host)
+                    dismiss()
+                } label: {
+                    Label("It works", systemImage: "checkmark.circle")
+                }
+            } footer: {
+                Text("Test runs the Shortcut with a harmless command. If it's missing, you'll come back here.")
+            }
         }
+        .navigationTitle("Jump in on \(host.name)")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
