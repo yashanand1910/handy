@@ -1,1 +1,3 @@
+- **Scroll-to-bottom bubble:** scrolled up, a round arrow bubble sits on the left just above the task strip or the input. It stretches to "↓ 3 new" when Claude replies
 - **Tapping the task strip never scrolls you:** it pushes the chat up only when you're right at the end; anywhere else it opens over the chat
+- Fixed: with the keyboard up, the open queue showed nothing

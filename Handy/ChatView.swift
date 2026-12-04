@@ -102,7 +102,8 @@ struct ChatView: View {
         let current = running(rows)
         let settled = current == nil ? rows : Array(rows.dropLast())
         let shown = Array(settled.suffix(window))
-        let pill = positioned && !atBottom && !unseenReplies.isEmpty
+        // Scrolled up: a way back down, which also counts Claude's replies you haven't seen
+        let pill = positioned && !atBottom
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
@@ -171,9 +172,7 @@ struct ChatView: View {
                 if dragging && new < old - 4 { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
-            .onScrollGeometryChange(for: CGFloat.self) { g in
-                g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
-            } action: { _, r in room = r }
+
             .onScrollGeometryChange(for: Bool.self) { g in
                 g.contentSize.height <= g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
             } action: { _, f in fits = f }
@@ -202,20 +201,42 @@ struct ChatView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            ZStack {
+            ZStack(alignment: .bottomLeading) {
                 if pill {
+                    // One bubble: an arrow in a circle, stretching to "↓ 3 new" when replies
+                    // arrive. Left, just above the task strip or the input.
                     Button {
-                        if let id = unseenReplies.first?.id { withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) } }
+                        if let id = unseenReplies.first?.id {
+                            withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
+                        } else {
+                            atBottom = true
+                            toBottom(animated: true)
+                        }
                     } label: {
-                        Label("\(unseenReplies.count) new", systemImage: "arrow.down")
-                            .font(.callout.weight(.semibold))
-                            .padding(.horizontal, 6)
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down")
+                            if !unseenReplies.isEmpty {
+                                Text("\(unseenReplies.count) new")
+                                    .contentTransition(.numericText())
+                                    .transition(.opacity.combined(with: .scale(0.6, anchor: .leading)))
+                            }
+                        }
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(unseenReplies.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                        .padding(.horizontal, unseenReplies.isEmpty ? 0 : 14)
+                        .frame(minWidth: MarkdownEditor.lineHeight, minHeight: MarkdownEditor.lineHeight)
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.glassProminent)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .buttonStyle(.plain)
+                    .glassEffect(unseenReplies.isEmpty ? Glass.regular.interactive() : Glass.regular.tint(.accentColor).interactive(), in: Capsule())
+                    .accessibilityLabel(unseenReplies.isEmpty ? "Scroll to the bottom" : "\(unseenReplies.count) new replies")
+                    .transition(.scale(0.6, anchor: .bottomLeading).combined(with: .opacity))
                 }
             }
-            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 12)
+            .padding(.bottom, gutter)
+            .animation(motion, value: unseenReplies.count)
             .animation(motion, value: pill)
         }
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
@@ -227,6 +248,11 @@ struct ChatView: View {
                 // Whatever changes the input's height (the strip opening, a new line, the queue)
                 // moves the chat up with it only when the very end is in view. Even slightly
                 // above it, the input opens over the chat and nothing scrolls.
+                // Room for the open queue: from under the header down to the input's top, measured
+                // on screen (the scroll insets counted the keyboard twice, leaving no room)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { _, top in
+                    room = max(120, top - headerHeight)
+                }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
                     if flush && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
                 }
