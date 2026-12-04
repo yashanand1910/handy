@@ -119,3 +119,20 @@ func TestAnswered(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryLines(t *testing.T) {
+	agents := []Agent{
+		{ID: "a", Title: "Fix the flake", Status: "working", Activity: "Running tests", Done: 2, Total: 4, Queued: []string{"x", "y"}},
+		{ID: "b", Title: "Tidy tmux", Status: "waiting", Activity: "Allow Bash?"},
+		{ID: "c", Title: "Ship it", Status: "idle"},
+		{ID: "d", Title: "Old", Status: "idle"},
+	}
+	s := summarize(agents, map[string]string{"c": "Ship it"})
+	got := []string{}
+	for _, l := range s.Sessions {
+		got = append(got, l.Title+":"+l.Status)
+	}
+	if fmt.Sprint(got) != "[Tidy tmux:waiting Fix the flake:working Ship it:done]" || s.Queued != 2 || s.Sessions[1].Queued != 2 {
+		t.Fatalf("lines %v queued %d", got, s.Queued)
+	}
+}

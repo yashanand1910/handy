@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -30,7 +31,30 @@ type Summary struct {
 	Step     string `json:"step"`
 	Done     int    `json:"done"`
 	Total    int    `json:"total"`
+	Queued   int    `json:"queued"`   // replies waiting for a turn to end, every session
+	Sessions []Line `json:"sessions"` // the lead first, then a few more, for the activity's rows
 }
+
+// Line is one session on the Live Activity.
+type Line struct {
+	Title  string `json:"title"`
+	Status string `json:"status"` // working | waiting | done (finished, not yet seen) | idle
+	Step   string `json:"step"`
+	Done   int    `json:"done"`
+	Total  int    `json:"total"`
+	Queued int    `json:"queued"`
+}
+
+// shorten cuts s to n characters (not bytes), with an ellipsis.
+func shorten(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// activityLines is how many sessions the Live Activity lists (the payload must stay under 4KB).
+const activityLines = 4
 
 // pushState is what the app registered via /push, kept across restarts.
 type pushState struct {
@@ -207,6 +231,26 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 		s.Step, s.Done, s.Total = lead.Activity, lead.Done, lead.Total
 	}
 	s.Finished = len(unseen)
+	// Rows: waiting first, then working, then finished you haven't seen; newest first within
+	for _, want := range []string{"waiting", "working", "done"} {
+		for _, a := range agents {
+			status := a.Status
+			if _, ok := unseen[a.ID]; ok && status == "idle" {
+				status = "done"
+			}
+			if status != want || len(s.Sessions) == activityLines {
+				continue
+			}
+			title := a.Title
+			if title == "" {
+				title = a.Prompt
+			}
+			s.Sessions = append(s.Sessions, Line{shorten(firstLine(title), 48), status, shorten(a.Activity, 60), a.Done, a.Total, len(a.Queued)})
+		}
+	}
+	for _, a := range agents {
+		s.Queued += len(a.Queued)
+	}
 	if lead == nil {
 		for _, a := range agents { // newest finished session leads
 			if t, ok := unseen[a.ID]; ok {
@@ -254,7 +298,7 @@ func (d *daemon) pushLoop() {
 		}
 		lull := !active && time.Since(d.quietSince) > activityLull
 		d.mu.Unlock()
-		if last != nil && *last == s && !(lull && p.Update != "") {
+		if last != nil && reflect.DeepEqual(*last, s) && !(lull && p.Update != "") {
 			continue
 		}
 
