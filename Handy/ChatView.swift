@@ -207,6 +207,8 @@ struct ChatView: View {
                     // arrive. Left, just above the task strip or the input.
                     Button {
                         if let id = unseenReplies.first?.id {
+                            // That reply is above the end: you're no longer following it
+                            atBottom = false
                             withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
                         } else {
                             atBottom = true
