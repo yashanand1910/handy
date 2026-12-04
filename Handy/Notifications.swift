@@ -27,6 +27,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Hand agentd the Live Activity tokens from launch, not from a screen: when agentd
+        // starts the activity, iOS wakes the app in the background just to deliver its update
+        // token, and no screen loads then. Without that token the activity can't be updated
+        // or ended, and goes stale or disappears.
+        let saved = UserDefaults.standard.data(forKey: "machines").flatMap { try? JSONDecoder().decode([Host].self, from: $0) } ?? []
+        if Demo.screen == nil && !saved.isEmpty {
+            Task { await LiveActivity.register(saved) }
+        }
         return true
     }
 

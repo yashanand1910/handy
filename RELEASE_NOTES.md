@@ -1,5 +1,2 @@
-- **Handy on your lock screen:** add the "Open Handy" control to a lock-screen corner, Control Center or the Action button
-- **Formatting:** select text in the reply box for a Format menu (bold, italic, strikethrough, code, link, quote, heading). Choose it again to undo. On a keyboard: ⌘B, ⌘I, ⌘E, ⌘K
-- **Lists that type themselves:** Return continues a bullet, number or checkbox; Return on an empty item ends the list, and Backspace takes the marker off in one go. Wrapped lines line up under the text
-- **Steps and todos as a timeline:** a green tick when done, a pulsing ring for what's running, joined by a thin line, in the task strip and the chat
-- **The chat moves with the input:** opening the task strip, a new line or the queue pushes the chat up in the same motion when you're at the bottom
+- **Live Activity stays put:** it no longer disappears between turns of a chat, and it updates when agentd started it while Handy was closed
+- Notification previews: still investigating the blank box
