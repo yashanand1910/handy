@@ -28,6 +28,7 @@ type Agent struct {
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
 	Model    string   `json:"model,omitempty"`  // of the latest reply, e.g. "Fable 5.2"
+	Permit   []Choice `json:"permit,omitempty"` // answers to the open permission prompt
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
 	Failed   []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
@@ -333,7 +334,7 @@ func (d *daemon) scan() []Agent {
 		if c, ok := chats[id]; ok {
 			switch {
 			case c.Waiting:
-				a.Status = "waiting"
+				a.Status, a.Permit = "waiting", c.Options
 			case c.Generating:
 				a.Status = "working"
 			}

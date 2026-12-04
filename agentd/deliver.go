@@ -104,6 +104,25 @@ func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handlePermit answers a session's permission prompt (allow, always allow, reject...).
+func (d *daemon) handlePermit(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	a, ok := d.find(body["ID"])
+	var err error
+	switch {
+	case !ok:
+		err = errors.New("session isn't running")
+	case a.Frontend != "nvim":
+		err = errors.New("permissions can only be answered for sessions in nvim")
+	default:
+		err = runLua(a.socket, permitLua, a.ID, body["Option"])
+		scanCache.expire()
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
 // handleClose ends a running session. Its transcript stays: replying resumes it.
 func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 	body, _ := decode(r)

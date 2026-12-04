@@ -52,6 +52,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", d.handleState)
 	mux.HandleFunc("GET /sessions/{id}/messages", d.handleMessages)
+	mux.HandleFunc("GET /sessions/{id}/asks", d.handleAsks)
+	mux.HandleFunc("POST /permit", d.handlePermit)
 	mux.HandleFunc("POST /send", d.handleSend)
 	mux.HandleFunc("POST /new", d.handleNew)
 	mux.HandleFunc("POST /push", d.handlePush)

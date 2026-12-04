@@ -10,8 +10,15 @@ import (
 )
 
 type avanteChat struct {
-	Generating bool `json:"generating"`
-	Waiting    bool `json:"waiting"` // a tool permission prompt is open
+	Generating bool     `json:"generating"`
+	Waiting    bool     `json:"waiting"` // a tool permission prompt is open
+	Options    []Choice `json:"options"` // its buttons, e.g. Allow / Always allow / Reject
+}
+
+// Choice is one answer to a permission prompt.
+type Choice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Each avante sidebar (one per tab) shows one chat; ACP chats carry the Claude session id.
@@ -22,7 +29,11 @@ if not ok then return vim.json.encode(out) end
 for _, s in pairs(avante.sidebars) do
   local id = s.chat_history and s.chat_history.acp_session_id
   if id and id ~= "" then
-    out[id] = { generating = s.is_generating == true, waiting = s.permission_handler ~= nil }
+    local options = {}
+    if s.permission_handler then
+      for _, o in ipairs(s.permission_button_options or {}) do options[#options + 1] = { id = o.id, name = o.name } end
+    end
+    out[id] = { generating = s.is_generating == true, waiting = s.permission_handler ~= nil, options = options }
   end
 end
 return vim.json.encode(out)
@@ -142,6 +153,25 @@ for _, s in pairs(require("avante").sidebars) do
   end
 end
 return "not open"
+`
+
+// Answers the chat's open permission prompt with one of its options.
+const permitLua = `
+local id, option = ...
+for _, s in pairs(require("avante").sidebars) do
+  if s.chat_history and s.chat_history.acp_session_id == id then
+    local handler = s.permission_handler
+    if not handler then return "nothing is waiting for permission" end
+    for _, o in ipairs(s.permission_button_options or {}) do
+      if o.id == option then
+        vim.schedule(function() handler(option) end)
+        return ""
+      end
+    end
+    return "that isn't one of the choices"
+  end
+end
+return "this chat is no longer open in nvim"
 `
 
 func avanteNew(socket, text string) error {

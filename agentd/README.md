@@ -72,5 +72,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /hook` | Claude Code hook events, from `agentd hook` |
 | `POST /seen` | The app was opened: finished sessions leave the Live Activity |
 | `POST /new {"Repo", "Prompt", "Model"?}` | Start a session in a repo under `~/code`, optionally on a model from `/models`; returns `{"id"}` (`""` if Claude was slow to start) |
+| `GET /sessions/{id}/asks` | Tap-to-answer choices for the session's last message, when it asks something (from Haiku; cached per message) |
+| `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
 | `POST /push {"Kind": "device", "start" or "update", "Token", "Label"}` | The app's notification and Live Activity push tokens |
