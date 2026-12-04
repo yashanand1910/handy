@@ -14,6 +14,18 @@ struct Outgoing: Identifiable, Equatable {
     var phase: Phase
     /// Transcript messages from you with this text when it was sent; one more means it landed.
     let before: Int
+    /// Sent while Claude was mid-turn: it waits in the queue bubble, not the chat, until
+    /// agentd hands it over.
+    var queuing = false
+
+    var waiting: Bool { phase == .queued || (queuing && phase == .sending) }
+}
+
+/// A reply waiting for Claude's turn to end, as the queue bubble shows it.
+struct Queued: Identifiable, Equatable {
+    let text: String
+    let sending: Bool // not yet confirmed by agentd
+    var id: String { text }
 }
 struct ScrollEdges: Equatable {
     let top: Bool
@@ -93,13 +105,13 @@ struct ChatView: View {
                             // Your own message takes the place of its sent bubble: no second entrance
                             .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
                     }
-                    ForEach(outbox) { item in
+                    ForEach(outbox.filter { !$0.waiting }) { item in
                         OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
                                      remove: { Task { await remove(item) } })
                             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .identity))
                     }
-                    // What agentd still holds, even if this chat was closed when you sent it.
-                    ForEach(held, id: \.text) { h in
+                    // Replies agentd gave up on, even if this chat was closed when you sent them.
+                    ForEach(failed, id: \.text) { h in
                         OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
                                      remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
                             .transition(.opacity)
@@ -160,9 +172,9 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen,
-                      send: send, stop: { Task { await stop() } })
+                      send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
         }
         .onAppear {
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
@@ -305,13 +317,27 @@ struct ChatView: View {
 
     // MARK: Sending
 
-    /// Queued and failed replies agentd holds that this chat isn't already showing.
-    private var held: [(text: String, item: Outgoing)] {
+    /// Failed replies agentd holds that this chat isn't already showing.
+    private var failed: [(text: String, item: Outgoing)] {
         let shown = Set(outbox.map(\.text))
-        let queued = (agent?.queued ?? []).filter { !shown.contains($0) }.map { ($0, Outgoing(text: $0, phase: .queued, before: 0)) }
-        let failed = (agent?.failed ?? []).filter { !shown.contains($0) }
+        return (agent?.failed ?? []).filter { !shown.contains($0) }
             .map { ($0, Outgoing(text: $0, phase: .failed("It didn't reach Claude after 3 tries"), before: 0)) }
-        return failed + queued
+    }
+
+    /// Everything waiting for the turn to end, oldest first: what you sent from here, then
+    /// what agentd holds from elsewhere (or from before you opened the chat).
+    private var queue: [Queued] {
+        let mine = outbox.filter(\.waiting).map { Queued(text: $0.text, sending: $0.phase == .sending) }
+        let shown = Set(outbox.map(\.text))
+        return mine + (agent?.queued ?? []).filter { !shown.contains($0) }.map { Queued(text: $0, sending: false) }
+    }
+
+    private func cancel(_ q: Queued) async {
+        if let item = outbox.first(where: { $0.text == q.text }) {
+            await remove(item)
+        } else {
+            do { try await API(host: host).unqueue(agentID, q.text) } catch { self.error = "Already sent" }
+        }
     }
 
     private func retryHeld(_ text: String) async {
@@ -320,7 +346,7 @@ struct ChatView: View {
 
     private func send(_ text: String) {
         guard !text.isEmpty, canSend else { return }
-        let item = Outgoing(text: text, phase: .sending, before: count(text))
+        let item = Outgoing(text: text, phase: .sending, before: count(text), queuing: agent?.busy == true)
         withAnimation(.snappy) { outbox.append(item) }
         Task { await deliver(item.id) }
     }
@@ -329,7 +355,7 @@ struct ChatView: View {
         guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
         outbox[i].phase = .sending
         let text = outbox[i].text
-        if Demo.screen != nil { set(id, .delivered); return }
+        if Demo.screen != nil { set(id, outbox[i].queuing ? .queued : .delivered); return }
         do {
             let queued = try await API(host: host).send(agentID, text)
             set(id, queued ? .queued : .delivered)
@@ -387,10 +413,14 @@ struct ChatView: View {
         append([Message(id: "d1", role: "user", text: text)])
         store.demoBusy(true)
         append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
-        await wait(1.5)
+        await wait(1)
+        let queued = "And add a log line"
+        send(queued) // mid-turn: waits in the queue bubble
+        await wait(1)
         append([Message(id: "d3", role: "tool", text: "Read: StoreTests.swift")])
         await wait(1.5)
         store.demoBusy(false)
+        append([Message(id: "d3b", role: "user", text: queued)])
         await wait(0.5)
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
         await wait(1.5)
@@ -409,6 +439,7 @@ struct ChatInput: View {
     let agent: Agent?
     /// What's running now, shown in the strip until it's done.
     let steps: [Message]
+    let queue: [Queued]
     let host: Host
     let link: Reach
     let error: String?
@@ -417,6 +448,7 @@ struct ChatInput: View {
     @Binding var stripOpen: Bool
     let send: (String) -> Void
     let stop: () -> Void
+    let cancel: (Queued) -> Void
     @State private var scrollable = false
 
     private var canSend: Bool { link == .online }
@@ -447,6 +479,11 @@ struct ChatInput: View {
                 } else if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
+                if !queue.isEmpty {
+                    QueueBubble(queue: queue, cancel: cancel)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomTrailing)))
+                }
                 if collapsed { collapsedPill } else { replyRow }
             }
             .padding(.horizontal, 12)
@@ -454,6 +491,7 @@ struct ChatInput: View {
         }
         .animation(.spring(duration: 0.35), value: agent?.busy)
         .animation(.spring(duration: 0.35), value: collapsed)
+        .animation(.spring(duration: 0.35), value: queue)
         .animation(.easeInOut, value: canSend)
     }
 
@@ -500,6 +538,45 @@ struct ChatInput: View {
         .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
             if g.translation.height < -20 { collapsed = false; typing = true }
         })
+    }
+}
+
+/// Replies waiting for Claude's turn to end: a small bubble above the send button, one line
+/// each, cancelled in place. They join the chat once agentd hands them over.
+struct QueueBubble: View {
+    let queue: [Queued]
+    let cancel: (Queued) -> Void
+    private static let shown = 3
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(queue.prefix(Self.shown)) { q in
+                HStack(spacing: 6) {
+                    Group {
+                        if q.sending { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                    }
+                    .frame(width: 14)
+                    .foregroundStyle(.secondary)
+                    Text(inlineMarkdown(q.text)).lineLimit(1)
+                    Button {
+                        cancel(q)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel")
+                }
+            }
+            if queue.count > Self.shown {
+                Text("+\(queue.count - Self.shown) more").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: 280, alignment: .trailing)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Queued replies")
     }
 }
 
