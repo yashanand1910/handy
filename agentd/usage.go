@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -49,7 +50,8 @@ type UsageCount struct {
 var usageCache struct {
 	sync.Mutex
 	limits []UsageLimit
-	at     time.Time
+	at     time.Time            // last successful fetch
+	tried  time.Time            // last attempt: a failure keeps the old limits and waits a minute too
 	files  map[string]fileUsage // per transcript, recounted only when it changes
 }
 
@@ -79,7 +81,8 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 
 	usageCache.Lock()
 	defer usageCache.Unlock()
-	if time.Since(usageCache.at) > time.Minute {
+	if time.Since(usageCache.tried) > time.Minute {
+		usageCache.tried = time.Now()
 		if l, err := fetchLimits(); err == nil {
 			usageCache.limits, usageCache.at = l, time.Now()
 		}
@@ -115,6 +118,9 @@ func fetchLimits() ([]UsageLimit, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // e.g. 429: its error body would decode as no limits
+		return nil, fmt.Errorf("usage: %s", resp.Status)
+	}
 	var body struct {
 		Limits []struct {
 			Kind     string    `json:"kind"`
