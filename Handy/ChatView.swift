@@ -53,6 +53,8 @@ struct ChatView: View {
     @State private var dragging = false
     /// The queue's bubbles are open over a blurred chat.
     @State private var queueOpen = false
+    /// The status bar plus the title bar, measured from the chat, for the header fade.
+    @State private var headerHeight: CGFloat = 0
     /// Scrolls on command. ScrollPosition can't: setting it to the edge it already holds is
     /// no change, so "back to the bottom" silently did nothing after the first time.
     @State private var proxy: ScrollViewProxy?
@@ -168,6 +170,7 @@ struct ChatView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
                 if dragging && new < old - 4 { putInputAway() }
             }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
             // So does tapping the chat (its buttons and links still win)
             .onTapGesture { putInputAway() }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -178,7 +181,7 @@ struct ChatView: View {
             .scrollEdgeEffectHidden(true, for: .top) // replaced by HeaderFade
             .onAppear { self.proxy = proxy }
         }
-        .overlay(alignment: .top) { HeaderFade() }
+        .overlay(alignment: .top) { HeaderFade(height: headerHeight) }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .overlay { if !positioned { ProgressView() } }
         // The open queue blurs the chat behind it; tap the chat to close it
@@ -797,9 +800,11 @@ struct OutgoingView: View {
 
 /// A soft fade at the top: the chat blurs out under the title and buttons, with no edge.
 struct HeaderFade: View {
+    /// From the screen's top edge to the bottom of the title bar
+    let height: CGFloat
+
     var body: some View {
-        // Read from under the bars, so the top inset is the status bar plus the title bar
-        GeometryReader { g in
+        VStack(spacing: 0) {
             Rectangle()
                 .fill(.regularMaterial)
                 .mask {
@@ -808,7 +813,8 @@ struct HeaderFade: View {
                                            .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 }
-                .frame(height: g.safeAreaInsets.top + 32)
+                .frame(height: height + 32)
+            Spacer(minLength: 0)
         }
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)
