@@ -677,17 +677,18 @@ struct ChatInput: View {
         return Button {
             withAnimation(motion) { queueOpen.toggle() }
         } label: {
+            // The glass is fixed to the clock's own square, so the clock always sits dead
+            // centre. Catching a reply is the clock's bounce and the badge's roll; scaling the
+            // glass made it bulge into the strip's glass and drift off the clock.
             Image(systemName: "clock")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
                 .symbolEffect(.bounce, value: queue.count)
                 .frame(width: line, height: line)
                 .contentShape(Circle())
+                .glassEffect(.regular.interactive(), in: Circle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Circle())
-        // Catches a reply as it's queued: a quick pop
-        .phaseAnimator([1.0, 1.22, 1.0], trigger: queue.count) { v, scale in v.scaleEffect(scale) } animation: { _ in .snappy(duration: 0.18) }
         .matchedGeometryEffect(id: "clock", in: flight, isSource: true)
         // The count badge is drawn outside the glass container (see body): glass draws over
         // anything layered inside it. This marks where it goes.

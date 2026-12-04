@@ -1,1 +1,2 @@
+- **Queue button stays put** when you queue a reply: the clock bounces and the count rolls, instead of the whole bubble swelling off-centre
 - Fixed: a sent message could slide into place a second time when it reached Claude
