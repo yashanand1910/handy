@@ -136,3 +136,11 @@ func TestSummaryLines(t *testing.T) {
 		t.Fatalf("lines %v queued %d", got, s.Queued)
 	}
 }
+
+func TestModelName(t *testing.T) {
+	for id, want := range map[string]string{"claude-opus-5-5": "Opus 5.5", "claude-haiku-4-5-20251001": "Haiku 4.5", "claude-fable-5-2": "Fable 5.2"} {
+		if got := modelName(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+}

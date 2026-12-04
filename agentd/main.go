@@ -62,6 +62,7 @@ func main() {
 	mux.HandleFunc("POST /close", d.handleClose)
 	mux.HandleFunc("GET /history", d.handleHistory)
 	mux.HandleFunc("GET /releases", d.handleReleases)
+	mux.HandleFunc("GET /usage", d.handleUsage)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
 

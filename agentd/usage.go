@@ -1,0 +1,278 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Usage is this machine's Claude usage for the app's summary card: the plan limits of the
+// account it's logged into (the same on every machine using that account), and the tokens
+// its own sessions used.
+type Usage struct {
+	Account  string       `json:"account"`  // account id, so the app can group machines
+	Email    string       `json:"email"`    // shown when machines use different accounts
+	Limits   []UsageLimit `json:"limits"`   // empty when they can't be read (logged out, offline)
+	LimitsAt time.Time    `json:"limitsAt"` // when the limits were fetched
+	Days     []UsageDay   `json:"days"`     // the last 7 days, oldest first (UTC)
+	Models   []UsageCount `json:"models"`   // this week, most first
+	Projects []UsageCount `json:"projects"` // this week, most first
+}
+
+// UsageLimit is one of the plan's limits, as Claude Code's /usage shows them.
+type UsageLimit struct {
+	Label    string    `json:"label"`    // "5-hour", "Week", "Week · Fable"
+	Percent  float64   `json:"percent"`  // used
+	Severity string    `json:"severity"` // normal | warning | critical
+	ResetsAt time.Time `json:"resetsAt"`
+}
+
+type UsageDay struct {
+	Date   string `json:"date"` // 2026-12-04
+	Tokens int    `json:"tokens"`
+}
+
+type UsageCount struct {
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
+}
+
+var usageCache struct {
+	sync.Mutex
+	limits []UsageLimit
+	at     time.Time
+	files  map[string]fileUsage // per transcript, recounted only when it changes
+}
+
+// fileUsage is one transcript's tokens: by day, and by model, plus its project.
+type fileUsage struct {
+	mod     time.Time
+	size    int64
+	project string
+	days    map[string]int
+	models  map[string]map[string]int // day -> model -> tokens
+}
+
+func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
+	u := Usage{}
+	var account struct {
+		OAuth struct {
+			UUID  string `json:"accountUuid"`
+			Email string `json:"emailAddress"`
+		} `json:"oauthAccount"`
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
+		json.Unmarshal(b, &account)
+	}
+	u.Account, u.Email = account.OAuth.UUID, account.OAuth.Email
+
+	usageCache.Lock()
+	defer usageCache.Unlock()
+	if time.Since(usageCache.at) > time.Minute {
+		if l, err := fetchLimits(); err == nil {
+			usageCache.limits, usageCache.at = l, time.Now()
+		}
+	}
+	u.Limits, u.LimitsAt = usageCache.limits, usageCache.at
+	if u.Limits == nil {
+		u.Limits = []UsageLimit{}
+	}
+	u.Days, u.Models, u.Projects = countTokens()
+	writeJSON(w, u)
+}
+
+// fetchLimits asks Anthropic for the plan's limits with this machine's Claude Code login,
+// the same read-only request Claude Code's /usage makes.
+func fetchLimits() ([]UsageLimit, error) {
+	var creds struct {
+		OAuth struct {
+			Token string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".claude/.credentials.json"))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &creds); err != nil || creds.OAuth.Token == "" {
+		return nil, err
+	}
+	req, _ := http.NewRequest("GET", "https://api.anthropic.com/api/oauth/usage", nil)
+	req.Header.Set("Authorization", "Bearer "+creds.OAuth.Token)
+	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Limits []struct {
+			Kind     string    `json:"kind"`
+			Percent  float64   `json:"percent_precise"`
+			Severity string    `json:"severity"`
+			ResetsAt time.Time `json:"resets_at"`
+			Scope    *struct {
+				Model *struct {
+					Name string `json:"display_name"`
+				} `json:"model"`
+			} `json:"scope"`
+		} `json:"limits"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	limits := []UsageLimit{}
+	for _, l := range body.Limits {
+		label := map[string]string{"session": "5-hour", "weekly_all": "Week"}[l.Kind]
+		if l.Scope != nil && l.Scope.Model != nil && l.Scope.Model.Name != "" {
+			label = "Week · " + l.Scope.Model.Name
+		}
+		if label == "" {
+			label = strings.ReplaceAll(l.Kind, "_", " ")
+		}
+		limits = append(limits, UsageLimit{label, l.Percent, l.Severity, l.ResetsAt})
+	}
+	return limits, nil
+}
+
+// countTokens adds up the last 7 days of every transcript here (input, output and cache
+// writes; cache reads are cheap re-reads and would drown the rest). Call with usageCache held.
+func countTokens() (days []UsageDay, models, projects []UsageCount) {
+	if usageCache.files == nil {
+		usageCache.files = map[string]fileUsage{}
+	}
+	since := time.Now().UTC().AddDate(0, 0, -6).Truncate(24 * time.Hour)
+	paths, _ := filepath.Glob(filepath.Join(home, ".claude/projects/*/*.jsonl"))
+	seen := map[string]bool{}
+	for _, p := range paths {
+		st, err := os.Stat(p)
+		if err != nil || st.ModTime().Before(since) {
+			continue
+		}
+		seen[p] = true
+		if f, ok := usageCache.files[p]; ok && f.mod.Equal(st.ModTime()) && f.size == st.Size() {
+			continue
+		}
+		usageCache.files[p] = countFile(p, st)
+	}
+	for p := range usageCache.files {
+		if !seen[p] {
+			delete(usageCache.files, p)
+		}
+	}
+
+	byDay, byModel, byProject := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, f := range usageCache.files {
+		for day, n := range f.days {
+			byDay[day] += n
+			if day >= since.Format("2006-01-02") {
+				byProject[f.project] += n
+			}
+		}
+		for day, m := range f.models {
+			if day < since.Format("2006-01-02") {
+				continue
+			}
+			for model, n := range m {
+				byModel[model] += n
+			}
+		}
+	}
+	for i := 0; i < 7; i++ {
+		day := since.AddDate(0, 0, i).Format("2006-01-02")
+		days = append(days, UsageDay{day, byDay[day]})
+	}
+	return days, ranked(byModel), ranked(byProject)
+}
+
+func countFile(path string, st os.FileInfo) fileUsage {
+	f := fileUsage{mod: st.ModTime(), size: st.Size(), days: map[string]int{}, models: map[string]map[string]int{}}
+	file, err := os.Open(path)
+	if err != nil {
+		return f
+	}
+	defer file.Close()
+	counted := map[string]bool{} // a reply is written in several lines with the same message id
+	sc := bufio.NewScanner(file)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"usage"`)) {
+			continue
+		}
+		var e struct {
+			Type      string    `json:"type"`
+			Timestamp time.Time `json:"timestamp"`
+			Cwd       string    `json:"cwd"`
+			Message   struct {
+				ID    string `json:"id"`
+				Model string `json:"model"`
+				Usage struct {
+					Input       int `json:"input_tokens"`
+					Output      int `json:"output_tokens"`
+					CacheCreate int `json:"cache_creation_input_tokens"`
+				} `json:"usage"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.Message.ID == "" || counted[e.Message.ID] {
+			continue
+		}
+		counted[e.Message.ID] = true
+		if f.project == "" && e.Cwd != "" {
+			f.project = filepath.Base(e.Cwd)
+		}
+		n := e.Message.Usage.Input + e.Message.Usage.Output + e.Message.Usage.CacheCreate
+		if n == 0 || e.Message.Model == "" || strings.HasPrefix(e.Message.Model, "<") {
+			continue
+		}
+		day := e.Timestamp.UTC().Format("2006-01-02")
+		f.days[day] += n
+		if f.models[day] == nil {
+			f.models[day] = map[string]int{}
+		}
+		f.models[day][modelName(e.Message.Model)] += n
+	}
+	if f.project == "" {
+		f.project = "other"
+	}
+	return f
+}
+
+// modelName turns "claude-opus-5-5" into "Opus 5.5".
+func modelName(id string) string {
+	parts := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
+	if len(parts) == 0 {
+		return id
+	}
+	name := strings.ToUpper(parts[0][:1]) + parts[0][1:]
+	var version []string
+	for _, p := range parts[1:] {
+		if len(p) <= 2 { // version digits, not a date stamp
+			version = append(version, p)
+		}
+	}
+	if len(version) > 0 {
+		name += " " + strings.Join(version, ".")
+	}
+	return name
+}
+
+func ranked(m map[string]int) []UsageCount {
+	out := []UsageCount{}
+	for k, v := range m {
+		if v > 0 {
+			out = append(out, UsageCount{k, v})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Tokens > out[j].Tokens })
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	return out
+}
