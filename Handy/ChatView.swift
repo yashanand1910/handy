@@ -536,6 +536,15 @@ struct ChatInput: View {
     let cancel: (Queued) -> Void
     @State private var scrollable = false
     @State private var queueHeight: CGFloat = 0
+    /// A reply you just queued, warping from the reply box into the clock.
+    @State private var flying: Flight?
+    @Namespace private var flight
+
+    struct Flight: Equatable {
+        let id = UUID()
+        let text: String
+        var landed = false
+    }
 
     private var canSend: Bool { link == .online }
     private var draft: Binding<String> {
@@ -570,6 +579,11 @@ struct ChatInput: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, gutter)
+        }
+        // A reply being queued, above the glass
+        .overlay { if let flying { ghost(flying) } }
+        .onChange(of: queue.count) { old, new in
+            if new > old, let q = queue.last, q.sending { launch(q.text) }
         }
         // The queue's count, on the clock's corner and above its glass
         .overlayPreferenceValue(BadgeAnchor.self) { anchor in
@@ -606,11 +620,15 @@ struct ChatInput: View {
             Image(systemName: "clock")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
+                .symbolEffect(.bounce, value: queue.count)
                 .frame(width: line, height: line)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Circle())
+        // Catches a reply as it's queued: a quick pop
+        .phaseAnimator([1.0, 1.22, 1.0], trigger: queue.count) { v, scale in v.scaleEffect(scale) } animation: { _ in .snappy(duration: 0.18) }
+        .matchedGeometryEffect(id: "clock", in: flight, isSource: true)
         // The count badge is drawn outside the glass container (see body): glass draws over
         // anything layered inside it. This marks where it goes.
         .anchorPreference(key: BadgeAnchor.self, value: .topTrailing) { $0 }
@@ -655,7 +673,36 @@ struct ChatInput: View {
                                 .contentTransition(.symbolEffect(.replace))
                         },
                         scrollable: $scrollable)
+            .matchedGeometryEffect(id: "box", in: flight, isSource: true)
             .transition(.blurReplace)
+    }
+
+    /// Queuing a reply: a see-through copy lifts off the box and shrinks into the clock,
+    /// which pops as it lands. Only for what you just queued here.
+    private func launch(_ text: String) {
+        let f = Flight(text: text)
+        flying = f
+        // Next pass: the clock exists by then (it appears with the first queued reply)
+        DispatchQueue.main.async {
+            withAnimation(.smooth(duration: 0.4)) { flying?.landed = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if flying?.id == f.id { flying = nil }
+        }
+    }
+
+    private func ghost(_ f: Flight) -> some View {
+        Text(inlineMarkdown(f.text))
+            .lineLimit(1)
+            .minimumScaleFactor(0.2)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: f.landed ? .center : .leading)
+            .background(Color.accentColor.opacity(0.18), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
+            .matchedGeometryEffect(id: f.landed ? "clock" : "box", in: flight, properties: .frame, isSource: false)
+            .opacity(f.landed ? 0 : 1)
+            .allowsHitTesting(false)
     }
 
     /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
