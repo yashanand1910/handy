@@ -11,6 +11,11 @@ struct Outgoing: Identifiable, Equatable {
     /// Transcript messages from you with this text when it was sent; one more means it landed.
     let before: Int
 }
+struct ScrollEdges: Equatable {
+    let top: Bool
+    let bottom: Bool
+}
+
 struct ChatView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +33,11 @@ struct ChatView: View {
     @State private var typing = false
     @State private var stripOpen = false
     @State private var keyboard = KeyboardFrame()
+    /// The message at the top of the screen. SwiftUI keeps it in place when messages are
+    /// added above (older pages) or below (new ones), so reading never jumps.
+    @State private var anchor: String?
+    /// A row to flash, after tapping the activity strip scrolls to it.
+    @State private var flash: String?
 
     private var host: Host { store.host(named: route.host.name) ?? route.host }
     private var agentID: String { route.id }
@@ -50,16 +60,17 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if !olderDone && messages.count >= 40 {
+                // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
+                // what's above you.
+                VStack(alignment: .leading, spacing: 14) {
+                    if loadingOlder {
                         ProgressView().frame(maxWidth: .infinity)
-                            .onAppear { Task { await loadOlder(proxy) } }
                     }
                     ForEach(rows) { row in
                         if row.id == divider { NewDivider() }
-                        RowView(row: row, running: agent?.busy == true && row.id == rows.last?.id)
+                        RowView(row: row, running: agent?.busy == true && row.id == rows.last?.id, flash: flash == row.id)
                             .id(row.id)
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 14)), removal: .opacity))
+                            .transition(.opacity.combined(with: .offset(y: 14)))
                     }
                     ForEach(outbox) { item in
                         OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
@@ -67,19 +78,28 @@ struct ChatView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     Color.clear.frame(height: 1).id("end")
-                        .onAppear { atBottom = true; markSeen() }
-                        .onDisappear { atBottom = false }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal)
                 .padding(.top, 8)
-                .animation(.spring(duration: 0.35), value: outbox)
-                .animation(positioned ? .spring(duration: 0.4) : nil, value: messages.count)
+            }
+            .scrollPosition(id: $anchor, anchor: .top)
+            // Where you are: at the bottom (follow new messages, mark read), or near the top
+            // (fetch the page before).
+            .onScrollGeometryChange(for: ScrollEdges.self) { g in
+                let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
+                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
+                                   bottom: visibleBottom >= g.contentSize.height - 60)
+            } action: { _, edges in
+                if atBottom != edges.bottom { atBottom = edges.bottom }
+                if edges.bottom { markSeen() }
+                if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
             }
             // Full height: the chat runs under the floating input, and scrolls clear of it.
             .ignoresSafeArea(edges: .bottom)
             .contentMargins(.bottom, keyboard.overlap + 16, for: .scrollContent)
             .contentMargins(.bottom, keyboard.overlap, for: .scrollIndicators)
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
             .overlay { if !positioned { ProgressView() } }
@@ -108,11 +128,16 @@ struct ChatView: View {
                 reconcile()
                 // Follow new messages only while you're at the bottom; otherwise the pill counts them.
                 if atBottom, new.last?.id != old.last?.id {
-                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(.spring(duration: 0.35)) { proxy.scrollTo("end", anchor: .bottom) }
                     markSeen()
                 }
             }
-            .onChange(of: outbox.count) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+            .onChange(of: outbox.count) { old, new in
+                if new > old { withAnimation(.spring(duration: 0.35)) { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .onChange(of: flash) {
+                if let id = flash { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+            }
             .onChange(of: keyboard.overlap) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
         }
         .background(KeyboardAccessory(content: inputBar.environment(store)))
@@ -167,7 +192,8 @@ struct ChatView: View {
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 8) {
                 if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
-                    ActivityStrip(agent: agent, open: $stripOpen, canStop: canSend) { Task { await stop() } }
+                    ActivityStrip(agent: agent, open: $stripOpen, canStop: canSend, stop: { Task { await stop() } },
+                                  show: { showRunning() })
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 if !canSend {
@@ -252,6 +278,17 @@ struct ChatView: View {
         return agent?.busy == true ? "Queue a reply" : "Reply"
     }
 
+    /// Tapping what Claude is doing scrolls to it in the chat and flashes it.
+    private func showRunning() {
+        guard let row = rows.last(where: { $0.role == "tools" }) ?? rows.last else { return }
+        flash = nil
+        DispatchQueue.main.async { flash = row.id }
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            if flash == row.id { flash = nil }
+        }
+    }
+
     // MARK: Loading
 
     /// Opens at the first message you hadn't seen, or at the bottom.
@@ -292,15 +329,15 @@ struct ChatView: View {
         }
     }
 
-    /// Scrolled to the top: prepend the page before, keeping your place.
-    private func loadOlder(_ proxy: ScrollViewProxy) async {
-        guard positioned, !loadingOlder, let first = messages.first?.id else { return }
+    /// Near the top: prepend the page before. The scroll position stays on the message you
+    /// were reading.
+    private func loadOlder() async {
+        guard !loadingOlder, let first = messages.first?.id else { return }
         loadingOlder = true
         defer { loadingOlder = false }
         guard let older = try? await API(host: host).messages(agentID, before: first) else { return }
         if older.isEmpty { olderDone = true; return }
         store.messages[agentID] = older + messages
-        proxy.scrollTo(first, anchor: .top)
     }
 
     private func markSeen() {
@@ -371,6 +408,8 @@ struct ActivityStrip: View {
     @Binding var open: Bool
     let canStop: Bool
     let stop: () -> Void
+    /// Scroll the chat to what's running.
+    let show: () -> Void
 
     private var todos: [Todo] { agent.todos ?? [] }
     private var waiting: Bool { agent.status == "waiting" }
@@ -378,38 +417,49 @@ struct ActivityStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Group {
-                    if waiting {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                            .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
-                    } else if agent.busy {
-                        Image(systemName: "sparkle").foregroundStyle(.tint)
-                            .symbolEffect(.breathe)
-                    } else {
-                        Image(systemName: "checklist").foregroundStyle(.secondary)
+                Button(action: show) {
+                    HStack(spacing: 10) {
+                        Group {
+                            if waiting {
+                                Image(systemName: "hand.raised.fill")
+                                    .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
+                            } else if agent.busy {
+                                Image(systemName: "sparkle").symbolEffect(.breathe)
+                            } else {
+                                Image(systemName: "checklist")
+                            }
+                        }
+                        .foregroundStyle(waiting ? TaskState.attention.color : agent.busy ? TaskState.active.color : TaskState.done.color)
+                        .font(.body.weight(.semibold))
+                        .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
+                                .font(.subheadline.weight(.semibold))
+                            if let a = agent.activity, !a.isEmpty {
+                                Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .contentTransition(.interpolate)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
                 }
-                .font(.body.weight(.semibold))
-                .frame(width: 22)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
-                        .font(.subheadline.weight(.semibold))
-                    if let a = agent.activity, !a.isEmpty {
-                        Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .contentTransition(.interpolate)
-                    }
-                }
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows it in the chat")
                 if agent.total > 0 {
-                    Gauge(value: Double(agent.done), in: 0...Double(agent.total)) {
-                        Text("\(agent.done)/\(agent.total)")
-                    } currentValueLabel: {
-                        Text("\(agent.done)/\(agent.total)").font(.system(size: 9).monospacedDigit())
+                    Button {
+                        withAnimation(.snappy) { open.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("\(agent.done)/\(agent.total)").font(.caption.monospacedDigit().weight(.semibold))
+                            Image(systemName: "chevron.up").font(.caption2.weight(.bold))
+                                .rotationEffect(.degrees(open ? 180 : 0))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                     }
-                    .gaugeStyle(.accessoryCircularCapacity)
-                    .scaleEffect(0.55)
-                    .frame(width: 30, height: 30)
-                    .tint(.accentColor)
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Todo list")
                 }
                 if agent.busy {
                     Button(action: stop) {
@@ -421,19 +471,17 @@ struct ActivityStrip: View {
                     .accessibilityLabel("Stop")
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { if !todos.isEmpty { withAnimation(.snappy) { open.toggle() } } }
             if open {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: t.status == "completed" ? "checkmark.circle.fill" : t.status == "in_progress" ? "circle.dotted.circle" : "circle")
-                                .foregroundStyle(t.status == "completed" ? Color.green : t.status == "in_progress" ? Color.accentColor : Color.secondary)
+                        let state = TaskState(t.status)
+                        Label {
                             Text(t.text)
-                                .strikethrough(t.status == "completed")
-                                .foregroundStyle(t.status == "completed" ? .secondary : .primary)
+                        } icon: {
+                            Image(systemName: state.symbol)
                         }
                         .font(.caption)
+                        .foregroundStyle(state.color)
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -532,21 +580,30 @@ extension ChatView {
 struct RowView: View {
     let row: Row
     let running: Bool
+    var flash = false
 
     var body: some View {
-        switch row.role {
-        case "user":
-            HStack {
-                Spacer(minLength: 48)
-                UserBubble(text: row.messages[0].text, tint: .accentColor)
-            }
-        case "tools":
-            ToolsView(tools: row.messages, running: running)
-        default:
-            RichText(text: row.messages[0].text)
-                .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+        Group {
+            switch row.role {
+            case "user":
+                HStack {
+                    Spacer(minLength: 48)
+                    UserBubble(text: row.messages[0].text, tint: .accentColor)
                 }
+            case "tools":
+                ToolsView(tools: row.messages, running: running)
+            default:
+                RichText(text: row.messages[0].text)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                    }
+            }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.accentColor.opacity(flash ? 0.18 : 0))
+                .padding(-6)
+                .animation(.easeInOut(duration: 0.4), value: flash)
         }
     }
 }
@@ -566,10 +623,14 @@ struct UserBubble: View {
 }
 
 /// Tool calls ("Bash: Run tests") folded into "N steps", expandable, each with an icon.
+/// Tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow
+/// TaskState everywhere: the running step is active, finished ones are done (grey).
 struct ToolsView: View {
     let tools: [Message]
     let running: Bool
     @State private var open = false
+
+    private var state: TaskState { running ? .active : .done }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -577,7 +638,7 @@ struct ToolsView: View {
                 withAnimation(.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: running ? "gearshape.2" : "checkmark.circle")
+                    Image(systemName: running ? "gearshape.2" : TaskState.done.symbol)
                         .symbolEffect(.rotate, isActive: running)
                     Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
                         .lineLimit(1)
@@ -587,7 +648,7 @@ struct ToolsView: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(state.color)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(Color(.tertiarySystemFill), in: Capsule())
             }
@@ -596,9 +657,16 @@ struct ToolsView: View {
             .phaseAnimator(running ? [0.55, 1.0] : [1.0]) { v, phase in v.opacity(phase) } animation: { _ in .easeInOut(duration: 0.9) }
             if open {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(tools) { t in
-                        Label(t.text, systemImage: Self.icon(t.text))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
+                        let step: TaskState = running && i == tools.count - 1 ? .active : .done
+                        Label {
+                            Text(t.text)
+                        } icon: {
+                            Image(systemName: Self.icon(t.text))
+                        }
+                        .font(.caption)
+                        .foregroundStyle(step.color)
+                        .lineLimit(2)
                     }
                 }
                 .padding(.leading, 12)

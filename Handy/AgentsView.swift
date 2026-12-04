@@ -257,11 +257,11 @@ struct StatusText: View {
     var body: some View {
         switch status {
         case "waiting":
-            Label("Needs you", systemImage: "hand.raised.fill")
-                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+            Label("Needs you", systemImage: TaskState.attention.symbol)
+                .font(.caption.weight(.semibold)).foregroundStyle(TaskState.attention.color)
         case "working":
             Label("Working", systemImage: "ellipsis")
-                .font(.caption).foregroundStyle(.tint)
+                .font(.caption).foregroundStyle(TaskState.active.color)
                 .symbolEffect(.variableColor.iterative)
         default:
             EmptyView()

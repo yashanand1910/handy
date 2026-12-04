@@ -325,7 +325,7 @@ struct LinkCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(meta?.title ?? url.host() ?? url.absoluteString)
-                        .font(.subheadline.weight(.medium)).lineLimit(2)
+                        .font(.subheadline.weight(.medium)).lineLimit(1)
                         .foregroundStyle(.primary)
                     Text(url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -334,6 +334,7 @@ struct LinkCard: View {
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
             }
             .padding(10)
+            .frame(height: 56) // fixed: the title arriving mustn't move the chat
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)

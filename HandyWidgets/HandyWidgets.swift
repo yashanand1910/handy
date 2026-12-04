@@ -63,11 +63,11 @@ struct Counts: View {
 
     var body: some View {
         if state.waiting > 0 {
-            Text("\(state.waiting) needs you").foregroundStyle(.orange)
+            Text("\(state.waiting) needs you").foregroundStyle(TaskState.attention.color)
         } else if state.working > 0 {
-            Text("\(state.working) working").foregroundStyle(.secondary)
+            Text("\(state.working) working").foregroundStyle(TaskState.active.color)
         } else if state.finished > 0 {
-            Label("\(state.finished) done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label("\(state.finished) done", systemImage: TaskState.done.symbol).foregroundStyle(TaskState.done.color)
         } else {
             Text("all quiet").foregroundStyle(.secondary)
         }
