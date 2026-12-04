@@ -79,7 +79,8 @@ struct ChatView: View {
                                      remove: { Task { await remove(item) } })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    Color.clear.frame(height: 1).id("end")
+                    // Room for the floating input: the end of the chat sits just above it.
+                    Color.clear.frame(height: keyboard.overlap + 12).id("end")
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal)
@@ -101,7 +102,6 @@ struct ChatView: View {
             }
             // Full height: the chat runs under the floating input, and scrolls clear of it.
             .ignoresSafeArea(edges: .bottom)
-            .contentMargins(.bottom, keyboard.overlap + 16, for: .scrollContent)
             .contentMargins(.bottom, keyboard.overlap, for: .scrollIndicators)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollDismissesKeyboard(.interactively)
