@@ -79,8 +79,7 @@ struct ChatView: View {
                                      remove: { Task { await remove(item) } })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    // Room for the floating input: the end of the chat sits just above it.
-                    Color.clear.frame(height: keyboard.overlap + 12).id("end")
+                    Color.clear.frame(height: 12).id("end")
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal)
@@ -101,9 +100,9 @@ struct ChatView: View {
                 if edges.bottom { markSeen() }
                 if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
             }
-            // Full height: the chat runs under the floating input, and scrolls clear of it.
-            .ignoresSafeArea(edges: .bottom)
-            .contentMargins(.bottom, keyboard.overlap, for: .scrollIndicators)
+            // iOS ends the chat at the input's top edge (it's the keyboard's accessory); not
+            // clipping there lets messages scroll on under the glass.
+            .scrollClipDisabled()
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
