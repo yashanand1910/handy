@@ -14,6 +14,7 @@ struct Outgoing: Identifiable, Equatable {
 struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool
+    let belowView: CGFloat // content hidden under the bottom edge, rounded to 10pt
 }
 
 struct ChatView: View {
@@ -38,6 +39,7 @@ struct ChatView: View {
     @State private var anchor: String?
     /// A row to flash, after tapping the activity strip scrolls to it.
     @State private var flash: String?
+    @State private var belowView: CGFloat = 0
 
     private var host: Host { store.host(named: route.host.name) ?? route.host }
     private var agentID: String { route.id }
@@ -89,8 +91,10 @@ struct ChatView: View {
             .onScrollGeometryChange(for: ScrollEdges.self) { g in
                 let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
-                                   bottom: visibleBottom >= g.contentSize.height - 60)
+                                   bottom: visibleBottom >= g.contentSize.height - 60,
+                                   belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10)
             } action: { _, edges in
+                belowView = edges.belowView
                 if atBottom != edges.bottom { atBottom = edges.bottom }
                 if edges.bottom { markSeen() }
                 if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
@@ -138,7 +142,13 @@ struct ChatView: View {
             .onChange(of: flash) {
                 if let id = flash { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
             }
-            .onChange(of: keyboard.overlap) { if atBottom { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+            // The input (or keyboard) grew: if that's all that pushed the end out of view, you
+            // were at the bottom, so stay there.
+            .onChange(of: keyboard.overlap) { old, new in
+                if atBottom || belowView <= max(0, new - old) + 60 {
+                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                }
+            }
         }
         .background(KeyboardAccessory(content: inputBar.environment(store)))
         .navigationBarTitleDisplayMode(.inline)
