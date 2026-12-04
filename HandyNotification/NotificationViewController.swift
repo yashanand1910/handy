@@ -10,6 +10,18 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Plain UIKit under the SwiftUI chat: if only this shows, the extension runs but
+        // SwiftUI doesn't draw; if nothing shows, the extension isn't running at all.
+        let probe = UILabel()
+        probe.text = "Loading the chat…"
+        probe.font = .preferredFont(forTextStyle: .footnote)
+        probe.textColor = .secondaryLabel
+        probe.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(probe)
+        NSLayoutConstraint.activate([
+            probe.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
+            probe.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        ])
         let host = UIHostingController(rootView: PreviewView(model: model))
         host.view.backgroundColor = .clear
         addChild(host)

@@ -49,6 +49,10 @@ struct ChatView: View {
     /// pushes the end out of view (a message, the input, the task strip) is undone.
     @State private var atBottom = true
     @State private var userScrolling = false
+    /// Your finger is on the chat (not momentum), for "drag down puts the input away".
+    @State private var dragging = false
+    /// The queue's bubbles are open over a blurred chat.
+    @State private var queueOpen = false
     /// Scrolls on command. ScrollPosition can't: setting it to the edge it already holds is
     /// no change, so "back to the bottom" silently did nothing after the first time.
     @State private var proxy: ScrollViewProxy?
@@ -130,6 +134,8 @@ struct ChatView: View {
                 .scrollTargetLayout()
                 .padding(.horizontal)
                 .padding(.top, 8)
+                // The finished steps join the chat in step with the strip leaving
+                .animation(motion, value: agent?.busy)
                 // Hidden (not the scroll view, so the bars' blur still finds it) until positioned
                 .opacity(positioned ? 1 : 0)
             }
@@ -149,25 +155,45 @@ struct ChatView: View {
                 } else if userScrolling {
                     atBottom = false
                 }
-                // Following, and something other than you moved the end out of view: go back
-                if atBottom && !userScrolling && !edges.flush && positioned { toBottom(animated: false) }
+                // Following, and something other than you moved the end out of view: go back, in
+                // the same motion as whatever moved it (the input, the strip, a message)
+                if atBottom && !userScrolling && !edges.flush { toBottom(animated: positioned) }
                 if edges.top && positioned { showOlder(settled.count) }
             }
-            .onScrollPhaseChange { _, phase in userScrolling = phase == .interacting || phase == .decelerating }
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .interacting || phase == .decelerating
+                dragging = phase == .interacting
+            }
+            // Dragging the chat down (back through it) puts the input away
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
+                if dragging && new < old - 4 { putInputAway() }
+            }
+            // So does tapping the chat (its buttons and links still win)
+            .onTapGesture { putInputAway() }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // At the bottom, anything that changes size (a message, the input, the keyboard, the
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.hard, for: .top) // soft let text clash with the title
+            .scrollEdgeEffectHidden(true, for: .top) // replaced by HeaderFade
             .onAppear { self.proxy = proxy }
         }
+        .overlay(alignment: .top) { HeaderFade() }
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .overlay { if !positioned { ProgressView() } }
+        // The open queue blurs the chat behind it; tap the chat to close it
+        .overlay {
+            if queueOpen {
+                Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+                    .onTapGesture { withAnimation(motion) { queueOpen = false } }
+                    .transition(.opacity)
+            }
+        }
         .overlay(alignment: .bottom) {
             ZStack {
                 if pill {
                     Button {
-                        if let id = unseenReplies.first?.id { withAnimation(.snappy) { proxy?.scrollTo(id, anchor: .top) } }
+                        if let id = unseenReplies.first?.id { withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) } }
                     } label: {
                         Label("\(unseenReplies.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
@@ -178,13 +204,13 @@ struct ChatView: View {
                 }
             }
             .padding(.bottom, 10)
-            .animation(.snappy, value: pill)
+            .animation(motion, value: pill)
         }
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, host: host, link: link,
-                      error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen,
+                      error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
         }
         .onAppear {
@@ -199,6 +225,7 @@ struct ChatView: View {
                 markSeen()
             }
         }
+        .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(motion) { queueOpen = false } } }
         .onChange(of: outbox.count) { old, new in
             // Your own reply always takes you to the end
             if new > old { atBottom = true; toBottom(animated: true) }
@@ -245,6 +272,7 @@ struct ChatView: View {
     private func position() {
         divider = unseen.first?.id
         if let divider {
+            atBottom = false
             // Build enough rows to reach it
             if let i = rows.firstIndex(where: { $0.id == divider }) { window = max(window, rows.count - i + 10) }
             scroll.scrollTo(id: divider, anchor: .top)
@@ -254,14 +282,22 @@ struct ChatView: View {
         // Reveal after this layout pass, so the jump itself is never visible. Opening at the
         // bottom means everything is read (the bottom edge already "appeared" while hidden).
         DispatchQueue.main.async {
+            // Late layout (the input's height, link cards) may have moved the end: land on it
+            if divider == nil { toBottom(animated: false) }
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
             if divider == nil { markSeen() }
         }
     }
 
+    private func putInputAway() {
+        guard !collapsed else { return }
+        typing = false
+        withAnimation(motion) { collapsed = true }
+    }
+
     private func toBottom(animated: Bool) {
         if animated {
-            withAnimation(.spring(duration: 0.35)) { proxy?.scrollTo("end", anchor: .bottom) }
+            withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
         } else {
             proxy?.scrollTo("end", anchor: .bottom)
         }
@@ -278,7 +314,7 @@ struct ChatView: View {
 
     /// New messages fade in at the end.
     private func append(_ new: [Message]) {
-        withAnimation(.easeOut(duration: 0.25)) { store.messages[agentID] = messages + new }
+        withAnimation(motion) { store.messages[agentID] = messages + new }
     }
 
     /// Streams new messages, starting after the newest one we already have.
@@ -350,7 +386,7 @@ struct ChatView: View {
     private func send(_ text: String) {
         guard !text.isEmpty, canSend else { return }
         let item = Outgoing(text: text, phase: .sending, before: count(text), queuing: agent?.busy == true)
-        withAnimation(.snappy) { outbox.append(item) }
+        withAnimation(motion) { outbox.append(item) }
         Task { await deliver(item.id) }
     }
 
@@ -424,8 +460,12 @@ struct ChatView: View {
         append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
         await wait(1)
         let queued = "And add a log line"
-        send(queued) // mid-turn: waits in the queue bubble
-        await wait(1)
+        send(queued) // mid-turn: waits in the queue
+        await wait(0.6)
+        withAnimation(motion) { queueOpen = true }
+        await wait(1.2)
+        withAnimation(motion) { queueOpen = false }
+        await wait(0.4)
         append([Message(id: "d3", role: "tool", text: "Read: StoreTests.swift")])
         await wait(1.5)
         store.demoBusy(false)
@@ -455,6 +495,7 @@ struct ChatInput: View {
     @Binding var collapsed: Bool
     @Binding var typing: Bool
     @Binding var stripOpen: Bool
+    @Binding var queueOpen: Bool
     let send: (String) -> Void
     let stop: () -> Void
     let cancel: (Queued) -> Void
@@ -474,9 +515,15 @@ struct ChatInput: View {
     var body: some View {
         GlassEffectContainer(spacing: gutter) {
             VStack(spacing: gutter) {
+                // The current task, with the queue's count beside it (above the send button)
                 if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
-                    ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
-                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                    HStack(spacing: gutter) {
+                        ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
+                        if !queue.isEmpty { queueButton }
+                    }
+                    .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                } else if !queue.isEmpty {
+                    HStack { Spacer(); queueButton }
                 }
                 if !canSend {
                     HStack(spacing: 4) {
@@ -488,20 +535,43 @@ struct ChatInput: View {
                 } else if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if !queue.isEmpty {
-                    QueueBubble(queue: queue, cancel: cancel)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomTrailing)))
-                }
                 if collapsed { collapsedPill } else { replyRow }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, gutter)
         }
-        .animation(.spring(duration: 0.35), value: agent?.busy)
-        .animation(.spring(duration: 0.35), value: collapsed)
-        .animation(.spring(duration: 0.35), value: queue)
-        .animation(.easeInOut, value: canSend)
+        .animation(motion, value: agent?.busy)
+        .animation(motion, value: collapsed)
+        .animation(motion, value: queue)
+        .animation(motion, value: canSend)
+    }
+
+    /// The queue as a round count; tap to open its bubbles above it.
+    private var queueButton: some View {
+        let line = MarkdownEditor.lineHeight
+        return Button {
+            withAnimation(motion) { queueOpen.toggle() }
+        } label: {
+            Text("\(queue.count)")
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: line, height: line)
+                .contentTransition(.numericText())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(.accentColor.opacity(0.6)).interactive(), in: Circle())
+        .accessibilityLabel("\(queue.count) queued")
+        // Floats above without moving the input
+        .overlay(alignment: .bottomTrailing) {
+            if queueOpen {
+                QueueList(queue: queue, cancel: cancel)
+                    .frame(width: 300, alignment: .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .offset(y: -(line + gutter))
+                    .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
+            }
+        }
     }
 
     private var replyRow: some View {
@@ -517,13 +587,7 @@ struct ChatInput: View {
                                 .contentTransition(.symbolEffect(.replace))
                         },
                         scrollable: $scrollable)
-            // Swipe down to put the box away, unless the text is scrolling inside it
-            .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { g in
-                if !scrollable && g.translation.height > 40 && abs(g.translation.width) < 40 {
-                    typing = false
-                    collapsed = true
-                }
-            })
+            .transition(.blurReplace)
     }
 
     /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
@@ -544,48 +608,39 @@ struct ChatInput: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Capsule())
+        .transition(.blurReplace)
         .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
             if g.translation.height < -20 { collapsed = false; typing = true }
         })
     }
 }
 
-/// Replies waiting for Claude's turn to end: a small bubble above the send button, one line
-/// each, cancelled in place. They join the chat once agentd hands them over.
-struct QueueBubble: View {
+/// The open queue: each waiting reply as a bubble, cancelled with its ×.
+struct QueueList: View {
     let queue: [Queued]
     let cancel: (Queued) -> Void
-    private static let shown = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(queue.prefix(Self.shown)) { q in
-                HStack(spacing: 6) {
-                    Group {
-                        if q.sending { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+        VStack(alignment: .trailing, spacing: gutter) {
+            ForEach(queue) { q in
+                HStack(spacing: 8) {
+                    if q.sending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button { cancel(q) } label: {
+                            Image(systemName: "xmark.circle.fill").font(.title3)
+                                .symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Cancel")
                     }
-                    .frame(width: 14)
-                    .foregroundStyle(.secondary)
-                    Text(inlineMarkdown(q.text)).lineLimit(1)
-                    Button {
-                        cancel(q)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cancel")
+                    UserBubble(text: q.text, tint: .accentColor)
+                        .lineLimit(4)
+                        .opacity(0.85)
                 }
-            }
-            if queue.count > Self.shown {
-                Text("+\(queue.count - Self.shown) more").foregroundStyle(.secondary)
+                .transition(.opacity.combined(with: .scale(0.9, anchor: .trailing)))
             }
         }
-        .font(.caption)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .frame(maxWidth: 280, alignment: .trailing)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Queued replies")
     }
 }
 
@@ -606,7 +661,7 @@ struct ActivityStrip: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Button {
-                    if expandable { withAnimation(.snappy) { open.toggle() } }
+                    if expandable { withAnimation(motion) { open.toggle() } }
                 } label: {
                     HStack(spacing: 10) {
                         Group {
@@ -682,9 +737,9 @@ struct ActivityStrip: View {
         .padding(.vertical, 10)
         .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .animation(.snappy, value: agent.activity)
-        .animation(.snappy, value: agent.done)
-        .animation(.snappy, value: steps.count)
+        .animation(motion, value: agent.activity)
+        .animation(motion, value: agent.done)
+        .animation(motion, value: steps.count)
         .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
     }
 }
@@ -706,35 +761,27 @@ struct OutgoingView: View {
     let retry: () -> Void
     let remove: () -> Void
 
+    // Laid out exactly like the message it becomes (same bubble, same margins), so landing
+    // in the transcript swaps one for the other with nothing moving. Only failure adds a line.
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
-                Spacer(minLength: 40)
+                Spacer(minLength: 48)
                 UserBubble(text: item.text, tint: tint)
                     .opacity(item.phase == .sending ? 0.6 : 1)
+                    .animation(motion, value: item.phase)
             }
-            HStack(spacing: 8) {
-                switch item.phase {
-                case .sending:
-                    ProgressView().controlSize(.mini)
-                    Text("Sending")
-                case .queued:
-                    Image(systemName: "clock")
-                    Text("Queued, goes in when Claude finishes")
-                    Button("Cancel", action: remove)
-                case .delivered:
-                    Image(systemName: "checkmark")
-                    Text("Delivered")
-                case .failed(let why):
+            if case .failed(let why) = item.phase {
+                HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                     Text("Not sent").help(why)
                     Button("Retry", action: retry)
                     Button("Delete", role: .destructive, action: remove)
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .buttonStyle(.borderless)
         }
         .contextMenu {
             if case .failed(let why) = item.phase { Text(why) }
@@ -745,6 +792,26 @@ struct OutgoingView: View {
     private var tint: Color {
         if case .failed = item.phase { return .red }
         return .accentColor
+    }
+}
+
+/// A soft fade at the top: the chat blurs out under the title and buttons, with no edge.
+struct HeaderFade: View {
+    var body: some View {
+        // Read from under the bars, so the top inset is the status bar plus the title bar
+        GeometryReader { g in
+            Rectangle()
+                .fill(.regularMaterial)
+                .mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 0.7),
+                                           .init(color: .clear, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .frame(height: g.safeAreaInsets.top + 32)
+        }
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 }
 
@@ -814,7 +881,7 @@ struct ToolsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 // A single step has nothing to unfold (not .disabled: that would grey it twice)
-                if tools.count > 1 { withAnimation(.snappy) { open.toggle() } }
+                if tools.count > 1 { withAnimation(motion) { open.toggle() } }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: TaskState.done.symbol)

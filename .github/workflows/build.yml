@@ -63,6 +63,9 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :destination export" Local.plist
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist Local.plist -exportPath build/local "${auth[@]}"
           unzip -qo build/local/Handy.ipa -d build/ipa
+          # What ships: the extensions, and the notification extension's wiring
+          ls build/ipa/Payload/Handy.app/PlugIns
+          plutil -p build/ipa/Payload/Handy.app/PlugIns/HandyNotification.appex/Info.plist | grep -A8 NSExtension || echo "::warning::notification extension missing"
           codesign -d --entitlements - build/ipa/Payload/Handy.app 2>/dev/null | tee build/entitlements.txt
           grep -q aps-environment build/entitlements.txt || { echo "::error::push entitlement missing"; exit 1; }
           xcodebuild -exportArchive -archivePath build/Handy.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build "${auth[@]}"
