@@ -127,7 +127,7 @@ struct ChatView: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal)
-                .padding(.top, 8)
+                .padding(.top, HeaderFade.overhang + 8) // start below the fade, not under it
                 // The finished steps join the chat in step with the strip leaving
                 .animation(motion, value: agent?.busy)
                 // Hidden (not the scroll view, so the bars' blur still finds it) until positioned
