@@ -1061,7 +1061,6 @@ struct ToolsView: View {
     }
 
     static func icon(_ summary: String) -> String { toolIcon(summary) }
-    }
 }
 
 /// One step or todo in a Timeline.
