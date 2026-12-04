@@ -229,6 +229,7 @@ struct TableCard: View {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, h in
                         Text(h).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .background(Color(.tertiarySystemFill))
@@ -237,6 +238,7 @@ struct TableCard: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(cell).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .background(i.isMultiple(of: 2) ? Color.clear : Color(.quaternarySystemFill))
