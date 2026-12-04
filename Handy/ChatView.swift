@@ -968,15 +968,18 @@ struct HeaderFade: View {
     /// From the screen's top edge to the bottom of the title bar
     let height: CGFloat
     /// How far the fade reaches below the title bar
-    static let overhang: CGFloat = 32
+    static let overhang: CGFloat = 20
 
+    // Light, like Messages: the thinnest material, full only behind the status bar and
+    // title, then easing out, so the chat reads through softly instead of a frosted band
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(.regularMaterial)
+                .fill(.ultraThinMaterial)
                 .mask {
                     LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 0.7),
+                                           .init(color: .black.opacity(0.85), location: 0.45),
+                                           .init(color: .black.opacity(0.35), location: 0.8),
                                            .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 }

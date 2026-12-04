@@ -1,1 +1,2 @@
+- **Lighter header:** a thin, soft blur like Messages, so the chat reads through under the title
 - **Live Activity on Liquid Glass** (trying it out): tell me if it shows as glass, or as text with no background on your lock screen
