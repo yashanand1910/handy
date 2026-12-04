@@ -573,7 +573,9 @@ struct ChatInput: View {
                         .contentTransition(.numericText())
                         .padding(.horizontal, 5)
                         .frame(minWidth: 18, minHeight: 18)
-                        .background(Color.accentColor, in: Capsule())
+                        // Glass itself, so it's drawn in the glass layer too, and after the clock:
+                        // on a device a plain badge still ended up under the clock's glass
+                        .glassEffect(.regular.tint(.accentColor), in: Capsule())
                         .position(g[anchor])
                         .offset(x: -3, y: 3)
                         .allowsHitTesting(false)
