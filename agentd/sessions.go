@@ -27,6 +27,7 @@ type Agent struct {
 	Activity string   `json:"activity,omitempty"`
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
+	Model    string   `json:"model,omitempty"`  // of the latest reply, e.g. "Fable 5.2"
 	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
 	Failed   []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
@@ -318,7 +319,7 @@ func (d *daemon) scan() []Agent {
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
-		a.Last, a.Updated = lastID(t.messages), t.mod.Unix()
+		a.Last, a.Updated, a.Model = lastID(t.messages), t.mod.Unix(), t.model
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}

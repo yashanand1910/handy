@@ -23,6 +23,7 @@ type Message struct {
 // transcript is what agentd needs from ~/.claude/projects/<cwd>/<id>.jsonl.
 type transcript struct {
 	cwd, title, prompt, activity string
+	model                        string // of the latest reply, e.g. "Fable 5.2"
 	done, total                  int
 	todos                        []Todo
 	midTurn                      bool // the last assistant message didn't end the turn
@@ -43,6 +44,7 @@ type entry struct {
 	Message     struct {
 		Content    json.RawMessage `json:"content"`
 		StopReason string          `json:"stop_reason"`
+		Model      string          `json:"model"`
 	} `json:"message"`
 }
 
@@ -229,6 +231,9 @@ func (p *parser) feed(r *bufio.Reader) {
 						}
 					}
 					if e.Type == "assistant" {
+						if m := e.Message.Model; m != "" && !strings.HasPrefix(m, "<") { // not "<synthetic>"
+							t.model = modelName(m)
+						}
 						t.unanswered = false
 						t.midTurn = e.Message.StopReason != "end_turn"
 					}
