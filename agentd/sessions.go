@@ -382,6 +382,16 @@ func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		return
 	}
+	// A chosen model: connect, switch the model, then prompt
+	if model := strings.TrimSpace(body["Model"]); model != "" && model != "default" {
+		id, err := startWithModel(socket, model, prompt)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]string{"id": id})
+		return
+	}
 	if err := avanteNew(socket, prompt); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return

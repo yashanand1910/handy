@@ -71,5 +71,6 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /releases` | Handy's GitHub releases (`v1.0.<build>`), newest first |
 | `POST /hook` | Claude Code hook events, from `agentd hook` |
 | `POST /seen` | The app was opened: finished sessions leave the Live Activity |
-| `POST /new {"Repo", "Prompt"}` | Start a session in a repo under `~/code`; returns `{"id"}` (`""` if Claude was slow to start) |
+| `POST /new {"Repo", "Prompt", "Model"?}` | Start a session in a repo under `~/code`, optionally on a model from `/models`; returns `{"id"}` (`""` if Claude was slow to start) |
+| `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
 | `POST /push {"Kind": "device", "start" or "update", "Token", "Label"}` | The app's notification and Live Activity push tokens |

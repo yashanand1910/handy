@@ -63,6 +63,7 @@ func main() {
 	mux.HandleFunc("GET /history", d.handleHistory)
 	mux.HandleFunc("GET /releases", d.handleReleases)
 	mux.HandleFunc("GET /usage", d.handleUsage)
+	mux.HandleFunc("GET /models", d.handleModels)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
 
