@@ -144,3 +144,11 @@ func TestModelName(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnSteps(t *testing.T) {
+	msgs := []Message{{"1", "user", "old"}, {"2", "tool", "Bash: old"}, {"3", "user", "go"},
+		{"4", "tool", "Read: a"}, {"5", "assistant", "hm"}, {"6", "tool", "Edit: b"}}
+	if got := turnSteps(msgs); fmt.Sprint(got) != "[Read: a Edit: b]" {
+		t.Fatalf("steps %v", got)
+	}
+}

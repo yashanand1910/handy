@@ -43,6 +43,27 @@ type Line struct {
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
 	Queued int    `json:"queued"`
+	// Steps: the latest tool steps of this turn, oldest first. Only when it's the only session
+	// shown, which leaves room for them.
+	Steps []string `json:"steps,omitempty"`
+}
+
+// activitySteps is how many steps a lone session shows on the Live Activity.
+const activitySteps = 4
+
+// turnSteps is the last few tool steps since your latest message (the turn in progress, or
+// the one that just finished).
+func turnSteps(msgs []Message) []string {
+	var steps []string
+	for i := len(msgs) - 1; i >= 0 && msgs[i].Role != "user"; i-- {
+		if msgs[i].Role == "tool" {
+			steps = append([]string{shorten(msgs[i].Text, 50)}, steps...)
+			if len(steps) == activitySteps {
+				break
+			}
+		}
+	}
+	return steps
 }
 
 // shorten cuts s to n characters (not bytes), with an ellipsis.
@@ -232,6 +253,7 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	}
 	s.Finished = len(unseen)
 	// Rows: waiting first, then working, then finished you haven't seen; newest first within
+	var ids []string
 	for _, want := range []string{"waiting", "working", "done"} {
 		for _, a := range agents {
 			status := a.Status
@@ -245,11 +267,17 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 			if title == "" {
 				title = a.Prompt
 			}
-			s.Sessions = append(s.Sessions, Line{shorten(firstLine(title), 48), status, shorten(a.Activity, 60), a.Done, a.Total, len(a.Queued)})
+			s.Sessions = append(s.Sessions, Line{Title: shorten(firstLine(title), 48), Status: status, Step: shorten(a.Activity, 60),
+				Done: a.Done, Total: a.Total, Queued: len(a.Queued)})
+			ids = append(ids, a.ID)
 		}
 	}
 	for _, a := range agents {
 		s.Queued += len(a.Queued)
+	}
+	// Alone on the activity: room for what it's doing, step by step
+	if len(ids) == 1 {
+		s.Sessions[0].Steps = turnSteps(readTranscript(ids[0]).messages)
 	}
 	if lead == nil {
 		for _, a := range agents { // newest finished session leads
