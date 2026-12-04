@@ -100,8 +100,11 @@ struct ChatView: View {
                 if edges.bottom { markSeen() }
                 if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
             }
-            // iOS ends the chat at the input's top edge (it's the keyboard's accessory); not
-            // clipping there lets messages scroll on under the glass.
+            // The input (the keyboard's accessory) covers the bottom: make exactly that the
+            // chat's bottom safe area, so its end sits above the input. Not clipping lets
+            // messages scroll on under the glass.
+            .ignoresSafeArea(.all, edges: .bottom)
+            .safeAreaPadding(.bottom, keyboard.overlap)
             .scrollClipDisabled()
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollDismissesKeyboard(.interactively)
