@@ -10,6 +10,8 @@ struct ChatInput: View {
     let steps: [Message]
     let queue: [Queued]
     let asks: Asks?
+    /// A reply just went to an idle session: show the strip before agentd says it's working
+    let starting: Bool
     /// The chat's visible height above the input: the open queue fits in it, scrolling beyond
     let room: CGFloat
     let host: Host
@@ -52,9 +54,9 @@ struct ChatInput: View {
         GlassEffectContainer(spacing: gutter) {
             VStack(spacing: gutter) {
                 // The current task, with the queue beside it (above the send button)
-                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                if let agent, agent.busy || starting || agent.todos?.contains(where: { $0.status != "completed" }) == true {
                     HStack(spacing: gutter) {
-                        ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
+                        ActivityStrip(agent: agent, steps: steps, starting: starting, open: $stripOpen, canStop: canSend, stop: stop)
                         if !queue.isEmpty { queueButton }
                     }
                     .overlay(alignment: .topTrailing) { openQueue }
@@ -109,6 +111,7 @@ struct ChatInput: View {
         }
         .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
         .animation(motion, value: agent?.busy)
+        .animation(motion, value: starting)
         .animation(motion, value: agent?.permit)
         .animation(motion, value: shownAsks)
         .animation(motion, value: collapsed)
@@ -168,7 +171,7 @@ struct ChatInput: View {
 
     /// The answer card, unless you hid it, put the input away, or Claude is busy again.
     private var shownAsks: Asks? {
-        guard let asks, !asks.questions.isEmpty, asks.message != hidden, !collapsed, agent?.busy != true else { return nil }
+        guard let asks, !asks.questions.isEmpty, asks.message != hidden, !collapsed, agent?.busy != true, !starting else { return nil }
         return asks
     }
 
@@ -181,6 +184,9 @@ struct ChatInput: View {
                         enabled: canSend && !text.isEmpty,
                         label: agent?.busy == true ? "Queue" : "Send",
                         action: {
+                            // Everything that changes the input's height goes now, together
+                            // with the new bubble: the text, the card (and the strip, in send)
+                            hidden = asks?.message
                             draft.wrappedValue = ""
                             picks = [:]
                             send(text)
@@ -294,10 +300,13 @@ struct QueueList: View {
 struct ActivityStrip: View {
     let agent: Agent
     let steps: [Message]
+    /// Your reply is on its way and Claude is about to start: shown as working already
+    var starting = false
     @Binding var open: Bool
     let canStop: Bool
     let stop: () -> Void
 
+    private var busy: Bool { agent.busy || starting }
     private var todos: [Todo] { agent.todos ?? [] }
     private var waiting: Bool { agent.status == "waiting" }
     private var expandable: Bool { !steps.isEmpty || !todos.isEmpty }
@@ -313,19 +322,21 @@ struct ActivityStrip: View {
                             if waiting {
                                 Image(systemName: "hand.raised.fill")
                                     .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
-                            } else if agent.busy {
+                            } else if busy {
                                 Image(systemName: "sparkle").symbolEffect(.breathe)
                             } else {
                                 Image(systemName: "checklist")
                             }
                         }
-                        .foregroundStyle(waiting ? TaskState.attention.color : agent.busy ? TaskState.active.color : TaskState.done.color)
+                        .foregroundStyle(waiting ? TaskState.attention.color : busy ? TaskState.active.color : TaskState.done.color)
                         .font(.body.weight(.semibold))
                         .frame(width: 22)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
+                            Text(waiting ? "Needs you" : busy ? "Working" : "Todo")
                                 .font(.subheadline.weight(.semibold))
-                            if let a = agent.activity ?? steps.last?.text, !a.isEmpty {
+                            // Always a second line while working, so the strip keeps one height
+                            // from the moment you send to the last step
+                            if let a = [agent.activity, steps.last?.text, busy && !waiting ? "Thinking…" : nil].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                                 Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .contentTransition(.interpolate)
                             }
@@ -346,7 +357,7 @@ struct ActivityStrip: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(Text(expandable ? "Shows the steps and todos" : ""))
-                if agent.busy {
+                if agent.busy { // nothing to stop until it has really started
                     Button(action: stop) {
                         Image(systemName: "stop.fill").font(.caption).frame(width: 28, height: 28)
                     }
@@ -358,7 +369,7 @@ struct ActivityStrip: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: agent.busy), column: 22, spacing: 10) }
+                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: busy), column: 22, spacing: 10) }
                     if !steps.isEmpty && !todos.isEmpty { Divider() }
                     if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos), column: 22, spacing: 10) }
                 }

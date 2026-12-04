@@ -67,6 +67,9 @@ struct ChatView: View {
     @State private var queueOpen = false
     /// Tap-to-answer choices for Claude's last message, when it asks something.
     @State private var asks: Asks?
+    /// You just sent a reply to an idle session: the strip shows at once, so the input
+    /// changes height one time (with your bubble) instead of again when agentd catches up.
+    @State private var starting = false
     /// The status bar plus the title bar, measured from the chat (for the open queue's room).
     @State private var headerHeight: CGFloat = 0
     /// The chat's visible height, between the header and the input (less with the keyboard up).
@@ -257,7 +260,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, room: room, host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, starting: starting, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
                       permit: { c in Task { await permit(c) } })
@@ -337,6 +340,7 @@ struct ChatView: View {
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
         .onChange(of: agent?.queued) { reconcile() }
+        .onChange(of: agent?.busy) { if agent?.busy == true { starting = false } } // the real strip took over
         .onAppear {
             store.visible = agentID
             if Demo.screen == "busy" { store.drafts[agentID] = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
@@ -494,8 +498,15 @@ struct ChatView: View {
     private func send(_ text: String) {
         guard !text.isEmpty, canSend else { return }
         let item = Outgoing(text: text, phase: .sending, before: count(text), queuing: agent?.busy == true)
-        withAnimation(motion) { outbox.append(item) }
+        withAnimation(motion) {
+            outbox.append(item)
+            if agent != nil && agent?.busy != true { starting = true }
+        }
         Task { await deliver(item.id) }
+        Task { // if Claude never starts (the send failed), let go of the strip
+            try? await Task.sleep(for: .seconds(10))
+            if starting { withAnimation(motion) { starting = false } }
+        }
     }
 
     private func deliver(_ id: UUID) async {

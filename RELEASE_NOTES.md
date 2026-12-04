@@ -1,2 +1,1 @@
-- **Live Activity:** the session title has no icon and starts at the left edge, in line with the step markers, progress bar and other sessions below it
-- **Notification preview polished:** the last few messages, formatted like the chat
+- **No more bouncing bubble when you send:** the reply box, the answer card and the working strip now all change together, once, as your message appears
