@@ -15,6 +15,7 @@ struct AgentsView: View {
     @State private var path: [Route] = []
     @State private var showNew = false
     @State private var showSettings = false
+    @State private var showNewMachine = false
     @State private var recent: [(Host, Past)] = []
     /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
     @State private var machine: String?
@@ -50,9 +51,14 @@ struct AgentsView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 if !store.hosts.isEmpty {
-                    MachineStrip(selected: $machine)
+                    MachineStrip(selected: $machine) { showNewMachine = true }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
+                }
+                if !store.ops.isEmpty {
+                    Section {
+                        ForEach(store.ops) { OpCard(item: $0) }
+                    }
                 }
                 if let host = store.jumpSetupNeeded {
                     JumpSetupCard(host: host)
@@ -122,6 +128,7 @@ struct AgentsView: View {
             .animation(.spring(duration: 0.4), value: store.update)
             .sheet(isPresented: $showNew) { NewView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showNewMachine) { NewMachineView() }
             .refreshable {
                 await store.refresh()
                 recent = await store.history(limit: 20)
@@ -172,10 +179,14 @@ struct MachineChip: View {
 }
 
 /// Every machine at a glance: its name and a status dot (the colour says it all). Tap one to
-/// show only its sessions, again to show all.
+/// show only its sessions, again to show all; press one to terminate it. The last pill
+/// spawns a new machine.
 struct MachineStrip: View {
     @Environment(Store.self) private var store
     @Binding var selected: String?
+    var onNew: () -> Void = {}
+    @State private var terminating: Instance? = nil
+    @State private var error: String? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -197,12 +208,44 @@ struct MachineStrip: View {
                     .buttonStyle(.plain)
                     .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
                     .accessibilityAddTraits(on ? .isSelected : [])
+                    .contextMenu {
+                        if let inst = store.instance(host.name) {
+                            Section("\(inst.type) · \(inst.region)") {
+                                // A machine can't terminate itself: another one runs it
+                                if store.driver(except: host.name) != nil {
+                                    Button("Terminate…", systemImage: "trash", role: .destructive) { terminating = inst }
+                                }
+                            }
+                        }
+                    }
                 }
+                Button(action: onNew) {
+                    Image(systemName: "plus").font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(Glass.regular.interactive(), in: Capsule())
+                .accessibilityLabel("New machine")
+                .disabled(store.driver() == nil)
             }
             .padding(.vertical, 4)
         }
         // Lined up with the cards below; pills scroll on past the edge instead of clipping
         .scrollClipDisabled()
+        .confirmationDialog("Terminate \(terminating?.name ?? "")?", isPresented: Binding(get: { terminating != nil }, set: { if !$0 { terminating = nil } }),
+                            titleVisibility: .visible, presenting: terminating) { inst in
+            Button("Terminate \(inst.name)", role: .destructive) {
+                Task {
+                    do { try await store.terminate(inst.name) } catch { self.error = error.localizedDescription }
+                }
+            }
+        } message: { inst in
+            Text("\(inst.type) in \(inst.region). Nukes its keys and tooling, then terminates the instance and deletes its disk.")
+        }
+        .alert("Couldn't terminate", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
+            Text(error ?? "")
+        }
     }
 }
 

@@ -128,6 +128,7 @@ final class Store {
             Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.discover()
+                    await self?.loadInstances()
                     try? await Task.sleep(for: .seconds(60))
                 }
             },
@@ -197,10 +198,64 @@ final class Store {
         }
     }
 
+    /// Every machine's EC2 instance, from any online machine (for Terminate and its details).
+    private(set) var instances: [Instance] = []
+
+    func loadInstances() async {
+        for host in hosts where host.online {
+            if let list = try? await API(host: host).instances() {
+                if list != instances { instances = list }
+                return
+            }
+        }
+    }
+
+    func instance(_ name: String) -> Instance? { instances.first { $0.name == name } }
+
+    /// A spawn or termination, with the machine running it.
+    struct HostOp: Identifiable, Hashable {
+        let host: Host
+        let op: Op
+        var id: String { op.id }
+    }
+
+    /// Every machine's ops, running ones first, newest first within.
+    var ops: [HostOp] {
+        hosts.flatMap { h in (states[h.name]?.ops ?? []).map { HostOp(host: h, op: $0) } }
+            .sorted { ($0.op.running ? 1 : 0, $0.op.started) > ($1.op.running ? 1 : 0, $1.op.started) }
+    }
+
+    /// An online machine to run a spawn or termination: a connected one first, never `except`
+    /// (a machine can't terminate itself).
+    func driver(except: String? = nil) -> Host? {
+        let candidates = hosts.filter { $0.online && $0.name != except }
+        return candidates.first { connected.contains($0.name) } ?? candidates.first
+    }
+
+    func spawn(name: String, region: String, type: String, disk: Int) async throws {
+        guard let host = driver() else { throw APIError(errorDescription: "No machine is online to spawn it") }
+        let id = try await API(host: host).spawn(name: name, region: region, type: type, disk: disk)
+        LiveActivity.start(op: id, kind: "spawn", name: name, on: host)
+        if let s = try? await API(host: host).state() { update(host.name, s) }
+    }
+
+    func terminate(_ name: String) async throws {
+        guard let host = driver(except: name) else { throw APIError(errorDescription: "Another machine must be online to terminate \(name)") }
+        let id = try await API(host: host).terminate(name: name)
+        LiveActivity.start(op: id, kind: "terminate", name: name, on: host)
+        if let s = try? await API(host: host).state() { update(host.name, s) }
+    }
+
+    func dismiss(_ item: HostOp) async {
+        try? await API(host: item.host).dismiss(op: item.op.id)
+        if let s = try? await API(host: item.host).state() { update(item.host.name, s) }
+    }
+
     /// One-off fetch, for pull to refresh and right after starting a session.
     func refresh() async {
         await discover()
         Task { await loadUsage() }
+        Task { await loadInstances() }
         for host in hosts where host.online {
             if let s = try? await API(host: host).state() { update(host.name, s) }
         }
@@ -321,6 +376,10 @@ final class Store {
         jumpReady = ["us-east-1"]
         connected = ["us-east-1"]
         usage = ["us-east-1": Demo.usage]
+        if screen == "spawn" {
+            states["us-east-1"]?.ops = Demo.ops
+            instances = Demo.instances
+        }
     }
 
     /// Demo.live: the session starts or finishes a turn.

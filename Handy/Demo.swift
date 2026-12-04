@@ -153,3 +153,52 @@ struct UsageWidgetDemo: View {
         }
     }
 }
+
+extension Demo {
+    static let spawnSteps = ["Launch", "Boot", "packages", "nvim", "node", "go", "tools", "gh", "k8s", "cloudflared",
+                             "zsh", "tmux", "rust", "claude", "link", "agentd", "Online"]
+
+    /// `-demo spawn`: a machine on its way up, and one terminated a little earlier.
+    static let ops: [Op] = [
+        Op(id: "o1", kind: "spawn", name: "gpu-box", region: "us-east-2", type: "g6e.xlarge", disk: 500, status: "running",
+           steps: spawnSteps, step: 6, detail: "Setting up ripgrep (14.1.0-1) ...", error: "",
+           started: Int(Date().timeIntervalSince1970) - 412, ended: 0, instance: "i-0a1b2c3d4e5f", ip: "3.14.15.92"),
+        Op(id: "o2", kind: "terminate", name: "scratch", region: "us-west-2", type: "m7i.2xlarge", disk: 0, status: "done",
+           steps: ["Nuke", "Terminate", "Terminated"], step: 3, detail: "", error: "",
+           started: Int(Date().timeIntervalSince1970) - 1500, ended: Int(Date().timeIntervalSince1970) - 1320, instance: "i-0f9e8d7c", ip: ""),
+    ]
+
+    static let instances = [Instance(name: "us-east-1", id: "i-0f0d1533c3f74048c", region: "us-east-1", type: "g7.8xlarge",
+                                     state: "running", launched: "2026-12-03T18:29:31Z")]
+
+    /// `-demo newmachine`: the instance types of a region.
+    static let types: [InstanceType] = [
+        .init(type: "m7i.xlarge", category: "cpu", vcpu: 4, mem: 16, gpus: 0, gpu: "", gpuMem: 0, arch: "x86_64", price: 0.2016),
+        .init(type: "c7i.4xlarge", category: "cpu", vcpu: 16, mem: 32, gpus: 0, gpu: "", gpuMem: 0, arch: "x86_64", price: 0.714),
+        .init(type: "g4dn.xlarge", category: "gpu", vcpu: 4, mem: 16, gpus: 1, gpu: "NVIDIA T4", gpuMem: 16, arch: "x86_64", price: 0.526),
+        .init(type: "g6.xlarge", category: "gpu", vcpu: 4, mem: 16, gpus: 1, gpu: "NVIDIA L4", gpuMem: 24, arch: "x86_64", price: 0.8048),
+        .init(type: "g5.xlarge", category: "gpu", vcpu: 4, mem: 16, gpus: 1, gpu: "NVIDIA A10G", gpuMem: 24, arch: "x86_64", price: 1.006),
+        .init(type: "g6e.xlarge", category: "gpu", vcpu: 4, mem: 32, gpus: 1, gpu: "NVIDIA L40S", gpuMem: 48, arch: "x86_64", price: 1.861),
+        .init(type: "g6e.12xlarge", category: "gpu", vcpu: 48, mem: 384, gpus: 4, gpu: "NVIDIA L40S", gpuMem: 192, arch: "x86_64", price: 10.493),
+        .init(type: "p5.48xlarge", category: "gpu", vcpu: 192, mem: 2048, gpus: 8, gpu: "NVIDIA H100", gpuMem: 640, arch: "x86_64", price: 55.04),
+    ]
+}
+
+/// `-demo spawnactivity`: a spawn's Live Activity as the lock screen shows it.
+struct MachineActivityDemo: View {
+    var body: some View {
+        let op = Demo.ops[0]
+        ZStack {
+            LinearGradient(colors: [.indigo, .teal, .orange], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack {
+                Spacer()
+                MachineActivityView(attributes: .init(id: op.id, kind: op.kind, name: op.name, driver: "us-east-1"),
+                                    state: .init(status: op.status, steps: op.steps, step: op.step, detail: op.detail, started: op.started, error: ""))
+                    .padding(16)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 12)
+                Spacer().frame(height: 120)
+            }
+        }
+    }
+}

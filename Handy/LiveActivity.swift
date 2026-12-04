@@ -23,6 +23,10 @@ enum LiveActivity {
             for activity in Activity<AgentsAttributes>.activities {
                 group.addTask { await watch(activity, hosts) }
             }
+            // Spawns and terminations: their tokens go to the machine running them
+            for activity in Activity<MachineAttributes>.activities {
+                group.addTask { await watchOp(activity, hosts) }
+            }
             // New activities, including ones agentd starts by push while the app is in the background.
             group.addTask {
                 await withTaskGroup(of: Void.self) { inner in
@@ -31,6 +35,23 @@ enum LiveActivity {
                     }
                 }
             }
+        }
+    }
+
+    /// Starts the Live Activity of a spawn or termination that `host` just took on, and hands
+    /// it the activity's update token.
+    @MainActor static func start(op id: String, kind: String, name: String, on host: Host) {
+        let attributes = MachineAttributes(id: id, kind: kind, name: name, driver: host.name)
+        let state = MachineAttributes.ContentState(status: "running", steps: [kind == "spawn" ? "Launch" : "Nuke"], step: 0,
+                                                   detail: "", started: Int(Date().timeIntervalSince1970), error: "")
+        guard let activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil), pushType: .token) else { return }
+        Task { await watchOp(activity, [host]) }
+    }
+
+    private static func watchOp(_ activity: Activity<MachineAttributes>, _ hosts: [Host]) async {
+        guard let host = hosts.first(where: { $0.name == activity.attributes.driver }) else { return }
+        for await data in activity.pushTokenUpdates {
+            try? await API(host: host).registerPush(kind: "op", token: data.hex, label: activity.attributes.id)
         }
     }
 

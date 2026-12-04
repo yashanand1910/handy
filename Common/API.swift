@@ -149,6 +149,52 @@ struct HostState: Codable, Hashable {
     let sessions: [Agent]
     let windows: [Window]
     let repos: [String]
+    var ops: [Op]? = nil // spawns and terminations this machine is running or ran
+}
+
+/// A machine being spawned or terminated, run by the agentd that reports it (HostState.ops).
+struct Op: Codable, Hashable, Identifiable {
+    let id: String
+    let kind: String // spawn | terminate
+    let name: String
+    let region: String
+    let type: String
+    let disk: Int
+    let status: String // running | done | failed
+    let steps: [String]
+    let step: Int // the current step; steps.count once done
+    let detail: String // the latest log line
+    let error: String
+    let started: Int
+    let ended: Int
+    let instance: String
+    let ip: String
+
+    var running: Bool { status == "running" }
+}
+
+/// An EC2 instance type a machine can be spawned on (GET /instance-types).
+struct InstanceType: Codable, Hashable, Identifiable {
+    let type: String
+    let category: String // cpu | gpu
+    let vcpu: Int
+    let mem: Double // GiB
+    let gpus: Int
+    let gpu: String
+    let gpuMem: Double // GiB
+    let arch: String
+    let price: Double // USD/hr on demand; 0 if unknown
+    var id: String { type }
+}
+
+/// A machine's EC2 instance (GET /instances): every instance tagged handy=<machine name>.
+struct Instance: Codable, Hashable, Identifiable {
+    let name: String
+    let id: String
+    let region: String
+    let type: String
+    let state: String
+    let launched: String
 }
 
 struct Message: Codable, Hashable, Identifiable {
@@ -230,6 +276,28 @@ struct API {
         let id = (try? JSONDecoder().decode([String: String].self, from: data))?["id"] ?? ""
         return id.isEmpty ? nil : id
     }
+
+    func regions() async throws -> [String] { try JSONDecoder().decode([String].self, from: await call("/regions", timeout: 20)) }
+
+    func instanceTypes(region: String) async throws -> [InstanceType] {
+        try JSONDecoder().decode([InstanceType].self, from: await call("/instance-types?region=\(region)", timeout: 60))
+    }
+
+    func instances() async throws -> [Instance] { try JSONDecoder().decode([Instance].self, from: await call("/instances", timeout: 60)) }
+
+    /// Starts spawning a machine (this one runs it) and returns the op's id.
+    func spawn(name: String, region: String, type: String, disk: Int) async throws -> String {
+        let data = try await call("/spawn", ["Name": name, "Region": region, "Type": type, "Disk": String(disk)], timeout: 30)
+        return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
+    }
+
+    /// Starts terminating another machine (never the one called) and returns the op's id.
+    func terminate(name: String) async throws -> String {
+        let data = try await call("/terminate", ["Name": name], timeout: 30)
+        return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
+    }
+
+    func dismiss(op id: String) async throws { _ = try await call("/dismiss", ["ID": id]) }
 
     /// The app was opened: finished sessions no longer need the Live Activity.
     func seen() async throws { _ = try await call("/seen", [:]) }

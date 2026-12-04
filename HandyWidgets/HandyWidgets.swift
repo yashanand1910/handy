@@ -7,6 +7,7 @@ import WidgetKit
 struct HandyWidgets: WidgetBundle {
     var body: some Widget {
         AgentsLiveActivity()
+        MachineLiveActivity()
         OpenHandyControl()
         UsageWidget()
         LimitsWidget()
@@ -129,6 +130,43 @@ struct AgentsLiveActivity: Widget {
                 }
             } minimal: {
                 LeadRing(state: s)
+            }
+        }
+    }
+}
+
+/// A spawn or termination, step by step, until the machine is ready or gone.
+struct MachineLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: MachineAttributes.self) { context in
+            MachineActivityView(attributes: context.attributes, state: context.state)
+                .padding(16)
+        } dynamicIsland: { context in
+            let a = context.attributes, s = context.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label(a.name, systemImage: machineOpSymbol(a.kind)).font(.caption.weight(.semibold)).lineLimit(1)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    OpElapsed(state: s).font(.caption)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(s.current(a.kind)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if s.failed, !s.error.isEmpty {
+                            Text(s.error).font(.caption).foregroundStyle(.red).lineLimit(1)
+                        } else if s.running, !s.detail.isEmpty {
+                            Text(s.detail).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Segments(done: s.step, total: s.total, active: s.running)
+                    }
+                }
+            } compactLeading: {
+                OpRing(state: s)
+            } compactTrailing: {
+                Text("\(min(s.step + (s.running ? 1 : 0), s.total))/\(s.total)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            } minimal: {
+                OpRing(state: s)
             }
         }
     }
