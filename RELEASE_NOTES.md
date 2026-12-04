@@ -1,3 +1,1 @@
-- **Claude usage on Home** instead of the title: rings for your 5-hour, weekly and Fable limits with time to reset, and today's tokens with the week behind them. Tap for the full picture: exact resets, tokens by day, machine, model and project. Machines on the same account share one set of limits; tokens add up across machines
-- **Live Activity back on the native see-through background**
-- **Lighter header:** a thin blur behind the title, fading softly into the chat
+- Fixed: a sent message could slide into place a second time when it reached Claude

@@ -402,8 +402,13 @@ struct ChatView: View {
     }
 
     /// New messages fade in at the end.
+    /// The sent bubble goes in the same update as its message arrives: done one after the
+    /// other, both showed for a frame and the message slid back into place.
     private func append(_ new: [Message]) {
-        withAnimation(motion) { store.messages[agentID] = messages + new }
+        withAnimation(motion) {
+            store.messages[agentID] = messages + new
+            reconcile()
+        }
     }
 
     /// Streams new messages, starting after the newest one we already have.
@@ -415,7 +420,7 @@ struct ChatView: View {
                     backoff = 0.5
                     guard let e = try? JSONDecoder().decode(MessagesEvent.self, from: event.data) else { continue }
                     if e.reset {
-                        if e.messages != messages { store.messages[agentID] = e.messages }
+                        if e.messages != messages { store.messages[agentID] = e.messages; reconcile() }
                         olderDone = false
                     } else if !e.messages.isEmpty {
                         append(e.messages)
