@@ -17,6 +17,8 @@ struct Outgoing: Identifiable, Equatable {
     /// Sent while Claude was mid-turn: it waits in the queue bubble, not the chat, until
     /// agentd hands it over.
     var queuing = false
+    /// agentd has listed it as queued; only then does dropping off that list mean sent.
+    var listed = false
 
     var waiting: Bool { phase == .queued || (queuing && phase == .sending) }
 }
@@ -68,6 +70,13 @@ struct ChatView: View {
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
+    /// The machine, and its state only when it isn't online (in its colour).
+    private var subtitle: Text {
+        var t = Text(host.name)
+        if link != .online { t = t + Text(" · \(link.label)").foregroundStyle(link.color) }
+        if agent == nil && positioned { t = t + Text(" · closed") }
+        return t
+    }
 
     /// Claude's replies you haven't seen, for the pill.
     private var unseenReplies: [Message] { unseen.filter { $0.role == "assistant" } }
@@ -121,6 +130,8 @@ struct ChatView: View {
                 .scrollTargetLayout()
                 .padding(.horizontal)
                 .padding(.top, 8)
+                // Hidden (not the scroll view, so the bars' blur still finds it) until positioned
+                .opacity(positioned ? 1 : 0)
             }
             .scrollPosition($scroll)
             // Where you are: at the bottom (follow new messages, mark read), or near the top
@@ -148,9 +159,9 @@ struct ChatView: View {
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .onAppear { self.proxy = proxy }
         }
-        .opacity(positioned ? 1 : 0)
         .overlay { if !positioned { ProgressView() } }
         .overlay(alignment: .bottom) {
             ZStack {
@@ -192,19 +203,11 @@ struct ChatView: View {
             // Your own reply always takes you to the end
             if new > old { atBottom = true; toBottom(animated: true) }
         }
+        // Native title and floating glass buttons; the chat blurs away under them
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(title).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(host.name)
-                        ReachBadge(link: link)
-                        if agent == nil && positioned { Text("· closed") }
-                    }
-                    .font(.caption2).foregroundStyle(.secondary)
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let agent, agent.attach != nil {
@@ -383,8 +386,14 @@ struct ChatView: View {
     private func reconcile() {
         let queued = agent?.queued ?? []
         outbox.removeAll { count($0.text) > $0.before }
-        for i in outbox.indices where outbox[i].phase == .queued && !queued.contains(outbox[i].text) {
-            outbox[i].phase = .delivered
+        // The state stream can lag the send's answer, so "not in agentd's queue" only means
+        // delivered once it has been in it
+        for i in outbox.indices where outbox[i].phase == .queued {
+            if queued.contains(outbox[i].text) {
+                outbox[i].listed = true
+            } else if outbox[i].listed {
+                outbox[i].phase = .delivered
+            }
         }
     }
 

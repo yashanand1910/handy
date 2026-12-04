@@ -69,12 +69,17 @@ struct AgentsView: View {
                             NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
                                 AgentRow(agent: agent, unread: store.unread(agent))
                             }
-                            .swipeActions(edge: .trailing) {
+                            // Swipe right to jump in, left to close
+                            .swipeActions(edge: .leading) {
+                                if agent.attach != nil {
+                                    Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
+                                        .tint(.indigo)
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button("Close", systemImage: "xmark.circle", role: .destructive) {
                                     Task { try? await API(host: project.host).close(agent.id) }
                                 }
-                                Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
-                                    .tint(.indigo)
                             }
                         }
                     } header: {

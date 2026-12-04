@@ -1,8 +1,11 @@
-- **Smoother chat:** new messages fade in and follow you only when you're at the bottom; scrolled up, the "new" pill counts them. Stopping Claude or the input changing size no longer pushes the chat under the input
+- **Queued replies** wait in a small bubble above the send button, each with its own cancel. They join the chat once Claude gets them, one at a time after each answer, no longer interrupting each other
+- **Smoother chat:** new messages fade in and follow you only when you're at the bottom; scrolled up, the "new" pill counts Claude's replies (never yours). Stopping Claude or the input changing size no longer pushes the chat under the input
 - **What's running lives above the input:** tap it for the steps so far and the todo list; the steps join the chat once they're done
+- **Header** is the native title with floating buttons, and the chat blurs away beneath it
 - **Reply box:** the last line stays in view and long replies scroll inside the box; typing no longer stutters; the send button is exactly one line tall
-- **No more double entrances:** a sent message stays in place when it lands
+- **Swipe a session** right to jump in, left to close
 - **Machine pills** line up with the list and filter sessions by machine; the dot's colour shows its status
 - **Jump in setup** opens instantly from Settings
+- **Notification previews** show the reply at once and load lighter
+- Fixed: a queued reply showed as Delivered until you reopened the chat
 - Fixed: single finished steps were a lighter grey than the rest
-- Long chats open faster: older messages load as you scroll up

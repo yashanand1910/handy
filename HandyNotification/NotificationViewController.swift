@@ -28,7 +28,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     func didReceive(_ notification: UNNotification) {
         let info = notification.request.content.userInfo
         model.load(url: info["url"] as? String, session: info["session"] as? String,
-                   title: notification.request.content.title)
+                   title: notification.request.content.title, body: notification.request.content.body)
     }
 
     /// The Reply action: send it here and keep the preview open, showing it arrive.
@@ -51,8 +51,10 @@ final class PreviewModel {
     private var api: API?
     private var session: String?
 
-    func load(url: String?, session: String?, title: String) {
+    func load(url: String?, session: String?, title: String, body: String) {
         self.title = title
+        // Something to read at once, while the chat loads
+        if messages.isEmpty, !body.isEmpty { messages = [Message(id: "body", role: "assistant", text: body)] }
         guard let url, let session else { error = "This notification has no session"; return }
         api = API(url: url)
         self.session = session
@@ -62,7 +64,8 @@ final class PreviewModel {
     func refresh() async {
         guard let api, let session else { return }
         do {
-            messages = Array(try await api.messages(session).filter { $0.role != "tool" }.suffix(30))
+            // Few and plain: extensions get little memory, and running out shows a blank grey box
+            messages = Array(try await api.messages(session).filter { $0.role != "tool" }.suffix(12))
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -105,7 +108,8 @@ struct PreviewView: View {
                                     .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             }
                         } else {
-                            RichText(text: m.text, links: false)
+                            Text(inlineMarkdown(m.text)).font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     ForEach(model.sending, id: \.self) { t in
