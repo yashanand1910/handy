@@ -1,1 +1,1 @@
-- **Usage on your lock screen:** a "Claude usage" widget for the rectangular slot under the time, with your limit rings and today's tokens. Add it from the lock screen's Customize → Add Widgets → Handy
+- **Usage on your lock screen:** a "Claude usage" widget for the rectangular slot under the time, with your limit rings and today's tokens (layout tightened so the token count stays on one line)
