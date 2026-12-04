@@ -68,6 +68,8 @@ func TestTranscriptIncremental(t *testing.T) {
 {"type":"assistant","uuid":"a1","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"content":"Fix","activeForm":"Fixing","status":"in_progress"}]}}]}}
 {"type":"assistant","uuid":"a2","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Done."}]}}
 `
+	defer func(h string) { home = h }(home)
+	home = t.TempDir()
 	dir := filepath.Join(home, ".claude/projects/p")
 	os.MkdirAll(dir, 0o700)
 	path := filepath.Join(dir, "s1.jsonl")

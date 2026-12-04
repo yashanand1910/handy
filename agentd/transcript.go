@@ -79,6 +79,21 @@ type cached struct {
 // sessionIDs are Claude's UUIDs. Ids come from the app, and go into a file path.
 var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
+// transcriptFiles globs transcripts, each once by its real path: project dirs can be
+// symlinks to others (e.g. after moving between machines with different home dirs).
+func transcriptFiles(pattern string) []string {
+	m, _ := filepath.Glob(pattern)
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range m {
+		if r, err := filepath.EvalSymlinks(p); err == nil && !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func transcriptPath(id string) string {
 	if !validID.MatchString(id) {
 		return ""

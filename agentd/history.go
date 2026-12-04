@@ -34,7 +34,7 @@ func (d *daemon) handleHistory(w http.ResponseWriter, r *http.Request) {
 	if cwd := r.URL.Query().Get("cwd"); cwd != "" {
 		dirs = filepath.Join(home, ".claude/projects", projectDirName.ReplaceAllString(cwd, "-"))
 	}
-	files, _ := filepath.Glob(filepath.Join(dirs, "*.jsonl"))
+	files := transcriptFiles(filepath.Join(dirs, "*.jsonl"))
 	type file struct {
 		id  string
 		mod time.Time

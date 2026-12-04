@@ -152,7 +152,7 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 		usageCache.files = map[string]fileUsage{}
 	}
 	since := time.Now().UTC().AddDate(0, 0, -6).Truncate(24 * time.Hour)
-	paths, _ := filepath.Glob(filepath.Join(home, ".claude/projects/*/*.jsonl"))
+	paths := transcriptFiles(filepath.Join(home, ".claude/projects/*/*.jsonl"))
 	seen := map[string]bool{}
 	for _, p := range paths {
 		st, err := os.Stat(p)
