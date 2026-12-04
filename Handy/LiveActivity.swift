@@ -14,6 +14,12 @@ enum LiveActivity {
                     }
                 }
             }
+            // A machine whose activity is gone (dismissed, or ended by iOS) starts a new one
+            // on its next change, instead of updating one nobody can see
+            let showing = Set(Activity<AgentsAttributes>.activities.map(\.attributes.host))
+            for host in hosts where !showing.contains(host.name) {
+                group.addTask { try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name) }
+            }
             for activity in Activity<AgentsAttributes>.activities {
                 group.addTask { await watch(activity, hosts) }
             }
@@ -30,8 +36,18 @@ enum LiveActivity {
 
     private static func watch(_ activity: Activity<AgentsAttributes>, _ hosts: [Host]) async {
         guard let host = hosts.first(where: { $0.name == activity.attributes.host }) else { return }
-        for await data in activity.pushTokenUpdates {
-            try? await API(host: host).registerPush(kind: "update", token: data.hex, label: host.name)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await data in activity.pushTokenUpdates {
+                    try? await API(host: host).registerPush(kind: "update", token: data.hex, label: host.name)
+                }
+            }
+            // Swiped away or ended: tell agentd, so the next change starts a new one
+            group.addTask {
+                for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
+                    try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name)
+                }
+            }
         }
     }
 }

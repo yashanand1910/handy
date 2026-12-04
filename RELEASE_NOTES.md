@@ -1,4 +1,4 @@
-- **dev1 is now us-east-1**, everywhere. Its Jump in Shortcut needs the new name: rename it to "Handy us-east-1" (or follow the setup card)
-- **Chat header shows the machine's full status:** its dot and online, connecting, offline or not responding. It's the only place a chat shows status
-- **Sending and starting lock** whenever the machine isn't online
-- **Queue button** is a clock with the count as a blue badge; its list opens above the task strip, and waiting replies are see-through blue
+- **Live Activity comes back:** after you swipe it away (or iOS ends it), the next bit of activity starts a new one
+- **Queue badge** sits on top of the clock, not behind it
+- **Lists unfold in place:** opening steps or todos slides each line in from the side, quick and subtle, instead of sweeping down over the text
+- **Chat header** shows the machine's dot and full status

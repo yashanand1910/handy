@@ -562,19 +562,19 @@ struct ChatInput: View {
     /// The queue: a clock with its count as a badge; tap to open its bubbles.
     private var queueButton: some View {
         let line = MarkdownEditor.lineHeight
-        return Button {
-            withAnimation(motion) { queueOpen.toggle() }
-        } label: {
-            Image(systemName: "clock")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(width: line, height: line)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Circle())
-        // The count rides on the corner, like a notification badge
-        .overlay(alignment: .topTrailing) {
+        // The badge sits beside the glass, not on it: glass draws above anything layered onto it
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                withAnimation(motion) { queueOpen.toggle() }
+            } label: {
+                Image(systemName: "clock")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: line, height: line)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Circle())
             Text("\(queue.count)")
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -583,8 +583,10 @@ struct ChatInput: View {
                 .frame(minWidth: 18, minHeight: 18)
                 .background(Color.accentColor, in: Capsule())
                 .offset(x: 5, y: -5)
+                .zIndex(1)
                 .allowsHitTesting(false)
         }
+        .accessibilityElement(children: .combine)
         .accessibilityLabel("\(queue.count) queued")
     }
 
