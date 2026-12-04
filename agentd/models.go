@@ -63,13 +63,14 @@ func (d *daemon) handleModels(w http.ResponseWriter, r *http.Request) {
 		{"sonnet", "Sonnet", ""}, {"haiku", "Haiku", ""}})
 }
 
-// Opens the sidebar and connects Claude without a prompt, so a model can be set first.
+// Opens a new chat and connects Claude without a prompt, so a model can be set first.
+// new_chat matters: a fresh nvim otherwise reopens the project's latest chat, and the
+// prompt would go into that (possibly running) session.
+// The new chat starts unconnected (opening it drops the connection made for the old one),
+// so connect it explicitly.
 const connectLua = `
-local Avante = require("avante")
-if not Avante.is_sidebar_open() then Avante.open_sidebar({}) end
-local s = Avante.get()
-if not s then return "no sidebar" end
-s:handle_submit("")
+if not require("avante.api").ask({ new_chat = true, without_selection = true }) then return "avante refused to open a chat" end
+require("avante").get():handle_submit("")
 return ""
 `
 
@@ -121,6 +122,10 @@ func startWithModel(socket, model, prompt string) (string, error) {
 	}
 	if id == "" {
 		return "", errors.New("Claude didn't connect in time")
+	}
+	// Never prompt into a session that already exists
+	if len(readTranscript(id).messages) > 0 {
+		return "", errors.New("avante reopened an existing chat instead of a new one; nothing was sent")
 	}
 	if err := runLua(socket, setModelLua, id, model); err != nil {
 		return "", err
