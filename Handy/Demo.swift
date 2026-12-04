@@ -84,7 +84,7 @@ struct ActivityDemo: View {
                 Spacer()
                 LockScreenView(host: "us-east-1", state: Demo.activity)
                     .padding(16)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .padding(.horizontal, 12)
                 Spacer().frame(height: 120)
             }

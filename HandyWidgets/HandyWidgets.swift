@@ -27,9 +27,12 @@ struct OpenHandyControl: ControlWidget {
 struct AgentsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentsAttributes.self) { context in
-            // No tint of our own: the system's see-through background
+            // Liquid Glass instead of the system's plain see-through background (an experiment:
+            // if a device doesn't render glass in Live Activities, drop this for the default)
             LockScreenView(host: context.attributes.host, state: context.state)
                 .padding(16)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .activityBackgroundTint(.clear)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
