@@ -80,6 +80,12 @@ struct ChatView: View {
                                      remove: { Task { await remove(item) } })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                    // What agentd still holds, even if this chat was closed when you sent it.
+                    ForEach(held, id: \.text) { h in
+                        OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
+                                     remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
+                            .transition(.opacity)
+                    }
                     Color.clear.frame(height: 12).id("end")
                 }
                 .scrollTargetLayout()
@@ -89,9 +95,6 @@ struct ChatView: View {
             .scrollPosition($scroll)
             // Where you are: at the bottom (follow new messages, mark read), or near the top
             // (fetch the page before).
-            .onScrollGeometryChange(for: String.self) { g in
-                "offset \(Int(g.contentOffset.y)) content \(Int(g.contentSize.height)) container \(Int(g.containerSize.height)) insets \(Int(g.contentInsets.top))/\(Int(g.contentInsets.bottom))"
-            } action: { _, d in layoutLog.notice("geometry \(d)") }
             .onScrollGeometryChange(for: ScrollEdges.self) { g in
                 let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
@@ -373,6 +376,19 @@ struct ChatView: View {
     }
 
     // MARK: Sending
+
+    /// Queued and failed replies agentd holds that this chat isn't already showing.
+    private var held: [(text: String, item: Outgoing)] {
+        let shown = Set(outbox.map(\.text))
+        let queued = (agent?.queued ?? []).filter { !shown.contains($0) }.map { ($0, Outgoing(text: $0, phase: .queued, before: 0)) }
+        let failed = (agent?.failed ?? []).filter { !shown.contains($0) }
+            .map { ($0, Outgoing(text: $0, phase: .failed("It didn't reach Claude after 3 tries"), before: 0)) }
+        return failed + queued
+    }
+
+    private func retryHeld(_ text: String) async {
+        do { try await API(host: host).retry(agentID, text) } catch { self.error = error.localizedDescription }
+    }
 
     private func send() {
         let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)

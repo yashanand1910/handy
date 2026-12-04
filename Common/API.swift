@@ -28,6 +28,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let done: Int
     let total: Int
     let queued: [String]?
+    let failed: [String]? // replies that never arrived; retry or delete
     let last: String? // newest user or assistant message id
     let todos: [Todo]?
     let updated: Int?
@@ -119,6 +120,8 @@ struct API {
         let data = try await call("/send", ["ID": id, "Prompt": prompt], timeout: 20)
         return (try? JSONDecoder().decode([String: Bool].self, from: data))?["queued"] ?? false
     }
+
+    func retry(_ id: String, _ prompt: String) async throws { _ = try await call("/retry", ["ID": id, "Prompt": prompt]) }
 
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
 

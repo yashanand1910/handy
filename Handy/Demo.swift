@@ -10,7 +10,7 @@ enum Demo {
         Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
               attach: "tmux attach -t %1", status: busy ? "working" : "idle", prompt: nil,
               activity: busy ? "Running the test suite" : nil, done: busy ? 2 : 4, total: 4,
-              queued: nil, last: "m6",
+              queued: nil, failed: nil, last: "m6",
               todos: [
                   Todo(text: "Reproduce the flake", status: "completed"),
                   Todo(text: "Find the race", status: "completed"),
@@ -23,7 +23,7 @@ enum Demo {
     static func state(busy: Bool) -> HostState {
         let other = Agent(id: "s2", cwd: "/home/me/code/dotfiles", target: "dots:2.0", title: "Tidy tmux config",
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
-                          done: 0, total: 0, queued: nil, last: "x9", todos: nil,
+                          done: 0, total: 0, queued: nil, failed: nil, last: "x9", todos: nil,
                           updated: Int(Date().timeIntervalSince1970) - 600, frontend: "terminal")
         return HostState(host: "dev1", sessions: [agent(busy: busy), other], windows: [], repos: [])
     }

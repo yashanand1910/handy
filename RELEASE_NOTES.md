@@ -1,3 +1,4 @@
-- **Scrolling fixed:** the chat no longer jumps while you scroll up or when older messages load. It keeps your place, and only follows new messages when you're at the bottom
-- **Tap what Claude's doing** (on top of the input) to jump to it in the chat; the todo count opens the list
-- **One colour rule everywhere:** active steps in the accent colour, done in grey, needs you in orange, including expanded steps, todos and the Live Activity
+- **Scrolling fixed:** the chat no longer jumps while you scroll up or when older messages load, and it opens with the last message clear of the input
+- **Replies always arrive:** queued and failed replies stay visible in the chat even after you leave it. One that never reaches Claude is kept as failed, with Retry and Delete, instead of vanishing
+- **Tap what Claude's doing** (above the input) to jump to it in the chat; the todo count opens the list
+- **One colour rule everywhere:** active in the accent colour, done in grey, needs you in orange, including expanded steps, todos and the Live Activity
