@@ -1,2 +1,2 @@
-- **Answer card** hugs its questions (no empty space), and scrolls only when there are many
-- **Smoother turns:** when a message arrives as the task strip leaves (or you hit Stop), the chat makes one scroll instead of several fighting each other
+- **Notification preview polished:** the last few messages only, formatted like the chat (headings, lists, code), smooth to scroll, and no stray "Loading" text
+- **Notifications for quick replies:** turns that finished within a few seconds never notified; they do now

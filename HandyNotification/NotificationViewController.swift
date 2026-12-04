@@ -10,18 +10,6 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // Plain UIKit under the SwiftUI chat: if only this shows, the extension runs but
-        // SwiftUI doesn't draw; if nothing shows, the extension isn't running at all.
-        let probe = UILabel()
-        probe.text = "Loading the chat…"
-        probe.font = .preferredFont(forTextStyle: .footnote)
-        probe.textColor = .secondaryLabel
-        probe.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(probe)
-        NSLayoutConstraint.activate([
-            probe.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
-            probe.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-        ])
         let host = UIHostingController(rootView: PreviewView(model: model))
         host.view.backgroundColor = .clear
         addChild(host)
@@ -76,8 +64,8 @@ final class PreviewModel {
     func refresh() async {
         guard let api, let session else { return }
         do {
-            // Few and plain: extensions get little memory, and running out shows a blank grey box
-            messages = Array(try await api.messages(session).filter { $0.role != "tool" }.suffix(12))
+            // Just the recent exchange: enough to reply to, and light for an extension
+            messages = Array(try await api.messages(session).filter { $0.role != "tool" }.suffix(8))
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -106,30 +94,34 @@ final class PreviewModel {
 struct PreviewView: View {
     let model: PreviewModel
 
+    /// Your message, as the chat draws it
+    private func bubble(_ text: String) -> some View {
+        Text(inlineMarkdown(text))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                // Not lazy: a handful of messages, measured once, so scrolling never re-lays out
+                VStack(alignment: .leading, spacing: 14) {
                     ForEach(model.messages) { m in
                         if m.role == "user" {
                             HStack {
-                                Spacer(minLength: 40)
-                                Text(inlineMarkdown(m.text))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                Spacer(minLength: 48)
+                                bubble(m.text)
                             }
                         } else {
-                            Text(inlineMarkdown(m.text)).font(.callout)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            // The same rendering as the chat (headings, lists, code, tables)
+                            RichText(text: m.text, links: false)
                         }
                     }
                     ForEach(model.sending, id: \.self) { t in
                         HStack {
-                            Spacer(minLength: 40)
-                            Text(t).foregroundStyle(.white).opacity(0.7)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(Color.accentColor.gradient.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            Spacer(minLength: 48)
+                            bubble(t).opacity(0.6)
                         }
                     }
                     if let e = model.error { Text(e).font(.caption).foregroundStyle(.secondary) }
