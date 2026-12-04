@@ -1,1 +1,2 @@
-- Fixed: tapping the task strip could jump you to the end of the chat. It never scrolls you now unless you're already at the very end
+- Fixed: "N new" stayed after you'd scrolled to the replies or read them. Tapping it now takes you there and marks them read, and with nothing new it's a plain arrow back to the bottom whenever the end is out of view
+- Fixed: tapping the task strip could jump you to the end of the chat

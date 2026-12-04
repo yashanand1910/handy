@@ -50,6 +50,9 @@ struct ChatView: View {
     @State private var atBottom = true
     /// The very end is in view right now (not merely near it).
     @State private var flush = true
+    /// The end of the chat is on screen right now, measured (atBottom is what you intend:
+    /// following; this is what's true). The bubble shows whenever it isn't.
+    @State private var nearBottom = true
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
@@ -103,7 +106,7 @@ struct ChatView: View {
         let settled = current == nil ? rows : Array(rows.dropLast())
         let shown = Array(settled.suffix(window))
         // Scrolled up: a way back down, which also counts Claude's replies you haven't seen
-        let pill = positioned && !atBottom
+        let pill = positioned && !nearBottom
         ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
@@ -151,6 +154,7 @@ struct ChatView: View {
             } action: { old, edges in
                 layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom) at \(Date().timeIntervalSince1970)")
                 if flush != edges.flush { flush = edges.flush }
+                if nearBottom != edges.bottom { nearBottom = edges.bottom }
                 if edges.bottom {
                     if !atBottom { atBottom = true }
                     markSeen()
@@ -207,13 +211,15 @@ struct ChatView: View {
                     // arrive. Left, just above the task strip or the input.
                     Button {
                         if let id = unseenReplies.first?.id {
-                            // That reply is above the end: you're no longer following it
-                            atBottom = false
+                            // Taking you to them is reading them
                             withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
+                            markSeen()
                         } else {
                             atBottom = true
                             toBottom(animated: true)
                         }
+                        // Once it lands, follow the end only if you're actually at it
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { atBottom = nearBottom }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.down")
