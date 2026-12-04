@@ -4,7 +4,7 @@ import Foundation
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
 
-    static let host = Host(name: "dev1", url: "https://demo.invalid", online: true)
+    static let host = Host(name: "us-east-1", url: "https://demo.invalid", online: true)
 
     static func agent(busy: Bool) -> Agent {
         Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
@@ -25,7 +25,7 @@ enum Demo {
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
                           done: 0, total: 0, queued: nil, failed: nil, last: "x9", todos: nil,
                           updated: Int(Date().timeIntervalSince1970) - 600, frontend: "terminal")
-        return HostState(host: "dev1", sessions: [agent(busy: busy), other], windows: [], repos: [])
+        return HostState(host: "us-east-1", sessions: [agent(busy: busy), other], windows: [], repos: [])
     }
 
     static let messages: [Message] = [
@@ -57,6 +57,6 @@ enum Demo {
             """),
         Message(id: "m3", role: "user", text: "Nice. Also check the `seen` endpoint while you're there"),
         Message(id: "t4", role: "tool", text: "Edit: live.go"),
-        Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **dev1**"),
+        Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **us-east-1**"),
     ]
 }

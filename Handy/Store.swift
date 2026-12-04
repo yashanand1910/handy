@@ -254,16 +254,16 @@ final class Store {
     /// Fills the store with Demo data instead of connecting (CI screenshots).
     func loadDemo(busy: Bool) {
         hosts = [Demo.host]
-        states = ["dev1": Demo.state(busy: busy)]
+        states = ["us-east-1": Demo.state(busy: busy)]
         messages = ["s1": Demo.messages]
         seen = ["s1": "m6", "s2": "x1"]
-        jumpReady = ["dev1"]
-        connected = ["dev1"]
+        jumpReady = ["us-east-1"]
+        connected = ["us-east-1"]
     }
 
     /// Demo.live: the session starts or finishes a turn.
     func demoBusy(_ busy: Bool) {
-        states["dev1"] = Demo.state(busy: busy)
+        states["us-east-1"] = Demo.state(busy: busy)
     }
 
     /// Lands in the agent's tmux pane via the "Handy <host>" Shortcut, which opens the host's

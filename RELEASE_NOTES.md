@@ -1,3 +1,4 @@
-- **Queue button** is a clock with the count as a blue badge on its corner. Its list opens above the task strip instead of over it, and waiting replies are clear glass, so blue means sent
-- **Handy's logo everywhere:** the lock-screen control, Live Activity and Dynamic Island show Handy's ring-and-dot
-- **Live Activity stays put:** it no longer disappears between turns of a chat, and it updates when agentd started it while Handy was closed
+- **dev1 is now us-east-1**, everywhere. Its Jump in Shortcut needs the new name: rename it to "Handy us-east-1" (or follow the setup card)
+- **Chat header shows the machine's full status:** its dot and online, connecting, offline or not responding. It's the only place a chat shows status
+- **Sending and starting lock** whenever the machine isn't online
+- **Queue button** is a clock with the count as a blue badge; its list opens above the task strip, and waiting replies are see-through blue

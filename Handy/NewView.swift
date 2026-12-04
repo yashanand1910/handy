@@ -72,6 +72,8 @@ struct ProjectView: View {
     @State private var starting = false
     @State private var error: String?
 
+    /// Starting needs the machine healthy, like sending
+    private var online: Bool { store.link(repo.host) == .online }
     private var running: [Agent] { store.states[repo.host.name]?.sessions.filter { $0.cwd == repo.path } ?? [] }
 
     var body: some View {
@@ -102,9 +104,9 @@ struct ProjectView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             ReplyBox(text: $prompt, focused: $typing, placeholder: "New session in \(repo.name)",
-                     enabled: !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
+                     enabled: online && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
                      label: "Start", action: { Task { await start() } }) {
-                if starting { ProgressView() } else { Image(systemName: "arrow.up") }
+                if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
             }
             .padding(.horizontal).padding(.bottom, 8)
         }

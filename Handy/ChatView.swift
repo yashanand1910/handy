@@ -76,10 +76,12 @@ struct ChatView: View {
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
-    /// The machine, and its state only when it isn't online (in its colour).
+    /// The one place a chat shows status: the machine, its dot and what it's doing
+    /// (online, connecting, offline…), and whether the session is closed.
     private var subtitle: Text {
-        var t = Text(host.name)
-        if link != .online { t = t + Text(" · \(link.label)").foregroundStyle(link.color) }
+        var t = Text(host.name) + Text("  ")
+            + Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1).foregroundStyle(link.color)
+            + Text(" \(link.label)").foregroundStyle(link == .online ? AnyShapeStyle(.secondary) : AnyShapeStyle(link.color))
         if agent == nil && positioned { t = t + Text(" · closed") }
         return t
     }
@@ -515,7 +517,6 @@ struct ChatInput: View {
                 set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
     }
     private var placeholder: String {
-        if !canSend { return "\(host.name) is \(link.label)" }
         if agent == nil { return "Reply to resume" }
         return agent?.busy == true ? "Queue a reply" : "Reply"
     }
@@ -535,14 +536,8 @@ struct ChatInput: View {
                     HStack { Spacer(); queueButton }
                         .overlay(alignment: .topTrailing) { openQueue }
                 }
-                if !canSend {
-                    HStack(spacing: 4) {
-                        Text(host.name)
-                        ReachBadge(link: link)
-                        Text("· sending is paused")
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                } else if let error {
+                // The machine's state lives in the header only; here, sending just locks
+                if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 if collapsed { collapsedPill } else { replyRow }
