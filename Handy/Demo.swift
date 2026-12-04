@@ -19,7 +19,7 @@ enum Demo {
                   Todo(text: busy ? "Running the test suite" : "Run the suite", status: busy ? "in_progress" : "completed"),
                   Todo(text: "Write it up", status: busy ? "pending" : "completed"),
               ],
-              updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim")
+              updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim", model: "Fable 5.2")
     }
 
     static func state(busy: Bool) -> HostState {

@@ -1,3 +1,1 @@
-- **Safer by default:** links and images in Claude's replies are no longer fetched on their own. Links show where they go; images load when you tap them. Your machines' token is only ever sent to your own machines
-- **Lighter on battery:** far fewer background updates while Claude works, no usage polling behind an open chat, and less work while you scroll
-- Fixed: starting a new session with a chosen model could send the prompt into an existing session
+- **The session's model is in the chat header**, next to the machine's status (e.g. "us-east-1 ● online · Fable 5.2")

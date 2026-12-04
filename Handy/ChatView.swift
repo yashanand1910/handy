@@ -301,6 +301,7 @@ struct ChatView: View {
                             .symbolEffect(.pulse, isActive: link == .connecting)
                         Text(link.label).foregroundStyle(link == .online ? AnyShapeStyle(.secondary) : AnyShapeStyle(link.color))
                             .contentTransition(.interpolate)
+                        if let model = agent?.model, !model.isEmpty { Text("· \(model)") }
                         if agent == nil && positioned { Text("· closed") }
                     }
                     .font(.caption2)

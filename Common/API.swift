@@ -44,6 +44,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let todos: [Todo]?
     let updated: Int?
     let frontend: String? // nvim | terminal | background
+    var model: String? = nil // of the latest reply, e.g. "Fable 5.2"
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
