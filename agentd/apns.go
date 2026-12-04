@@ -213,6 +213,9 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 
 // pushLoop starts this machine's Live Activity when a session gets busy, keeps it current,
 // and ends it once everything is idle and the app has seen what finished.
+// activityLull is how long everything must stay idle (and seen) before the Live Activity ends.
+const activityLull = 10 * time.Minute
+
 func (d *daemon) pushLoop() {
 	if d.apns == nil {
 		log.Printf("no APNs key in %s, Live Activity off", confDir)
@@ -230,14 +233,24 @@ func (d *daemon) pushLoop() {
 		d.seen = false
 		d.mu.Unlock()
 		active := s.Working+s.Waiting+s.Finished > 0
-		if last != nil && *last == s {
+		// A chat goes quiet between every turn; the activity only ends after a real lull,
+		// since starting a new one is limited (and would flicker).
+		d.mu.Lock()
+		if active {
+			d.quietSince = time.Time{}
+		} else if d.quietSince.IsZero() {
+			d.quietSince = time.Now()
+		}
+		lull := !active && time.Since(d.quietSince) > activityLull
+		d.mu.Unlock()
+		if last != nil && *last == s && !(lull && p.Update != "") {
 			continue
 		}
 
 		var event string
 		var token string
 		switch {
-		case p.Update != "" && active:
+		case p.Update != "" && !lull:
 			event, token = "update", p.Update
 		case p.Update != "":
 			event, token = "end", p.Update

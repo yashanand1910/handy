@@ -66,16 +66,17 @@ type HostState struct {
 type daemon struct {
 	name string
 
-	mu      sync.Mutex
-	queue   map[string][]*reply // per session, in order; see queue.go
-	pumpMu  sync.Mutex
-	push    pushState
-	apns    *apnsClient
-	lastSum *Summary
-	hooks   map[string]*hookState // session id -> what its hooks said last
-	status  map[string]string     // session id -> status at the last push tick
-	unseen  map[string]string     // sessions finished since the app was opened: id -> name
-	seen    bool                  // the app was opened since the last push tick
+	mu         sync.Mutex
+	queue      map[string][]*reply // per session, in order; see queue.go
+	pumpMu     sync.Mutex
+	push       pushState
+	apns       *apnsClient
+	lastSum    *Summary
+	quietSince time.Time             // when everything last went idle and seen; zero while active
+	hooks      map[string]*hookState // session id -> what its hooks said last
+	status     map[string]string     // session id -> status at the last push tick
+	unseen     map[string]string     // sessions finished since the app was opened: id -> name
+	seen       bool                  // the app was opened since the last push tick
 }
 
 func newDaemon(name string) *daemon {
