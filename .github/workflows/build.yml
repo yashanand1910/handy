@@ -87,13 +87,6 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      # Boot while the app compiles; the screenshot step waits for it
-      - name: Boot the simulator
-        run: |
-          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
-          echo "device $udid"
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
       - run: brew install xcodegen && xcodegen
       - name: Build for the simulator
         run: |
@@ -101,7 +94,9 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Screenshot
         run: |
-          udid=$UDID
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          echo "device $udid"
+          xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
           app=build/Build/Products/Debug-iphonesimulator/Handy.app

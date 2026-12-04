@@ -17,7 +17,8 @@ struct Outgoing: Identifiable, Equatable {
 }
 struct ScrollEdges: Equatable {
     let top: Bool
-    let bottom: Bool
+    let bottom: Bool // near enough that you're "at the bottom"
+    let flush: Bool  // the very end is in view, clear of the input
 }
 
 struct ChatView: View {
@@ -30,7 +31,13 @@ struct ChatView: View {
     @State private var positioned = false
     /// Where the "New" divider goes: the first message you hadn't seen when the chat opened.
     @State private var divider: String?
+    /// You're following the end. Only your own scrolling changes it; anything else that
+    /// pushes the end out of view (a message, the input, the task strip) is undone.
     @State private var atBottom = true
+    @State private var userScrolling = false
+    /// Scrolls on command. ScrollPosition can't: setting it to the edge it already holds is
+    /// no change, so "back to the bottom" silently did nothing after the first time.
+    @State private var proxy: ScrollViewProxy?
     @State private var olderDone = false
     @State private var loadingOlder = false
     @State private var collapsed = false
@@ -50,6 +57,9 @@ struct ChatView: View {
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
 
+    /// Claude's replies you haven't seen, for the pill.
+    private var unseenReplies: [Message] { unseen.filter { $0.role == "assistant" } }
+
     /// Messages after the last one you saw (tool lines don't count).
     private var unseen: [Message] {
         guard let seen = store.seen[agentID], let i = messages.lastIndex(where: { $0.id == seen }) else { return [] }
@@ -67,65 +77,76 @@ struct ChatView: View {
         let current = running(rows)
         let settled = current == nil ? rows : Array(rows.dropLast())
         let shown = Array(settled.suffix(window))
-        let pill = positioned && !atBottom && !unseen.isEmpty
-        ScrollView {
-            // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
-            // what's above you. Only the newest rows are built (see window).
-            VStack(alignment: .leading, spacing: 14) {
-                if loadingOlder {
-                    ProgressView().frame(maxWidth: .infinity)
+        let pill = positioned && !atBottom && !unseenReplies.isEmpty
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
+                // what's above you. Only the newest rows are built (see window).
+                VStack(alignment: .leading, spacing: 14) {
+                    if loadingOlder {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                    ForEach(shown) { row in
+                        if row.id == divider { NewDivider() }
+                        RowView(row: row)
+                            .id(row.id)
+                            // Your own message takes the place of its sent bubble: no second entrance
+                            .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
+                    }
+                    ForEach(outbox) { item in
+                        OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
+                                     remove: { Task { await remove(item) } })
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .identity))
+                    }
+                    // What agentd still holds, even if this chat was closed when you sent it.
+                    ForEach(held, id: \.text) { h in
+                        OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
+                                     remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
+                            .transition(.opacity)
+                    }
+                    Color.clear.frame(height: 12).id("end")
                 }
-                ForEach(shown) { row in
-                    if row.id == divider { NewDivider() }
-                    RowView(row: row)
-                        .id(row.id)
-                        // Your own message takes the place of its sent bubble: no second entrance
-                        .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
-                }
-                ForEach(outbox) { item in
-                    OutgoingView(item: item, retry: { Task { await deliver(item.id) } },
-                                 remove: { Task { await remove(item) } })
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .identity))
-                }
-                // What agentd still holds, even if this chat was closed when you sent it.
-                ForEach(held, id: \.text) { h in
-                    OutgoingView(item: h.item, retry: { Task { await retryHeld(h.text) } },
-                                 remove: { Task { try? await API(host: host).unqueue(agentID, h.text) } })
-                        .transition(.opacity)
-                }
-                Color.clear.frame(height: 12).id("end")
+                .scrollTargetLayout()
+                .padding(.horizontal)
+                .padding(.top, 8)
             }
-            .scrollTargetLayout()
-            .padding(.horizontal)
-            .padding(.top, 8)
+            .scrollPosition($scroll)
+            // Where you are: at the bottom (follow new messages, mark read), or near the top
+            // (show older rows, then fetch the page before).
+            .onScrollGeometryChange(for: ScrollEdges.self) { g in
+                let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
+                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
+                                   bottom: visibleBottom >= g.contentSize.height - 60,
+                                   flush: visibleBottom >= g.contentSize.height - 2)
+            } action: { _, edges in
+                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom) at \(Date().timeIntervalSince1970)")
+                if edges.bottom {
+                    if !atBottom { atBottom = true }
+                    markSeen()
+                } else if userScrolling {
+                    atBottom = false
+                }
+                // Following, and something other than you moved the end out of view: go back
+                if atBottom && !userScrolling && !edges.flush && positioned { toBottom(animated: false) }
+                if edges.top && positioned { showOlder(settled.count) }
+            }
+            .onScrollPhaseChange { _, phase in userScrolling = phase == .interacting || phase == .decelerating }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            // At the bottom, anything that changes size (a message, the input, the keyboard, the
+            // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
+            .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { self.proxy = proxy }
         }
-        .scrollPosition($scroll)
-        // Where you are: at the bottom (follow new messages, mark read), or near the top
-        // (show older rows, then fetch the page before).
-        .onScrollGeometryChange(for: ScrollEdges.self) { g in
-            let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
-            return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
-                               bottom: visibleBottom >= g.contentSize.height - 60)
-        } action: { _, edges in
-            layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) at \(Date().timeIntervalSince1970)")
-            if atBottom != edges.bottom { atBottom = edges.bottom }
-            if edges.bottom { markSeen() }
-            if edges.top && positioned { showOlder(settled.count) }
-        }
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        // At the bottom, anything that changes size (a message, the input, the keyboard, the
-        // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
-        .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
-        .scrollDismissesKeyboard(.interactively)
         .opacity(positioned ? 1 : 0)
         .overlay { if !positioned { ProgressView() } }
         .overlay(alignment: .bottom) {
             ZStack {
                 if pill {
                     Button {
-                        if let id = unseen.first?.id { withAnimation(.snappy) { scroll.scrollTo(id: id, anchor: .top) } }
+                        if let id = unseenReplies.first?.id { withAnimation(.snappy) { proxy?.scrollTo(id, anchor: .top) } }
                     } label: {
-                        Label("\(unseen.count) new", systemImage: "arrow.down")
+                        Label("\(unseenReplies.count) new", systemImage: "arrow.down")
                             .font(.callout.weight(.semibold))
                             .padding(.horizontal, 6)
                     }
@@ -151,12 +172,13 @@ struct ChatView: View {
             reconcile()
             // Follow new messages only while you're at the bottom; otherwise the pill counts them.
             if atBottom, new.last?.id != old.last?.id {
-                withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) }
+                toBottom(animated: true)
                 markSeen()
             }
         }
         .onChange(of: outbox.count) { old, new in
-            if new > old { withAnimation(.spring(duration: 0.35)) { scroll.scrollTo(edge: .bottom) } }
+            // Your own reply always takes you to the end
+            if new > old { atBottom = true; toBottom(animated: true) }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -219,6 +241,14 @@ struct ChatView: View {
         DispatchQueue.main.async {
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
             if divider == nil { markSeen() }
+        }
+    }
+
+    private func toBottom(animated: Bool) {
+        if animated {
+            withAnimation(.spring(duration: 0.35)) { proxy?.scrollTo("end", anchor: .bottom) }
+        } else {
+            proxy?.scrollTo("end", anchor: .bottom)
         }
     }
 
@@ -364,7 +394,8 @@ struct ChatView: View {
         await wait(0.5)
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
         await wait(1.5)
-        withAnimation { scroll.scrollTo(edge: .top) }
+        atBottom = false
+        withAnimation { proxy?.scrollTo(rows.first?.id ?? "end", anchor: .top) }
         await wait(1)
         append([Message(id: "d5", role: "assistant", text: "Also tidied the test helper.")])
     }
