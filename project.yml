@@ -69,6 +69,11 @@ targets:
     type: app-extension
     platform: iOS
     sources: [HandyNotification, Common]
+    # Linked by name: auto-linking drops a framework the code takes no symbols from, and
+    # without UserNotificationsUI loaded iOS can't create the extension (it crashed at launch)
+    dependencies:
+      - sdk: UserNotifications.framework
+      - sdk: UserNotificationsUI.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.notification

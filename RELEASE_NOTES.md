@@ -1,1 +1,1 @@
-- **"Claude limits" lock-screen widget:** just the three limit rings, bigger, without the token count. Pick it or "Claude usage" from Add Widgets → Handy
+- **Notification previews should finally work:** the preview crashed at launch because a system framework it needs wasn't linked. Long-press a notification to see the chat and reply
