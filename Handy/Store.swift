@@ -75,7 +75,7 @@ final class Store {
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
         jumpReady = Self.load("jumpReady") ?? []
-        releases = Self.load("releases") ?? []
+        releases = Self.distinct(Self.load("releases") ?? [])
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             Task { @MainActor in self?.internet = up }
@@ -166,9 +166,24 @@ final class Store {
         }
     }
 
+    /// Follow-up builds that shipped with the same notes count as one release: the first
+    /// build with those notes (newest first in, newest first out).
+    static func distinct(_ releases: [Release]) -> [Release] {
+        var out: [Release] = []
+        for r in releases {
+            if let last = out.last, last.notes.trimmingCharacters(in: .whitespacesAndNewlines) == r.notes.trimmingCharacters(in: .whitespacesAndNewlines) {
+                out[out.count - 1] = r // an older build with the same notes: keep the older one
+            } else {
+                out.append(r)
+            }
+        }
+        return out
+    }
+
     func loadReleases() async {
         for host in hosts where host.online {
-            if let r = try? await API(host: host).releases() {
+            if let fetched = try? await API(host: host).releases() {
+                let r = Self.distinct(fetched)
                 if r != releases {
                     releases = r
                     Self.save("releases", r)

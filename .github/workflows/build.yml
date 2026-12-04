@@ -82,6 +82,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
           "$RUNNER_TEMP/venv/bin/python" ci/wait-for-testflight.py
+          # A follow-up build that didn't rewrite the notes gets no release of its own (it would
+          # repeat the last one in What's new); it's still on TestFlight
+          last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -n "$last" ] && [ "$(gh release view "$last" --json body --jq .body)" = "$(cat RELEASE_NOTES.md)" ]; then
+            echo "::notice::RELEASE_NOTES.md unchanged since $last: no release for build $BUILD_NUMBER"
+            exit 0
+          fi
           gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
 
   # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, so

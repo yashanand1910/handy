@@ -1,4 +1,2 @@
-- **Live Activity comes back:** after you swipe it away (or iOS ends it), the next bit of activity starts a new one
-- **Queue badge** sits on top of the clock, not behind it
-- **Lists unfold in place:** opening steps or todos slides each line in from the side, quick and subtle, instead of sweeping down over the text
-- **Chat header** shows the machine's dot and full status
+- **What's new shows each change once:** builds that shipped with repeated notes are merged
+- Fixed: the queue's count badge sat behind the clock
