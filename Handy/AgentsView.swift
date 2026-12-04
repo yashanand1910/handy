@@ -31,7 +31,7 @@ struct AgentsView: View {
     private var projects: [Project] {
         var byID: [String: Project] = [:]
         for host in store.hosts {
-            for a in store.states[host.name]?.sessions ?? [] where machine == nil || machine == host.name {
+            for a in store.states[host.name]?.sessions ?? [] where (machine == nil || machine == host.name) && !store.closing.contains(a.id) {
                 byID[host.name + a.cwd, default: Project(host: host, cwd: a.cwd, agents: [])].agents.append(a)
             }
         }
@@ -39,7 +39,7 @@ struct AgentsView: View {
     }
 
     private var closed: [(Host, Past)] {
-        Array(recent.filter { !$0.1.running && (machine == nil || machine == $0.0.name) }.prefix(12))
+        Array(recent.filter { (!$0.1.running || store.closing.contains($0.1.id)) && (machine == nil || machine == $0.0.name) }.prefix(12))
     }
 
     var body: some View {
@@ -73,16 +73,17 @@ struct AgentsView: View {
                             NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
                                 AgentRow(agent: agent, unread: store.unread(agent))
                             }
-                            // Swipe right to jump in, left to close
+                            // Swipe right to jump in, left (all the way) to close: the row goes
+                            // at once and shows up under Recent, while agentd closes it
                             .swipeActions(edge: .leading) {
                                 if agent.attach != nil {
                                     Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
                                         .tint(.indigo)
                                 }
                             }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            .swipeActions(edge: .trailing) {
                                 Button("Close", systemImage: "xmark.circle", role: .destructive) {
-                                    Task { try? await API(host: project.host).close(agent.id) }
+                                    withAnimation { store.close(agent.id, on: project.host) }
                                 }
                             }
                         }

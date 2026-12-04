@@ -34,6 +34,8 @@ enum Reach: Equatable {
 final class Store {
     private(set) var hosts: [Host] { didSet { registerLiveActivity() } }
     private(set) var states: [String: HostState]
+    /// Sessions you just closed: off the list at once, while agentd closes them.
+    private(set) var closing: Set<String> = []
     /// Each opened chat's messages, so reopening one shows them at once.
     var messages: [String: [Message]] = [:]
     /// The newest message you've seen in each session, for unread dots and where a chat opens.
@@ -295,6 +297,16 @@ final class Store {
         }
         if first { Self.save("seen", seen) }
         if states[name] != s { states[name] = s }
+        let open = Set(states.values.flatMap { $0.sessions.map(\.id) })
+        if !closing.isSubset(of: open) { closing.formIntersection(open) }
+    }
+
+    /// Closes a session. It leaves the list straight away; if agentd can't close it, it comes back.
+    func close(_ id: String, on host: Host) {
+        closing.insert(id)
+        Task {
+            do { try await API(host: host).close(id) } catch { withAnimation { _ = closing.remove(id) } }
+        }
     }
 
     private func checkStale() {
@@ -324,8 +336,8 @@ final class Store {
     }
 
     /// Demo.live: the session starts or finishes a turn.
-    func demoBusy(_ busy: Bool) {
-        states["us-east-1"] = Demo.state(busy: busy)
+    func demoBusy(_ busy: Bool, last: String = "m6") {
+        states["us-east-1"] = Demo.state(busy: busy, last: last)
     }
 
     /// Lands in the agent's tmux pane via the "Handy <host>" Shortcut, which opens the host's

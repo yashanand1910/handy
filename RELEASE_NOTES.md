@@ -1,3 +1,2 @@
-- **Your messages are light grey now** (dark grey in dark mode) instead of bright blue
-- **Appearance setting:** Settings has Automatic, Light and Dark
-- **One Live Activity per machine:** a quiet one no longer lingers next to a new one, and answering in a session no longer leaves a stale copy behind
+- **Swipe a session all the way left to close it.** It leaves the list at once and shows up under Recent; closing from a chat's menu is just as quick
+- **The end of a turn is one smooth change:** the Working strip now stays until Claude's reply arrives, then leaves as the reply appears, instead of the strip vanishing and the reply popping in a moment later
