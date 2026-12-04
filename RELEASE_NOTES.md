@@ -1,1 +1,1 @@
-- **Queuing a reply** warps it from the reply box into the clock, which pops as it lands
+- **Tapping the task strip never scrolls you:** it pushes the chat up only when you're right at the end; anywhere else it opens over the chat

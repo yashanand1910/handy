@@ -48,6 +48,8 @@ struct ChatView: View {
     /// You're following the end. Only your own scrolling changes it; anything else that
     /// pushes the end out of view (a message, the input, the task strip) is undone.
     @State private var atBottom = true
+    /// The very end is in view right now (not merely near it).
+    @State private var flush = true
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
@@ -145,8 +147,9 @@ struct ChatView: View {
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    flush: visibleBottom >= g.contentSize.height - 2)
-            } action: { _, edges in
+            } action: { old, edges in
                 layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom) at \(Date().timeIntervalSince1970)")
+                if flush != edges.flush { flush = edges.flush }
                 if edges.bottom {
                     if !atBottom { atBottom = true }
                     markSeen()
@@ -155,7 +158,8 @@ struct ChatView: View {
                 }
                 // Following, and something other than you moved the end out of view: go back, in
                 // the same motion as whatever moved it (the input, the strip, a message)
-                if atBottom && !userScrolling && !edges.flush { toBottom(animated: positioned) }
+                // (only from the very end: near it, the input opens over the chat instead)
+                if atBottom && !userScrolling && old.flush && !edges.flush { toBottom(animated: positioned) }
                 if edges.top && positioned { showOlder(settled.count) }
             }
             .onScrollPhaseChange { _, phase in
@@ -220,10 +224,11 @@ struct ChatView: View {
             ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } })
-                // Whatever changes the input's height (the strip opening, a new line, the queue),
-                // at the bottom the chat moves up with it in the same motion. Scrolled up, it stays.
+                // Whatever changes the input's height (the strip opening, a new line, the queue)
+                // moves the chat up with it only when the very end is in view. Even slightly
+                // above it, the input opens over the chat and nothing scrolls.
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
-                    if atBottom && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
+                    if flush && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
                 }
         }
         .onAppear {
