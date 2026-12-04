@@ -83,7 +83,6 @@ type daemon struct {
 	status     map[string]string     // session id -> status at the last push tick
 	lastMsg    map[string]string     // session id -> newest message at the last push tick
 	unseen     map[string]string     // sessions finished since the app was opened: id -> name
-	seen       bool                  // the app was opened since the last push tick
 }
 
 func newDaemon(name string) *daemon {

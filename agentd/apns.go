@@ -130,7 +130,11 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		d.push.Ops[body["Label"]] = body["Token"]
 	case "ended":
 		// You dismissed the activity (or iOS ended it): start a new one on the next change,
-		// without waiting out the start limit
+		// without waiting out the start limit. A token that isn't the current activity's is an
+		// older one leaving the Lock Screen: the current one stays ("-": whichever, older apps).
+		if t := body["Token"]; t != "-" && t != d.push.Update {
+			return
+		}
 		if d.push.Update != "" {
 			log.Printf("live activity ended on the phone")
 		}
@@ -234,10 +238,7 @@ func lastReply(id string) string {
 func (d *daemon) handleSeen(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.unseen) > 0 {
-		d.unseen = map[string]string{}
-		d.seen = true
-	}
+	d.unseen = map[string]string{}
 }
 
 func summarize(agents []Agent, unseen map[string]string) Summary {
@@ -327,8 +328,7 @@ func (d *daemon) pushLoop() {
 			d.push.Update, d.lastSum = "", nil
 		}
 		s := summarize(agents, d.unseen)
-		p, last, seen := d.push, d.lastSum, d.seen
-		d.seen = false
+		p, last := d.push, d.lastSum
 		d.mu.Unlock()
 		active := s.Working+s.Waiting+s.Finished > 0
 		// A chat goes quiet between every turn; the activity only ends after a real lull,
@@ -361,7 +361,10 @@ func (d *daemon) pushLoop() {
 		// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
 		// requires it), silently.
 		urgent := event == "start" || (last != nil && s.Waiting > last.Waiting)
-		err := d.apns.send(token, d.payload(event, s, event == "start", seen), urgent)
+		err := d.apns.send(token, d.payload(event, s, event == "start"), urgent)
+		if event != "update" {
+			log.Printf("live activity %s: %v", event, err)
+		}
 
 		d.mu.Lock()
 		switch {
@@ -382,8 +385,8 @@ func (d *daemon) pushLoop() {
 	}
 }
 
-// payload builds the APNs body. seen: the app was just opened, so an ending activity goes now.
-func (d *daemon) payload(event string, s Summary, alert, seen bool) map[string]any {
+// payload builds the APNs body.
+func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
 	aps := map[string]any{
 		"timestamp":     time.Now().Unix(),
 		"event":         event,
@@ -394,11 +397,9 @@ func (d *daemon) payload(event string, s Summary, alert, seen bool) map[string]a
 		aps["attributes-type"] = "AgentsAttributes"
 		aps["attributes"] = map[string]string{"host": d.name}
 	case "end":
-		dismiss := time.Now()
-		if !seen {
-			dismiss = dismiss.Add(15 * time.Minute)
-		}
-		aps["dismissal-date"] = dismiss.Unix()
+		// Gone at once: an ended activity can't be updated, so one left showing "All quiet"
+		// would sit beside the new one the next busy spell starts
+		aps["dismissal-date"] = time.Now().Unix()
 	}
 	if alert {
 		body := s.Title

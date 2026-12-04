@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,8 +59,27 @@ func TestFinishedUntilSeen(t *testing.T) {
 		t.Fatalf("after finishing: %+v", s)
 	}
 	d.handleSeen(nil, nil)
-	if !d.seen || len(d.unseen) != 0 {
-		t.Fatalf("after seen: %v %v", d.seen, d.unseen)
+	if len(d.unseen) != 0 {
+		t.Fatalf("after seen: %v", d.unseen)
+	}
+}
+
+// An older activity leaving the Lock Screen mustn't drop the one agentd is updating.
+func TestEndedOnlyCurrent(t *testing.T) {
+	stateFile = filepath.Join(t.TempDir(), "push.json")
+	d := newDaemon("t")
+	d.push.Update = "new"
+	push := func(token string) {
+		r := httptest.NewRequest("POST", "/push", strings.NewReader(`{"Kind":"ended","Token":"`+token+`"}`))
+		d.handlePush(httptest.NewRecorder(), r)
+	}
+	push("old")
+	if d.push.Update != "new" {
+		t.Fatalf("an old activity ending dropped the current one")
+	}
+	push("new")
+	if d.push.Update != "" {
+		t.Fatalf("the current activity ending kept its token")
 	}
 }
 
