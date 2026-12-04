@@ -17,7 +17,7 @@ struct HandyApp: App {
                     UsageWidgetDemo()
                 case "solo":
                     ActivityDemo(state: Demo.activitySolo)
-                case "chat", "busy", "live", "first", "reply", "asks":
+                case "chat", "busy", "live", "slow", "first", "reply", "asks":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:
                     AgentsView()

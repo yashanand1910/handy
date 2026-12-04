@@ -5,7 +5,8 @@ let gutter: CGFloat = 8
 
 /// The one motion for everything in a chat (messages, scrolling, the input, the task strip,
 /// the queue), so changes that happen together move together.
-let motion = Animation.smooth(duration: 0.35)
+/// (`-demo slow` runs it six times slower, so CI's frames catch it mid-flight.)
+let motion = Animation.smooth(duration: Demo.screen == "slow" ? 2.1 : 0.35)
 
 /// The text box and its round button, as used by the chat and New session. One line of text
 /// is exactly as tall as the button, so the two read as a pair.

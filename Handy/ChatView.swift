@@ -345,7 +345,10 @@ struct ChatView: View {
             }
         }
         .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
-        .task { if Demo.screen == "live" { await demoLive() } }
+        .task {
+            if Demo.screen == "live" { await demoLive() }
+            if Demo.screen == "slow" { await demoSlow() }
+        }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
         .onChange(of: agent?.queued) { reconcile() }
@@ -597,6 +600,29 @@ struct ChatView: View {
 
     /// `-demo live` for CI frames: send a reply, Claude works and stops, replies at the
     /// bottom (followed), then replies again while you're scrolled up (the pill).
+    /// `-demo slow`: one send to an idle session, the way it really arrives (your bubble,
+    /// the message landing, agentd saying busy a beat later, a step, the reply), with the
+    /// animations slowed so each frame shows them part-way.
+    private func demoSlow() async {
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let text = "Run it again, **twice**"
+        await wait(1.5)
+        store.drafts[agentID] = text
+        await wait(1)
+        store.drafts[agentID] = nil
+        send(text)
+        await wait(3)
+        append([Message(id: "d1", role: "user", text: text)])
+        await wait(3)
+        store.demoBusy(true)
+        await wait(3)
+        append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
+        await wait(3)
+        store.demoBusy(false)
+        await wait(1)
+        append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
+    }
+
     private func demoLive() async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         let text = "Run it again, **twice**"
