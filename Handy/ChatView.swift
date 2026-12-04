@@ -76,16 +76,6 @@ struct ChatView: View {
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
-    /// The one place a chat shows status: the machine, its dot and what it's doing
-    /// (online, connecting, offline…), and whether the session is closed.
-    private var subtitle: Text {
-        var t = Text(host.name) + Text("  ")
-            + Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1).foregroundStyle(link.color)
-            + Text(" \(link.label)").foregroundStyle(link == .online ? AnyShapeStyle(.secondary) : AnyShapeStyle(link.color))
-        if agent == nil && positioned { t = t + Text(" · closed") }
-        return t
-    }
-
     /// Claude's replies you haven't seen, for the pill.
     private var unseenReplies: [Message] { unseen.filter { $0.role == "assistant" } }
 
@@ -242,9 +232,27 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .navigationTitle(title)
-        .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // The one place a chat shows status: the machine, its dot and what it's doing
+            // (online, connecting, offline…), and whether the session is closed. A custom
+            // view, since the native subtitle drops the dot and its colour.
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(title).font(.headline).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(host.name)
+                        Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(link.color)
+                            .symbolEffect(.pulse, isActive: link == .connecting)
+                        Text(link.label).foregroundStyle(link == .online ? AnyShapeStyle(.secondary) : AnyShapeStyle(link.color))
+                            .contentTransition(.interpolate)
+                        if agent == nil && positioned { Text("· closed") }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .animation(motion, value: link)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let agent, agent.attach != nil {
