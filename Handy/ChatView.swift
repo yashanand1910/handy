@@ -588,13 +588,17 @@ struct ChatInput: View {
     /// The open queue, floating just above the row it opens from (the strip included), so it
     /// never covers the strip and never moves the input.
     @ViewBuilder private var openQueue: some View {
-        if queueOpen {
-            QueueList(queue: queue, cancel: cancel)
-                .frame(width: 300, alignment: .trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .alignmentGuide(.top) { d in d[.bottom] + gutter }
-                .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
-        }
+        // A zero-height line along the row's top edge; the list hangs upward from it
+        Color.clear.frame(height: 0)
+            .overlay(alignment: .bottomTrailing) {
+                if queueOpen {
+                    QueueList(queue: queue, cancel: cancel)
+                        .frame(width: 300, alignment: .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, gutter)
+                        .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
+                }
+            }
     }
 
     private var replyRow: some View {
@@ -657,13 +661,14 @@ struct QueueList: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Cancel")
                     }
-                    // Clear glass while waiting; blue is for what's been sent
+                    // See-through blue while waiting; solid blue is for what's been sent
                     Text(inlineMarkdown(q.text))
                         .lineLimit(4)
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
                 }
                 .transition(.opacity.combined(with: .scale(0.9, anchor: .trailing)))
             }
