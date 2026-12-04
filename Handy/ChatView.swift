@@ -63,7 +63,7 @@ struct ChatView: View {
     @State private var dragging = false
     /// The queue's bubbles are open over a blurred chat.
     @State private var queueOpen = false
-    /// The status bar plus the title bar, measured from the chat, for the header fade.
+    /// The status bar plus the title bar, measured from the chat (for the open queue's room).
     @State private var headerHeight: CGFloat = 0
     /// The chat's visible height, between the header and the input (less with the keyboard up).
     @State private var room: CGFloat = 400
@@ -140,7 +140,7 @@ struct ChatView: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal)
-                .padding(.top, HeaderFade.overhang + 8) // start below the fade, not under it
+                .padding(.top, 8)
                 // The finished steps join the chat in step with the strip leaving
                 .animation(motion, value: agent?.busy)
                 // Hidden (not the scroll view, so the bars' blur still finds it) until positioned
@@ -188,7 +188,7 @@ struct ChatView: View {
                 g.contentSize.height <= g.containerSize.height // the height between the header and the input
             } action: { _, f in fits = f }
             .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentInsets.top, -g.contentOffset.y, g.contentSize.height] } action: { _, v in
-                if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) fade ends \(v[0] + HeaderFade.overhang) content height \(v[2])") }
+                if Demo.screen != nil { layoutLog.notice("top: header \(v[0]) content starts \(v[1]) content height \(v[2])") }
             }
             // So does tapping the chat (its buttons and links still win)
             .onTapGesture { putInputAway() }
@@ -197,11 +197,11 @@ struct ChatView: View {
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectHidden(true, for: .top) // replaced by HeaderFade
+            // Like Messages: the chat itself blurs away under the bar, progressively, with no
+            // background of its own (the system's soft scroll edge effect)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .onAppear { self.proxy = proxy }
         }
-        .overlay(alignment: .top) { HeaderFade(height: headerHeight) }
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .overlay { if !positioned { ProgressView() } }
         // The open queue blurs the chat behind it; tap the chat to close it
         .overlay {
@@ -966,34 +966,6 @@ struct OutgoingView: View {
     private var tint: Color {
         if case .failed = item.phase { return .red }
         return .accentColor
-    }
-}
-
-/// A soft fade at the top: the chat blurs out under the title and buttons, with no edge.
-struct HeaderFade: View {
-    /// From the screen's top edge to the bottom of the title bar
-    let height: CGFloat
-    /// How far the fade reaches below the title bar
-    static let overhang: CGFloat = 24
-
-    // Full behind the status bar and title (they stay legible), then a short soft fade below,
-    // so the bar never reads as a separate band
-    var body: some View {
-        let total = max(height + Self.overhang, 1)
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(.thinMaterial)
-                .mask {
-                    LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: height / total),
-                                           .init(color: .clear, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-                .frame(height: total)
-            Spacer(minLength: 0)
-        }
-        .ignoresSafeArea(edges: .top)
-        .allowsHitTesting(false)
     }
 }
 
