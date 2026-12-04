@@ -1,0 +1,204 @@
+import SwiftUI
+
+/// Marks where unread messages start.
+struct NewDivider: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.tint).frame(height: 1)
+            Text("New").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            Rectangle().fill(.tint).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct OutgoingView: View {
+    let item: Outgoing
+    let retry: () -> Void
+    let remove: () -> Void
+
+    // Laid out exactly like the message it becomes (same bubble, same margins), so landing
+    // in the transcript swaps one for the other with nothing moving. Only failure adds a line.
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack {
+                Spacer(minLength: 48)
+                UserBubble(text: item.text, tint: tint)
+                    .opacity(item.phase == .sending ? 0.6 : 1)
+                    .animation(motion, value: item.phase)
+            }
+            if case .failed(let why) = item.phase {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+                    Text("Not sent").help(why)
+                    Button("Retry", action: retry)
+                    Button("Delete", role: .destructive, action: remove)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+            }
+        }
+        .contextMenu {
+            if case .failed(let why) = item.phase { Text(why) }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+        }
+    }
+
+    private var tint: Color {
+        if case .failed = item.phase { return .red }
+        return .accentColor
+    }
+}
+
+struct RowView: View {
+    let row: Row
+
+    var body: some View {
+        switch row.role {
+        case "user":
+            HStack {
+                Spacer(minLength: 48)
+                UserBubble(text: row.messages[0].text, tint: .accentColor)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                    }
+            }
+        case "tools":
+            ToolsView(tools: row.messages)
+        default:
+            RichText(text: row.messages[0].text)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                }
+        }
+    }
+}
+
+struct UserBubble: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(inlineMarkdown(text))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// Finished tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow
+/// TaskState everywhere: finished steps are done (grey), whether one or many.
+struct ToolsView: View {
+    let tools: [Message]
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                // A single step has nothing to unfold (not .disabled: that would grey it twice)
+                if tools.count > 1 { withAnimation(motion) { open.toggle() } }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: TaskState.done.symbol).foregroundStyle(TaskState.done.tint)
+                        .frame(width: 14, alignment: .trailing)
+                    Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if tools.count > 1 {
+                        Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(TaskState.done.color)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            if open {
+                // Under the pill's tick and text: same 10pt inset, 14pt column, 6pt gap
+                Timeline(items: TimelineItem.steps(tools, running: false), column: 14, spacing: 6)
+                    .padding(.leading, 10).padding(.top, 2)
+                    .transition(.unfold)
+            }
+        }
+    }
+
+}
+
+/// One step or todo in a Timeline.
+struct TimelineItem: Identifiable {
+    let id: String
+    let text: String
+    let state: TaskState
+
+    /// Tool steps: all done, but the last while it runs.
+    static func steps(_ tools: [Message], running: Bool) -> [TimelineItem] {
+        tools.enumerated().map { i, t in
+            TimelineItem(id: t.id, text: t.text, state: running && i == tools.count - 1 ? .active : .done)
+        }
+    }
+
+    static func todos(_ todos: [Todo]) -> [TimelineItem] {
+        todos.enumerated().map { i, t in TimelineItem(id: "\(i)", text: t.text, state: TaskState(t.status)) }
+    }
+}
+
+/// Steps and todos as a timeline: a marker per item (a green tick when done, a pulsing ring
+/// while active, a hollow circle before it starts) joined by a thin line, then the text.
+struct Timeline: View {
+    let items: [TimelineItem]
+    /// The heading's icon column and its gap to the text: markers sit right-aligned in that
+    /// column and the text starts where the heading's text does.
+    var column: CGFloat = 15
+    var spacing: CGFloat = 8
+    private let glyph: CGFloat = 13 // a caption-size marker
+    private let gap: CGFloat = 9
+    /// Rows slide in from the left one after another, quick and slight, so a long list
+    /// unfolds in place instead of sweeping over what's around it.
+    @State private var revealed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                let last = i == items.count - 1
+                HStack(alignment: .firstTextBaseline, spacing: spacing) {
+                    Image(systemName: item.state.symbol)
+                        .foregroundStyle(item.state.tint)
+                        .symbolEffect(.pulse, isActive: item.state == .active)
+                        .frame(width: column, alignment: .trailing)
+                    Text(item.text)
+                        .foregroundStyle(item.state == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(item.state.color))
+                        .fontWeight(item.state == .active ? .semibold : .regular)
+                        .lineLimit(2)
+                }
+                .font(.caption)
+                .opacity(revealed ? 1 : 0)
+                .offset(x: revealed ? 0 : -8)
+                .animation(.smooth(duration: 0.2).delay(0.03 + min(Double(i) * 0.02, 0.12)), value: revealed)
+                .padding(.bottom, last ? 0 : gap)
+                // The line down to the next marker
+                .background(alignment: .topLeading) {
+                    if !last {
+                        Capsule().fill(.quaternary)
+                            .frame(width: 1.5)
+                            .padding(.top, glyph + 3)
+                            .padding(.bottom, 1)
+                            .padding(.leading, column - glyph / 2 - 0.75) // under the marker's centre
+                    }
+                }
+            }
+        }
+        .animation(motion, value: items.map(\.state))
+        .onAppear { revealed = true }
+    }
+}
+
+extension AnyTransition {
+    /// For a list that unfolds: its rows animate themselves in (Timeline); going away is a
+    /// quick fade.
+    static var unfold: AnyTransition {
+        .asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+}

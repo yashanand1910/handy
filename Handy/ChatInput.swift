@@ -1,0 +1,377 @@
+import SwiftUI
+
+/// The floating input: the current task latched on top, then the reply box. Its own view,
+/// so typing only redraws the input, never the chat.
+struct ChatInput: View {
+    @Environment(Store.self) private var store
+    let agentID: String
+    let agent: Agent?
+    /// What's running now, shown in the strip until it's done.
+    let steps: [Message]
+    let queue: [Queued]
+    let asks: Asks?
+    /// The chat's visible height above the input: the open queue fits in it, scrolling beyond
+    let room: CGFloat
+    let host: Host
+    let link: Reach
+    let error: String?
+    @Binding var collapsed: Bool
+    @Binding var typing: Bool
+    @Binding var stripOpen: Bool
+    @Binding var queueOpen: Bool
+    let send: (String) -> Void
+    let stop: () -> Void
+    let cancel: (Queued) -> Void
+    let permit: (Choice) -> Void
+    /// Your picks in the answer card: question -> chosen options
+    @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
+    /// The message whose choices you hid
+    @State private var hidden: String?
+    @State private var queueHeight: CGFloat = 0
+    /// A reply you just queued, warping from the reply box into the clock.
+    @State private var flying: Flight?
+    @Namespace private var flight
+
+    struct Flight: Equatable {
+        let id = UUID()
+        let text: String
+        var landed = false
+    }
+
+    private var canSend: Bool { link == .online }
+    private var draft: Binding<String> {
+        Binding(get: { store.drafts[agentID] ?? "" },
+                set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
+    }
+    private var placeholder: String {
+        if agent == nil { return "Reply to resume" }
+        return agent?.busy == true ? "Queue a reply" : "Reply"
+    }
+
+    var body: some View {
+        GlassEffectContainer(spacing: gutter) {
+            VStack(spacing: gutter) {
+                // The current task, with the queue beside it (above the send button)
+                if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                    HStack(spacing: gutter) {
+                        ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
+                        if !queue.isEmpty { queueButton }
+                    }
+                    .overlay(alignment: .topTrailing) { openQueue }
+                    .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                } else if !queue.isEmpty {
+                    HStack { Spacer(); queueButton }
+                        .overlay(alignment: .topTrailing) { openQueue }
+                }
+                // Claude is waiting for permission: its choices, one tap
+                if let choices = agent?.permit, !choices.isEmpty, canSend {
+                    PermitRow(choices: choices, permit: permit)
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                }
+                // Claude's last message asks something: its choices
+                if let asks = shownAsks {
+                    AnswerCard(asks: asks, picks: $picks, dismiss: { withAnimation(motion) { hidden = asks.message } })
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
+                }
+                // The machine's state lives in the header only; here, sending just locks
+                if let error {
+                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if collapsed { collapsedPill } else { replyRow }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, gutter)
+        }
+        // A reply being queued, above the glass
+        .overlay { if let flying { ghost(flying) } }
+        .onChange(of: queue.count) { old, new in
+            if new > old, let q = queue.last, q.sending { launch(q.text) }
+        }
+        // The queue's count, on the clock's corner and above its glass
+        .overlayPreferenceValue(BadgeAnchor.self) { anchor in
+            GeometryReader { g in
+                if let anchor, !queue.isEmpty {
+                    Text("\(queue.count)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        // Glass itself, so it's drawn in the glass layer too, and after the clock:
+                        // on a device a plain badge still ended up under the clock's glass
+                        .glassEffect(.regular.tint(.accentColor), in: Capsule())
+                        .position(g[anchor])
+                        .offset(x: -3, y: 3)
+                        .allowsHitTesting(false)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
+        .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
+        .animation(motion, value: agent?.busy)
+        .animation(motion, value: agent?.permit)
+        .animation(motion, value: shownAsks)
+        .animation(motion, value: collapsed)
+        .animation(motion, value: queue)
+        .animation(motion, value: canSend)
+    }
+
+    /// The queue: a clock with its count as a badge; tap to open its bubbles.
+    private var queueButton: some View {
+        let line = MarkdownEditor.lineHeight
+        return Button {
+            withAnimation(.snappy(duration: 0.22)) { queueOpen.toggle() }
+        } label: {
+            // The glass is fixed to the clock's own square, so the clock always sits dead
+            // centre. Catching a reply is the clock's bounce and the badge's roll; scaling the
+            // glass made it bulge into the strip's glass and drift off the clock.
+            Image(systemName: "clock")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .symbolEffect(.bounce, value: queue.count)
+                .frame(width: line, height: line)
+                .contentShape(Circle())
+                .glassEffect(.regular.interactive(), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .matchedGeometryEffect(id: "clock", in: flight, isSource: true)
+        // The count badge is drawn outside the glass container (see body): glass draws over
+        // anything layered inside it. This marks where it goes.
+        .anchorPreference(key: BadgeAnchor.self, value: .topTrailing) { $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(queue.count) queued")
+    }
+
+    /// The open queue, floating just above the row it opens from (the strip included), so it
+    /// never covers the strip and never moves the input.
+    @ViewBuilder private var openQueue: some View {
+        // A zero-height line along the row's top edge; the list hangs upward from it
+        Color.clear.frame(height: 0)
+            .overlay(alignment: .bottomTrailing) {
+                if queueOpen {
+                    // As tall as it needs, up to the room above (less with the keyboard up);
+                    // past that it scrolls, opening at the newest (nearest the button)
+                    ScrollView {
+                        QueueList(queue: queue, cancel: cancel)
+                            .frame(width: 300, alignment: .trailing)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.bottom)
+                    .frame(width: 300, height: max(0, min(queueHeight, room - 2 * gutter)))
+                    .padding(.bottom, gutter)
+                    .transition(.opacity.combined(with: .scale(0.85, anchor: .bottomTrailing)))
+                }
+            }
+    }
+
+    /// The answer card, unless you hid it, put the input away, or Claude is busy again.
+    private var shownAsks: Asks? {
+        guard let asks, !asks.questions.isEmpty, asks.message != hidden, !collapsed, agent?.busy != true else { return nil }
+        return asks
+    }
+
+    private var replyRow: some View {
+        // Your picks first, then whatever you typed
+        let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let picked = shownAsks?.reply(picks) ?? ""
+        let text = [picked, typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
+                        enabled: canSend && !text.isEmpty,
+                        label: agent?.busy == true ? "Queue" : "Send",
+                        action: {
+                            draft.wrappedValue = ""
+                            picks = [:]
+                            send(text)
+                        },
+                        icon: {
+                            Image(systemName: canSend ? (agent?.busy == true ? "text.append" : "arrow.up") : "lock.fill")
+                                .contentTransition(.symbolEffect(.replace))
+                        })
+            .matchedGeometryEffect(id: "box", in: flight, isSource: true)
+            .transition(.blurReplace)
+    }
+
+    /// Queuing a reply: a see-through copy lifts off the box and shrinks into the clock,
+    /// which pops as it lands. Only for what you just queued here.
+    private func launch(_ text: String) {
+        let f = Flight(text: text)
+        flying = f
+        // Next pass: the clock exists by then (it appears with the first queued reply)
+        DispatchQueue.main.async {
+            withAnimation(.smooth(duration: 0.4)) { flying?.landed = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if flying?.id == f.id { flying = nil }
+        }
+    }
+
+    private func ghost(_ f: Flight) -> some View {
+        Text(inlineMarkdown(f.text))
+            .lineLimit(1)
+            .minimumScaleFactor(0.2)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: f.landed ? .center : .leading)
+            .background(Color.accentColor.opacity(0.18), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
+            .matchedGeometryEffect(id: f.landed ? "clock" : "box", in: flight, properties: .frame, isSource: false)
+            .opacity(f.landed ? 0 : 1)
+            .allowsHitTesting(false)
+    }
+
+    /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
+    private var collapsedPill: some View {
+        Button {
+            collapsed = false
+            typing = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.up")
+                Text(draft.wrappedValue.isEmpty ? placeholder : draft.wrappedValue).lineLimit(1)
+                    .foregroundStyle(draft.wrappedValue.isEmpty ? .secondary : .primary)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .transition(.blurReplace)
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
+            if g.translation.height < -20 { collapsed = false; typing = true }
+        })
+    }
+}
+
+/// Where the queue's count badge goes: the clock's top-right corner.
+struct BadgeAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGPoint>? = nil
+    static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) { value = value ?? nextValue() }
+}
+
+/// The open queue: each waiting reply as a bubble, cancelled with its ×.
+struct QueueList: View {
+    let queue: [Queued]
+    let cancel: (Queued) -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: gutter) {
+            ForEach(queue) { q in
+                HStack(spacing: 8) {
+                    if q.sending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button { cancel(q) } label: {
+                            Image(systemName: "xmark.circle.fill").font(.title3)
+                                .symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Cancel")
+                    }
+                    // The same bubble as a sent message
+                    UserBubble(text: q.text, tint: .accentColor)
+                        .lineLimit(4)
+                        .contextMenu {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }
+                            if !q.sending {
+                                Button("Cancel", systemImage: "xmark.circle", role: .destructive) { cancel(q) }
+                            }
+                        }
+                }
+                // Quick and slight: in from the right, out the same way (cancelled or sent)
+                .transition(.scale(0.85, anchor: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: queue)
+    }
+}
+
+/// The current turn, latched onto the input: what Claude is doing, progress, and Stop. Tap
+/// it for the steps so far and the todo list.
+struct ActivityStrip: View {
+    let agent: Agent
+    let steps: [Message]
+    @Binding var open: Bool
+    let canStop: Bool
+    let stop: () -> Void
+
+    private var todos: [Todo] { agent.todos ?? [] }
+    private var waiting: Bool { agent.status == "waiting" }
+    private var expandable: Bool { !steps.isEmpty || !todos.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if expandable { withAnimation(motion) { open.toggle() } }
+                } label: {
+                    HStack(spacing: 10) {
+                        Group {
+                            if waiting {
+                                Image(systemName: "hand.raised.fill")
+                                    .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
+                            } else if agent.busy {
+                                Image(systemName: "sparkle").symbolEffect(.breathe)
+                            } else {
+                                Image(systemName: "checklist")
+                            }
+                        }
+                        .foregroundStyle(waiting ? TaskState.attention.color : agent.busy ? TaskState.active.color : TaskState.done.color)
+                        .font(.body.weight(.semibold))
+                        .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(waiting ? "Needs you" : agent.busy ? "Working" : "Todo")
+                                .font(.subheadline.weight(.semibold))
+                            if let a = agent.activity ?? steps.last?.text, !a.isEmpty {
+                                Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .contentTransition(.interpolate)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        HStack(spacing: 4) {
+                            if agent.total > 0 {
+                                Text("\(agent.done)/\(agent.total)").font(.caption.monospacedDigit().weight(.semibold))
+                            }
+                            if expandable {
+                                Image(systemName: "chevron.up").font(.caption2.weight(.bold))
+                                    .rotationEffect(.degrees(open ? 180 : 0))
+                            }
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(expandable ? "Shows the steps and todos" : ""))
+                if agent.busy {
+                    Button(action: stop) {
+                        Image(systemName: "stop.fill").font(.caption).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .disabled(!canStop)
+                    .accessibilityLabel("Stop")
+                }
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: agent.busy), column: 22, spacing: 10) }
+                    if !steps.isEmpty && !todos.isEmpty { Divider() }
+                    if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos), column: 22, spacing: 10) }
+                }
+                .transition(.unfold)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
+                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .animation(motion, value: agent.activity)
+        .animation(motion, value: agent.done)
+        .animation(motion, value: steps.count)
+        .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
+    }
+}

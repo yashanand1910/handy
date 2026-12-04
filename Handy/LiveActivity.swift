@@ -3,7 +3,7 @@ import Foundation
 
 /// Hands agentd the tokens it needs to drive the Live Activity: the app-wide push-to-start
 /// token (to every machine) and each running activity's update token (to its own machine).
-/// Runs until cancelled; AgentsView restarts it when the machine list changes.
+/// Runs until cancelled; the store restarts it when the machines that are online change.
 enum LiveActivity {
     static func register(_ hosts: [Host]) async {
         await withTaskGroup(of: Void.self) { group in

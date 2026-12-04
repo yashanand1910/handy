@@ -1,3 +1,3 @@
-- **Answer without typing:** when Claude's last message asks you something, each question shows its choices above the reply box. Pick one per question (several where it says "pick any"), then send. Anything you type goes along with your picks
-- **Permission prompts have buttons:** when Claude waits for permission, its own choices (allow, always allow, reject) appear above the reply box
-- **Notification previews should finally work:** the preview crashed at launch because a system framework it needs wasn't linked
+- **Smoother turns:** when a message arrives as the task strip leaves (or you hit Stop), the chat makes one scroll instead of several fighting each other
+- **Answer card** shows three questions without clipping
+- Tidier inside: the chat screen is split into smaller files, and the Live Activity is registered from one place

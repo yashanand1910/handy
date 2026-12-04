@@ -126,9 +126,6 @@ struct AgentsView: View {
                 await store.refresh()
                 recent = await store.history(limit: 20)
             }
-            .task(id: store.hosts.filter(\.online).map(\.name)) {
-                await LiveActivity.register(store.hosts.filter(\.online))
-            }
             .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
             .onChange(of: store.opening) {
                 if let r = store.opening {

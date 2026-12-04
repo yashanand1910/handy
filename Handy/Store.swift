@@ -32,7 +32,7 @@ enum Reach: Equatable {
 /// app is in front. The last known state is saved, so the app opens instantly with it.
 @MainActor @Observable
 final class Store {
-    private(set) var hosts: [Host]
+    private(set) var hosts: [Host] { didSet { registerLiveActivity() } }
     private(set) var states: [String: HostState]
     /// Each opened chat's messages, so reopening one shows them at once.
     var messages: [String: [Message]] = [:]
@@ -84,6 +84,21 @@ final class Store {
             Task { @MainActor in self?.internet = up }
         }
         monitor.start(queue: .main)
+        registerLiveActivity()
+    }
+
+    /// Hands agentd the Live Activity tokens, for the machines that are online. Owned here,
+    /// not by a screen: when agentd starts the activity, iOS wakes the app in the background
+    /// only to deliver its update token, and no screen loads then.
+    @ObservationIgnored private var activityTask: Task<Void, Never>?
+    @ObservationIgnored private var activityHosts: [String] = []
+
+    private func registerLiveActivity() {
+        let online = hosts.filter(\.online)
+        guard Demo.screen == nil, online.map(\.name) != activityHosts else { return }
+        activityHosts = online.map(\.name)
+        activityTask?.cancel()
+        activityTask = online.isEmpty ? nil : Task { await LiveActivity.register(online) }
     }
 
     func link(_ host: Host) -> Reach {

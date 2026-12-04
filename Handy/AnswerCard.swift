@@ -15,7 +15,7 @@ struct AnswerCard: View {
             questions
             ScrollView { questions }.scrollIndicators(.hidden)
         }
-        .frame(maxHeight: 260)
+        .frame(maxHeight: 340)
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 12)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sensoryFeedback(.selection, trigger: picks)
