@@ -1,2 +1,5 @@
+- **New session opens the right chat:** starting one from the app opens that session, never another busy one in the same project
+- **A short chat starts below the header** instead of under its blur
+- **No "1 new" pill when the reply is already on screen**
 - **What's new shows each change once:** builds that shipped with repeated notes are merged
 - Fixed: the queue's count badge sat behind the clock
