@@ -102,7 +102,8 @@ struct AgentsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Sessions") // the back button's label; not shown here
-            .toolbar(removing: .title)
+            .navigationBarTitleDisplayMode(.inline) // no large title...
+            .toolbar(removing: .title)              // ...and no small one
             .navigationDestination(for: Route.self) { ChatView(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
