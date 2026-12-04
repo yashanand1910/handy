@@ -106,6 +106,8 @@ jobs:
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"
             done
           done
+          xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
+          tail -60 shots/layout.log
       - uses: actions/upload-artifact@v4
         with:
           name: screens

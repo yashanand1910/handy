@@ -95,6 +95,7 @@ struct ChatView: View {
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10)
             } action: { _, edges in
+                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView)")
                 belowView = edges.belowView
                 if atBottom != edges.bottom { atBottom = edges.bottom }
                 if edges.bottom { markSeen() }
@@ -145,17 +146,13 @@ struct ChatView: View {
             // The input (or keyboard) grew: if that's all that pushed the end out of view, you
             // were at the bottom, so stay there.
             .onChange(of: keyboard.overlap) { old, new in
+                layoutLog.notice("overlap \(old) -> \(new), atBottom \(atBottom), below \(belowView)")
                 if atBottom || belowView <= max(0, new - old) + 60 {
                     withAnimation { scroll.scrollTo(edge: .bottom) }
                 }
             }
         }
         .background(KeyboardAccessory(frame: keyboard, content: inputBar.environment(store)))
-        .overlay(alignment: .top) {
-            if Demo.screen != nil { // CI screenshots: what the layout sees
-                Text("kb \(Int(keyboard.keyboard)) bar \(Int(keyboard.bar)) below \(Int(belowView)) bottom \(atBottom ? "y" : "n")")
-                    .font(.caption.monospaced()).padding(4).background(.yellow)
-            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

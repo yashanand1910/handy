@@ -1,5 +1,9 @@
+import OSLog
 import SwiftUI
 import UIKit
+
+/// Layout numbers for CI (demo mode): `log show --predicate 'subsystem == "dev.yashanand.handy"'`.
+let layoutLog = Logger(subsystem: "dev.yashanand.handy", category: "layout")
 
 /// Shows SwiftUI content as the screen's keyboard accessory, the way Messages hosts its input
 /// bar: it sits at the bottom when the keyboard is down, rides on top of the keyboard when
@@ -62,7 +66,10 @@ final class AccessoryHost: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
-            DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() }
+            DispatchQueue.main.async { [weak self] in
+                let ok = self?.becomeFirstResponder() ?? false
+                layoutLog.notice("host first responder \(ok)")
+            }
         }
     }
 
@@ -112,6 +119,7 @@ final class AccessoryBar: UIView {
     /// The SwiftUI content's laid-out height, reported from inside SwiftUI.
     var contentHeight: CGFloat = 0 {
         didSet {
+            layoutLog.notice("bar content height \(self.contentHeight) safe \(self.safeAreaInsets.bottom) frame \(self.frame.debugDescription)")
             guard abs(contentHeight - oldValue) > 0.5 else { return }
             invalidateIntrinsicContentSize()
             report()
@@ -125,6 +133,11 @@ final class AccessoryBar: UIView {
     private func report() {
         let total = ceil(contentHeight) + safeAreaInsets.bottom
         DispatchQueue.main.async { [weak self] in self?.onHeight?(total) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutLog.notice("bar layout frame \(self.frame.debugDescription) window \(self.window != nil)")
     }
 
     override func safeAreaInsetsDidChange() {
@@ -141,14 +154,17 @@ final class KeyboardFrame {
     /// The keyboard's top, from keyboard notifications (includes the input when it's up).
     var keyboard: CGFloat = 0
     /// The input's own height, reported by the bar: what's covered when the keyboard is down.
-    var bar: CGFloat = 0
+    var bar: CGFloat = 0 { didSet { layoutLog.notice("frame.bar \(self.bar)") } }
     var overlap: CGFloat { max(keyboard, bar) }
 
     init() {
         NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
             guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let screen = UIScreen.main.bounds.height
-            MainActor.assumeIsolated { self?.keyboard = max(0, screen - end.minY) }
+            MainActor.assumeIsolated {
+                self?.keyboard = max(0, screen - end.minY)
+                layoutLog.notice("keyboard frame \(end.debugDescription)")
+            }
         }
     }
 }
