@@ -1,3 +1,3 @@
 - **The chat knows where its end is:** it measured the bottom 200pt too high, so "N new" stuck after you'd read the replies, the arrow showed at the end, and following new messages broke while Claude worked. Fixed at the root
-- Tapping "N new" takes you to the replies and marks them read; with nothing new, the arrow takes you to the bottom
+- Tapping "N new" takes you to the replies and marks them read, without being pulled back down; with nothing new, the arrow takes you to the bottom
 - Fixed: tapping the task strip could jump you to the end of the chat

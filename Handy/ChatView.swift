@@ -53,6 +53,9 @@ struct ChatView: View {
     /// The end of the chat is on screen right now, measured (atBottom is what you intend:
     /// following; this is what's true). The bubble shows whenever it isn't.
     @State private var nearBottom = true
+    /// The chat is scrolling you somewhere itself (to the first new reply): following the
+    /// end waits until it lands, or it would pull you straight back down.
+    @State private var jumping = false
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
@@ -158,6 +161,7 @@ struct ChatView: View {
                 layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom) at \(Date().timeIntervalSince1970)")
                 if flush != edges.flush { flush = edges.flush }
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
+                if jumping { return }
                 if edges.bottom {
                     if !atBottom { atBottom = true }
                     markSeen()
@@ -215,14 +219,12 @@ struct ChatView: View {
                     Button {
                         if let id = unseenReplies.first?.id {
                             // Taking you to them is reading them
-                            withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
+                            jump(to: id)
                             markSeen()
                         } else {
                             atBottom = true
                             toBottom(animated: true)
                         }
-                        // Once it lands, follow the end only if you're actually at it
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { atBottom = nearBottom }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.down")
@@ -361,6 +363,18 @@ struct ChatView: View {
             if fits { atBottom = true }
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
             if atBottom { markSeen() }
+        }
+    }
+
+    /// Scrolls you to a message, holding off following until it lands; then follows the end
+    /// only if that's where you are.
+    private func jump(to id: String) {
+        jumping = true
+        atBottom = false
+        withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            jumping = false
+            atBottom = nearBottom
         }
     }
 
@@ -548,8 +562,7 @@ struct ChatView: View {
         await wait(0.5)
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
         await wait(1.5)
-        atBottom = false
-        withAnimation { proxy?.scrollTo(rows.first?.id ?? "end", anchor: .top) }
+        jump(to: rows.first?.id ?? "end")
         await wait(1)
         append([Message(id: "d5", role: "assistant", text: "Also tidied the test helper.")])
     }
