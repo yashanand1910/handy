@@ -178,7 +178,7 @@ final class Store {
             for await (name, u) in group {
                 if let u, usage[name] != u { usage[name] = u; changed = true }
             }
-            if changed { WidgetCenter.shared.reloadTimelines(ofKind: "dev.yashanand.handy.usage") }
+            if changed { WidgetCenter.shared.reloadAllTimelines() } // the lock-screen usage widgets
         }
     }
 

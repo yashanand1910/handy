@@ -129,7 +129,9 @@ struct UsageWidgetDemo: View {
                     UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today)
                         .frame(width: 160, height: 72)
                         .foregroundStyle(.white)
-                    Color.clear.frame(width: 160, height: 72)
+                    UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today, ringsOnly: true)
+                        .frame(width: 160, height: 72)
+                        .foregroundStyle(.white)
                 }
                 Spacer()
             }

@@ -9,6 +9,20 @@ struct HandyWidgets: WidgetBundle {
         AgentsLiveActivity()
         OpenHandyControl()
         UsageWidget()
+        LimitsWidget()
+    }
+}
+
+/// Just the limit rings, bigger: the same slot without the token count.
+struct LimitsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: UsageEntry.limitsKind, provider: UsageProvider()) { entry in
+            UsageWidgetView(limits: entry.limits, today: entry.today, ringsOnly: true)
+                .containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("Claude limits")
+        .description("Your 5-hour and weekly limits as large rings.")
+        .supportedFamilies([.accessoryRectangular])
     }
 }
 
@@ -27,6 +41,7 @@ struct UsageWidget: Widget {
 
 struct UsageEntry: TimelineEntry {
     static let kind = "dev.yashanand.handy.usage"
+    static let limitsKind = "dev.yashanand.handy.limits"
     let date: Date
     let limits: [Usage.Limit]
     let today: Int?

@@ -5,8 +5,11 @@ import SwiftUI
 struct UsageWidgetView: View {
     let limits: [Usage.Limit]
     let today: Int?
+    /// Rings only, bigger (the "Claude limits" widget)
+    var ringsOnly = false
 
     var body: some View {
+        let ring: CGFloat = ringsOnly ? 44 : 28
         if limits.isEmpty && today == nil {
             VStack(alignment: .leading, spacing: 2) {
                 Label("Handy", systemImage: "smallcircle.filled.circle").font(.caption.weight(.semibold))
@@ -14,25 +17,26 @@ struct UsageWidgetView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .center, spacing: 4) {
+            HStack(alignment: .center, spacing: ringsOnly ? 0 : 4) {
                 ForEach(limits.prefix(3), id: \.label) { l in
                     VStack(spacing: 2) {
                         ZStack {
-                            Circle().stroke(.secondary.opacity(0.35), lineWidth: 3)
+                            Circle().stroke(.secondary.opacity(0.35), lineWidth: ringsOnly ? 4.5 : 3)
                             Circle().trim(from: 0, to: min(l.percent / 100, 1))
-                                .stroke(.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .stroke(.primary, style: StrokeStyle(lineWidth: ringsOnly ? 4.5 : 3, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             Text("\(Int(l.percent.rounded()))")
-                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .font(.system(size: ringsOnly ? 16 : 11, weight: .semibold).monospacedDigit())
                                 .minimumScaleFactor(0.7)
                         }
-                        .frame(width: 28, height: 28)
-                        Text(shortLabel(l.label)).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                        .frame(width: ring, height: ring)
+                        Text(shortLabel(l.label)).font(.system(size: ringsOnly ? 11 : 9, weight: .medium)).lineLimit(1)
                     }
-                    .frame(width: 32)
+                    .frame(width: ringsOnly ? nil : 32)
+                    .frame(maxWidth: ringsOnly ? .infinity : nil)
                 }
-                Spacer(minLength: 0)
-                if let today {
+                if !ringsOnly { Spacer(minLength: 0) }
+                if let today, !ringsOnly {
                     VStack(alignment: .trailing, spacing: 0) {
                         // Never wraps: the rings give way first
                         Text(tokens(today)).font(.system(size: 15, weight: .semibold).monospacedDigit())
