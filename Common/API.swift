@@ -51,6 +51,16 @@ struct Past: Codable, Hashable, Identifiable {
     var repo: String { (cwd as NSString).lastPathComponent }
 }
 
+/// A model a new session can start on (GET /models).
+struct Model: Codable, Hashable, Identifiable {
+    let value: String // default, opus, fable, sonnet, haiku, or a full id
+    let name: String
+    let description: String
+    var id: String { value }
+    /// The current models go first; the rest are older versions.
+    var isAlias: Bool { !value.hasPrefix("claude-") }
+}
+
 /// A machine's Claude usage (GET /usage): its account's plan limits, and its own tokens.
 struct Usage: Codable, Hashable {
     struct Limit: Codable, Hashable {
@@ -170,14 +180,16 @@ struct API {
         return try JSONDecoder().decode([Past].self, from: await call(path, timeout: 20))
     }
 
+    func models() async throws -> [Model] { try JSONDecoder().decode([Model].self, from: await call("/models", timeout: 15)) }
+
     func usage() async throws -> Usage { try JSONDecoder().decode(Usage.self, from: await call("/usage", timeout: 20)) }
 
     func releases() async throws -> [Release] { try JSONDecoder().decode([Release].self, from: await call("/releases", timeout: 20)) }
 
     /// Starts a session and returns its id, or nil if Claude was slow to start (or agentd predates ids).
     /// Opening nvim and Claude can take most of a minute.
-    func start(repo: String, prompt: String) async throws -> String? {
-        let data = try await call("/new", ["Repo": repo, "Prompt": prompt], timeout: 90)
+    func start(repo: String, prompt: String, model: String = "default") async throws -> String? {
+        let data = try await call("/new", ["Repo": repo, "Prompt": prompt, "Model": model], timeout: 90)
         let id = (try? JSONDecoder().decode([String: String].self, from: data))?["id"] ?? ""
         return id.isEmpty ? nil : id
     }

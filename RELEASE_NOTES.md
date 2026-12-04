@@ -1,3 +1,2 @@
-- **Queued replies look like messages:** the same blue bubbles, popping in and out quickly and subtly as you queue, send or cancel
-- **Long-press any of your messages** (sent or queued) to copy it; queued ones can be cancelled there too
-- **Live Activity shows the steps** when one session is running alone
+- **Pick the model for a new session:** a model menu above the prompt (Default, Opus, Fable, Sonnet, Haiku, and older versions), remembered for next time
+- **Queued replies look like messages**, with quick, subtle motion; long-press any of your messages to copy it

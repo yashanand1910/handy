@@ -71,6 +71,9 @@ struct ProjectView: View {
     @State private var typing = false
     @State private var starting = false
     @State private var error: String?
+    @State private var models: [Model] = []
+    /// The model new sessions start on; remembered across sessions
+    @AppStorage("model") private var model = "default"
 
     /// Starting needs the machine healthy, like sending
     private var online: Bool { store.link(repo.host) == .online }
@@ -103,14 +106,51 @@ struct ProjectView: View {
         .navigationTitle(repo.name)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            ReplyBox(text: $prompt, focused: $typing, placeholder: "New session in \(repo.name)",
-                     enabled: online && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
-                     label: "Start", action: { Task { await start() } }) {
-                if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
+            VStack(alignment: .leading, spacing: gutter) {
+                modelMenu
+                ReplyBox(text: $prompt, focused: $typing, placeholder: "New session in \(repo.name)",
+                         enabled: online && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
+                         label: "Start", action: { Task { await start() } }) {
+                    if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
+                }
             }
             .padding(.horizontal).padding(.bottom, 8)
         }
         .task { past = await store.history(cwd: repo.path, on: repo.host).map(\.1) }
+        .task { models = (try? await API(host: repo.host).models()) ?? [] }
+    }
+
+    /// Which model the session starts on: the current ones up top, older versions tucked away.
+    private var modelMenu: some View {
+        let current = models.first { $0.value == model }
+        return Menu {
+            Picker("Model", selection: $model) {
+                ForEach(models.filter(\.isAlias)) { m in
+                    Text(m.name).tag(m.value)
+                }
+            }
+            let older = models.filter { !$0.isAlias }
+            if !older.isEmpty {
+                Menu("Older versions") {
+                    Picker("Older versions", selection: $model) {
+                        ForEach(older) { m in Text(m.name).tag(m.value) }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "cpu")
+                Text(current.map { $0.value == "default" && !$0.description.isEmpty ? "Default · \($0.description)" : $0.name } ?? "Default")
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .disabled(models.isEmpty)
+        .accessibilityLabel("Model")
     }
 
     private func open(_ r: Route) {
@@ -122,7 +162,7 @@ struct ProjectView: View {
         starting = true
         defer { starting = false }
         do {
-            let id = try await API(host: repo.host).start(repo: repo.path, prompt: prompt)
+            let id = try await API(host: repo.host).start(repo: repo.path, prompt: prompt, model: model)
             let title = prompt
             prompt = ""
             await store.refresh()
