@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,6 +57,8 @@ var usageCache struct {
 type fileUsage struct {
 	mod     time.Time
 	size    int64
+	offset  int64           // bytes counted so far: a growing transcript costs only its new lines
+	counted map[string]bool // a reply is written as several lines with the same message id
 	project string
 	days    map[string]int
 	models  map[string]map[string]int // day -> model -> tokens
@@ -156,10 +160,16 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 			continue
 		}
 		seen[p] = true
-		if f, ok := usageCache.files[p]; ok && f.mod.Equal(st.ModTime()) && f.size == st.Size() {
+		f, ok := usageCache.files[p]
+		if ok && f.mod.Equal(st.ModTime()) && f.size == st.Size() {
 			continue
 		}
-		usageCache.files[p] = countFile(p, st)
+		if !ok || st.Size() < f.offset { // new, or rewritten: start over
+			f = fileUsage{days: map[string]int{}, models: map[string]map[string]int{}, counted: map[string]bool{}}
+		}
+		f.count(p)
+		f.mod, f.size = st.ModTime(), st.Size()
+		usageCache.files[p] = f
 	}
 	for p := range usageCache.files {
 		if !seen[p] {
@@ -172,7 +182,7 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 		for day, n := range f.days {
 			byDay[day] += n
 			if day >= since.Format("2006-01-02") {
-				byProject[f.project] += n
+				byProject[cmp.Or(f.project, "other")] += n
 			}
 		}
 		for day, m := range f.models {
@@ -191,18 +201,21 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 	return days, ranked(byModel), ranked(byProject)
 }
 
-func countFile(path string, st os.FileInfo) fileUsage {
-	f := fileUsage{mod: st.ModTime(), size: st.Size(), days: map[string]int{}, models: map[string]map[string]int{}}
+// count adds the transcript's complete lines after f.offset.
+func (f *fileUsage) count(path string) {
 	file, err := os.Open(path)
 	if err != nil {
-		return f
+		return
 	}
 	defer file.Close()
-	counted := map[string]bool{} // a reply is written in several lines with the same message id
-	sc := bufio.NewScanner(file)
-	sc.Buffer(make([]byte, 1<<20), 64<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
+	file.Seek(f.offset, io.SeekStart)
+	r := bufio.NewReaderSize(file, 1<<20)
+	for {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			break // a partial last line waits for the rest
+		}
+		f.offset += int64(len(line))
 		if !bytes.Contains(line, []byte(`"usage"`)) {
 			continue
 		}
@@ -220,10 +233,10 @@ func countFile(path string, st os.FileInfo) fileUsage {
 				} `json:"usage"`
 			} `json:"message"`
 		}
-		if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.Message.ID == "" || counted[e.Message.ID] {
+		if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.Message.ID == "" || f.counted[e.Message.ID] {
 			continue
 		}
-		counted[e.Message.ID] = true
+		f.counted[e.Message.ID] = true
 		if f.project == "" && e.Cwd != "" {
 			f.project = filepath.Base(e.Cwd)
 		}
@@ -238,10 +251,6 @@ func countFile(path string, st os.FileInfo) fileUsage {
 		}
 		f.models[day][modelName(e.Message.Model)] += n
 	}
-	if f.project == "" {
-		f.project = "other"
-	}
-	return f
 }
 
 // modelName turns "claude-opus-5-5" into "Opus 5.5".

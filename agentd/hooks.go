@@ -75,6 +75,7 @@ func (d *daemon) handleHook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad hook event", http.StatusBadRequest)
 		return
 	}
+	defer scanCache.expire() // a hook means the status changed: show it at once
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if e.Event == "SessionEnd" {

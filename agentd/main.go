@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -70,14 +71,41 @@ func main() {
 	auth := func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			noteUnauthorized(r)
 			http.Error(w, "bad token", http.StatusUnauthorized)
 			return
 		}
 		noteClient(r.UserAgent())
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // replies and hook events are small
 		mux.ServeHTTP(w, r)
 	}
 	log.Printf("agentd %q on %s", name, *addr)
-	log.Fatal(http.ListenAndServe(*addr, http.HandlerFunc(auth)))
+	// No write timeout: /events streams for as long as the app is open
+	srv := &http.Server{Addr: *addr, Handler: http.HandlerFunc(auth), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	log.Fatal(srv.ListenAndServe())
+}
+
+// noteUnauthorized logs requests with a wrong token, at most once a minute (the hostname is
+// public, so strangers will knock). It never locks anyone out: that would let them lock
+// you out.
+var unauthorized struct {
+	sync.Mutex
+	n      int
+	logged time.Time
+}
+
+func noteUnauthorized(r *http.Request) {
+	unauthorized.Lock()
+	defer unauthorized.Unlock()
+	unauthorized.n++
+	if time.Since(unauthorized.logged) > time.Minute {
+		from := r.Header.Get("CF-Connecting-IP") // set by Cloudflare; empty for local requests
+		if from == "" {
+			from = r.RemoteAddr
+		}
+		log.Printf("unauthorized: %d request(s) with a wrong token, last %s %s from %s", unauthorized.n, r.Method, r.URL.Path, from)
+		unauthorized.n, unauthorized.logged = 0, time.Now()
+	}
 }
 
 // noteClient logs each app build the first time it connects ("Handy/23 CFNetwork/...").

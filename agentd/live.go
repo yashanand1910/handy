@@ -69,28 +69,30 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	session, after := r.URL.Query().Get("session"), r.URL.Query().Get("after")
 
-	var lastState, lastOld []byte
+	var lastKey []byte
+	opened := false // the session's first page has gone out
 	beat := time.Now()
 	tick := time.NewTicker(700 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		sent := false
-		emit := func(event string, v any, last *[]byte) {
-			b, _ := json.Marshal(v)
-			if !bytes.Equal(b, *last) {
-				fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
-				*last, sent = b, true
+		st := d.state()
+		// A working session's transcript time ticks every second; alone, that isn't news
+		// (the app shows its activity, not its time). Everything else is.
+		key := st
+		key.Sessions = make([]Agent, len(st.Sessions))
+		for i, a := range st.Sessions {
+			if a.Status != "idle" {
+				a.Updated = 0
 			}
+			key.Sessions[i] = a
 		}
-		emit("state", HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()}, &lastState)
-		if session != "" && !r.URL.Query().Has("after") {
-			// Build 16 and older: the whole recent list each time
-			b, _ := json.Marshal(tail(readTranscript(session).messages, 300))
-			if !bytes.Equal(b, lastOld) {
-				fmt.Fprintf(w, "event: messages\ndata: %s\n\n", b)
-				lastOld, sent = b, true
-			}
-		} else if session != "" {
+		if k, _ := json.Marshal(key); !bytes.Equal(k, lastKey) {
+			b, _ := json.Marshal(st)
+			fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
+			lastKey, sent = k, true
+		}
+		if session != "" {
 			msgs := readTranscript(session).messages
 			reset, i := false, indexOf(msgs, after)
 			if i < 0 {
@@ -98,7 +100,9 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			} else {
 				msgs = msgs[i+1:]
 			}
-			if reset || len(msgs) > 0 {
+			// An empty chat resets once, not on every tick
+			if len(msgs) > 0 || (reset && !opened) {
+				opened = true
 				b, _ := json.Marshal(map[string]any{"reset": reset, "messages": tail(msgs, len(msgs))})
 				fmt.Fprintf(w, "event: messages\ndata: %s\n\n", b)
 				sent = true

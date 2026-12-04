@@ -110,6 +110,9 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 	case "device":
 		if !slices.Contains(d.push.Devices, body["Token"]) {
 			d.push.Devices = append(d.push.Devices, body["Token"])
+			if n := len(d.push.Devices); n > 8 { // your devices, not an ever-growing list
+				d.push.Devices = d.push.Devices[n-8:]
+			}
 		}
 		d.push.URL = "https://" + r.Host
 	case "start":

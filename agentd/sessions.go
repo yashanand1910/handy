@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -178,7 +179,9 @@ func listPanes() []pane {
 	return panes
 }
 
-func listWindows() []Window {
+func listWindows() []Window { return windowsCache.get(time.Second, readWindows) }
+
+func readWindows() []Window {
 	out, _ := tmux("list-windows", "-a", "-F",
 		"#{session_name}:#{window_index}\t#{session_name}\t#{window_name}\t#{pane_current_path}\t#{pane_current_command}")
 	windows := []Window{}
@@ -191,7 +194,9 @@ func listWindows() []Window {
 }
 
 // listRepos returns the git checkouts in ~/code, one or two levels deep (~/code/cedana/cedana).
-func listRepos() []string {
+func listRepos() []string { return reposCache.get(30*time.Second, readRepos) }
+
+func readRepos() []string {
 	repos := []string{}
 	for _, pattern := range []string{"*/.git", "*/*/.git"} {
 		m, _ := filepath.Glob(filepath.Join(home, "code", pattern))
@@ -203,8 +208,62 @@ func listRepos() []string {
 	return repos
 }
 
-// sessions lists the running Claude sessions, newest transcript first.
+// ttl caches an expensive read for a short while, so several event streams, the push loop
+// and the queue share one scan of /proc, tmux and nvim instead of each doing their own.
+type ttl[T any] struct {
+	mu  sync.Mutex
+	at  time.Time
+	val T
+}
+
+func (c *ttl[T]) get(maxAge time.Duration, read func() T) T {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.at.IsZero() || time.Since(c.at) > maxAge {
+		c.val, c.at = read(), time.Now()
+	}
+	return c.val
+}
+
+func (c *ttl[T]) expire() {
+	c.mu.Lock()
+	c.at = time.Time{}
+	c.mu.Unlock()
+}
+
+var (
+	scanCache    ttl[[]Agent]
+	windowsCache ttl[[]Window]
+	reposCache   ttl[[]string]
+)
+
+// sessions lists the running Claude sessions, newest transcript first, with their queues.
 func (d *daemon) sessions() []Agent {
+	scanned := scanCache.get(500*time.Millisecond, d.scan)
+	agents := make([]Agent, len(scanned)) // a copy: the queue fields below are per call
+	copy(agents, scanned)
+	d.mu.Lock()
+	for i := range agents {
+		for _, q := range d.queue[agents[i].ID] {
+			switch {
+			case q.Failed:
+				agents[i].Failed = append(agents[i].Failed, q.Text)
+			case q.Sent.IsZero():
+				agents[i].Queued = append(agents[i].Queued, q.Text)
+			}
+		}
+	}
+	d.mu.Unlock()
+	return agents
+}
+
+// state is everything the app shows for this machine.
+func (d *daemon) state() HostState {
+	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()}
+}
+
+// scan finds the running Claude sessions: the expensive part of sessions().
+func (d *daemon) scan() []Agent {
 	procs := readProcs()
 	panes := listPanes()
 	paneByPid := map[int]pane{}
@@ -295,19 +354,9 @@ func (d *daemon) sessions() []Agent {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
 	agents := make([]Agent, len(list))
-	d.mu.Lock()
 	for i, r := range list {
 		agents[i] = r.Agent
-		for _, q := range d.queue[r.ID] {
-			switch {
-			case q.Failed:
-				agents[i].Failed = append(agents[i].Failed, q.Text)
-			case q.Sent.IsZero():
-				agents[i].Queued = append(agents[i].Queued, q.Text)
-			}
-		}
 	}
-	d.mu.Unlock()
 	return agents
 }
 
@@ -331,7 +380,7 @@ func (d *daemon) find(id string) (Agent, bool) {
 }
 
 func (d *daemon) handleState(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()})
+	writeJSON(w, d.state())
 }
 
 func (d *daemon) handleMessages(w http.ResponseWriter, r *http.Request) {
@@ -373,7 +422,8 @@ func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need Repo (under ~/code) and Prompt", http.StatusBadRequest)
 		return
 	}
-	if st, err := os.Stat(repo); err != nil || !st.IsDir() {
+	// Only the checkouts the app is shown, not any directory
+	if !slices.Contains(listRepos(), repo) {
 		http.Error(w, "no such repo "+repo, http.StatusBadRequest)
 		return
 	}

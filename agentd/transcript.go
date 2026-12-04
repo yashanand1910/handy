@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,14 +67,18 @@ var (
 )
 
 type cached struct {
+	used time.Time // last read, for eviction
 	size int64
 	mod  time.Time
 	t    transcript
 	p    *parser
 }
 
+// sessionIDs are Claude's UUIDs. Ids come from the app, and go into a file path.
+var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
 func transcriptPath(id string) string {
-	if strings.ContainsAny(id, "/*?[") {
+	if !validID.MatchString(id) {
 		return ""
 	}
 	m, _ := filepath.Glob(filepath.Join(home, ".claude/projects/*", id+".jsonl"))
@@ -95,7 +100,16 @@ func readTranscript(id string) transcript {
 	defer cacheMu.Unlock()
 	c, ok := cache[path]
 	if ok && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
+		c.used = time.Now()
+		cache[path] = c
 		return c.t
+	}
+	// A parsed transcript holds every message; keep only the ones in use (a history
+	// listing reads dozens once)
+	for p, old := range cache {
+		if time.Since(old.used) > 30*time.Minute {
+			delete(cache, p)
+		}
 	}
 	if !ok || st.Size() < c.p.offset {
 		c = cached{p: &parser{tasks: map[string]*task{}}}
@@ -107,7 +121,7 @@ func readTranscript(id string) transcript {
 	defer f.Close()
 	f.Seek(c.p.offset, io.SeekStart)
 	c.p.feed(bufio.NewReaderSize(f, 1<<20))
-	c.size, c.mod = st.Size(), st.ModTime()
+	c.size, c.mod, c.used = st.Size(), st.ModTime(), time.Now()
 	c.t = c.p.result()
 	c.t.mod = st.ModTime()
 	cache[path] = c
