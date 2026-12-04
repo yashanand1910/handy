@@ -207,7 +207,7 @@ struct ChatView: View {
         .overlay {
             if queueOpen {
                 Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-                    .onTapGesture { withAnimation(motion) { queueOpen = false } }
+                    .onTapGesture { withAnimation(.snappy(duration: 0.22)) { queueOpen = false } }
                     .transition(.opacity)
             }
         }
@@ -282,7 +282,7 @@ struct ChatView: View {
                 markSeen()
             }
         }
-        .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(motion) { queueOpen = false } } }
+        .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(.snappy(duration: 0.22)) { queueOpen = false } } }
         .onChange(of: outbox.count) { old, new in
             // Your own reply always takes you to the end
             if new > old { atBottom = true; toBottom(animated: true) }
@@ -558,7 +558,7 @@ struct ChatView: View {
         await wait(0.6)
         withAnimation(motion) { queueOpen = true }
         await wait(1.2)
-        withAnimation(motion) { queueOpen = false }
+        withAnimation(.snappy(duration: 0.22)) { queueOpen = false }
         await wait(0.4)
         append([Message(id: "d3", role: "tool", text: "Read: StoreTests.swift")])
         await wait(1.5)
@@ -675,7 +675,7 @@ struct ChatInput: View {
     private var queueButton: some View {
         let line = MarkdownEditor.lineHeight
         return Button {
-            withAnimation(motion) { queueOpen.toggle() }
+            withAnimation(.snappy(duration: 0.22)) { queueOpen.toggle() }
         } label: {
             // The glass is fixed to the clock's own square, so the clock always sits dead
             // centre. Catching a reply is the clock's bounce and the badge's roll; scaling the
@@ -816,18 +816,21 @@ struct QueueList: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Cancel")
                     }
-                    // See-through blue while waiting; solid blue is for what's been sent
-                    Text(inlineMarkdown(q.text))
+                    // The same bubble as a sent message
+                    UserBubble(text: q.text, tint: .accentColor)
                         .lineLimit(4)
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
+                        .contextMenu {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }
+                            if !q.sending {
+                                Button("Cancel", systemImage: "xmark.circle", role: .destructive) { cancel(q) }
+                            }
+                        }
                 }
-                .transition(.opacity.combined(with: .scale(0.9, anchor: .trailing)))
+                // Quick and slight: in from the right, out the same way (cancelled or sent)
+                .transition(.scale(0.85, anchor: .trailing).combined(with: .opacity))
             }
         }
+        .animation(.snappy(duration: 0.22), value: queue)
     }
 }
 
@@ -999,6 +1002,9 @@ struct RowView: View {
             HStack {
                 Spacer(minLength: 48)
                 UserBubble(text: row.messages[0].text, tint: .accentColor)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                    }
             }
         case "tools":
             ToolsView(tools: row.messages)
@@ -1017,7 +1023,6 @@ struct UserBubble: View {
 
     var body: some View {
         Text(inlineMarkdown(text))
-            .textSelection(.enabled)
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

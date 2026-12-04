@@ -1,2 +1,3 @@
-- **Live Activity shows the steps** when one session is running alone: its latest few, the current one highlighted, with tool icons
-- **Header like Messages:** no band of its own; the chat simply blurs away under the title as it scrolls up
+- **Queued replies look like messages:** the same blue bubbles, popping in and out quickly and subtly as you queue, send or cancel
+- **Long-press any of your messages** (sent or queued) to copy it; queued ones can be cancelled there too
+- **Live Activity shows the steps** when one session is running alone
