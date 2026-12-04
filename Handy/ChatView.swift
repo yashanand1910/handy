@@ -88,13 +88,16 @@ struct ChatView: View {
             .scrollPosition($scroll)
             // Where you are: at the bottom (follow new messages, mark read), or near the top
             // (fetch the page before).
+            .onScrollGeometryChange(for: String.self) { g in
+                "offset \(Int(g.contentOffset.y)) content \(Int(g.contentSize.height)) container \(Int(g.containerSize.height)) insets \(Int(g.contentInsets.top))/\(Int(g.contentInsets.bottom))"
+            } action: { _, d in layoutLog.notice("geometry \(d)") }
             .onScrollGeometryChange(for: ScrollEdges.self) { g in
                 let visibleBottom = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10)
             } action: { _, edges in
-                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView)")
+                layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) below \(edges.belowView) at \(Date().timeIntervalSince1970)")
                 belowView = edges.belowView
                 if atBottom != edges.bottom { atBottom = edges.bottom }
                 if edges.bottom { markSeen() }
@@ -107,6 +110,9 @@ struct ChatView: View {
             .safeAreaPadding(.bottom, keyboard.overlap)
             .scrollClipDisabled()
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            // At the bottom, anything that changes size (a message, the input, a late layout)
+            // keeps you at the bottom. Scrolled up, nothing moves what you're reading.
+            .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
             .overlay { if !positioned { ProgressView() } }
