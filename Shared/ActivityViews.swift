@@ -32,7 +32,7 @@ struct LockScreenView: View {
             if lines.count > 1 {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(lines.dropFirst().enumerated()), id: \.offset) { _, line in
-                        RowView(line: line)
+                        ActivityRow(line: line)
                     }
                 }
             }
@@ -66,7 +66,7 @@ private struct LeadView: View {
 }
 
 /// Another session, in one line.
-private struct RowView: View {
+private struct ActivityRow: View {
     let line: AgentsAttributes.Line
 
     var body: some View {
