@@ -532,7 +532,7 @@ struct ChatInput: View {
     var body: some View {
         GlassEffectContainer(spacing: gutter) {
             VStack(spacing: gutter) {
-                // The current task, with the queue's count beside it (above the send button)
+                // The current task, with the queue beside it (above the send button)
                 if let agent, agent.busy || agent.todos?.contains(where: { $0.status != "completed" }) == true {
                     HStack(spacing: gutter) {
                         ActivityStrip(agent: agent, steps: steps, open: $stripOpen, canStop: canSend, stop: stop)
@@ -553,6 +553,24 @@ struct ChatInput: View {
             .padding(.horizontal, 12)
             .padding(.vertical, gutter)
         }
+        // The queue's count, on the clock's corner and above its glass
+        .overlayPreferenceValue(BadgeAnchor.self) { anchor in
+            GeometryReader { g in
+                if let anchor, !queue.isEmpty {
+                    Text("\(queue.count)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Color.accentColor, in: Capsule())
+                        .position(g[anchor])
+                        .offset(x: -3, y: 3)
+                        .allowsHitTesting(false)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
         .animation(motion, value: agent?.busy)
         .animation(motion, value: collapsed)
         .animation(motion, value: queue)
@@ -562,30 +580,20 @@ struct ChatInput: View {
     /// The queue: a clock with its count as a badge; tap to open its bubbles.
     private var queueButton: some View {
         let line = MarkdownEditor.lineHeight
-        // The badge sits beside the glass, not on it: glass draws above anything layered onto it
-        return ZStack(alignment: .topTrailing) {
-            Button {
-                withAnimation(motion) { queueOpen.toggle() }
-            } label: {
-                Image(systemName: "clock")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: line, height: line)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            Text("\(queue.count)")
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .padding(.horizontal, 5)
-                .frame(minWidth: 18, minHeight: 18)
-                .background(Color.accentColor, in: Capsule())
-                .offset(x: 5, y: -5)
-                .zIndex(1)
-                .allowsHitTesting(false)
+        return Button {
+            withAnimation(motion) { queueOpen.toggle() }
+        } label: {
+            Image(systemName: "clock")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: line, height: line)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Circle())
+        // The count badge is drawn outside the glass container (see body): glass draws over
+        // anything layered inside it. This marks where it goes.
+        .anchorPreference(key: BadgeAnchor.self, value: .topTrailing) { $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(queue.count) queued")
     }
@@ -645,6 +653,12 @@ struct ChatInput: View {
             if g.translation.height < -20 { collapsed = false; typing = true }
         })
     }
+}
+
+/// Where the queue's count badge goes: the clock's top-right corner.
+struct BadgeAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGPoint>? = nil
+    static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) { value = value ?? nextValue() }
 }
 
 /// The open queue: each waiting reply as a bubble, cancelled with its ×.
