@@ -903,9 +903,9 @@ struct ActivityStrip: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: agent.busy)) }
+                    if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: agent.busy), column: 22, spacing: 10) }
                     if !steps.isEmpty && !todos.isEmpty { Divider() }
-                    if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos)) }
+                    if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos), column: 22, spacing: 10) }
                 }
                 .transition(.unfold)
             }
@@ -1044,6 +1044,7 @@ struct ToolsView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: TaskState.done.symbol).foregroundStyle(TaskState.done.tint)
+                        .frame(width: 14, alignment: .trailing)
                     Text(tools.count == 1 ? tools[0].text : "\(tools.count) steps · \(tools.last?.text ?? "")")
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -1058,7 +1059,8 @@ struct ToolsView: View {
             }
             .buttonStyle(.plain)
             if open {
-                Timeline(items: TimelineItem.steps(tools, running: false))
+                // Under the pill's tick and text: same 10pt inset, 14pt column, 6pt gap
+                Timeline(items: TimelineItem.steps(tools, running: false), column: 14, spacing: 6)
                     .padding(.leading, 10).padding(.top, 2)
                     .transition(.unfold)
             }
@@ -1092,7 +1094,11 @@ struct TimelineItem: Identifiable {
 /// while active, a hollow circle before it starts) joined by a thin line, then the text.
 struct Timeline: View {
     let items: [TimelineItem]
-    private let marker: CGFloat = 15
+    /// The heading's icon column and its gap to the text: markers sit right-aligned in that
+    /// column and the text starts where the heading's text does.
+    var column: CGFloat = 15
+    var spacing: CGFloat = 8
+    private let glyph: CGFloat = 13 // a caption-size marker
     private let gap: CGFloat = 9
     /// Rows slide in from the left one after another, quick and slight, so a long list
     /// unfolds in place instead of sweeping over what's around it.
@@ -1102,14 +1108,11 @@ struct Timeline: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 let last = i == items.count - 1
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: spacing) {
                     Image(systemName: item.state.symbol)
                         .foregroundStyle(item.state.tint)
                         .symbolEffect(.pulse, isActive: item.state == .active)
-                        .frame(width: marker)
-                    if let icon = item.icon {
-                        Image(systemName: icon).foregroundStyle(.secondary).frame(width: 14)
-                    }
+                        .frame(width: column, alignment: .trailing)
                     Text(item.text)
                         .foregroundStyle(item.state == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(item.state.color))
                         .fontWeight(item.state == .active ? .semibold : .regular)
@@ -1125,9 +1128,9 @@ struct Timeline: View {
                     if !last {
                         Capsule().fill(.quaternary)
                             .frame(width: 1.5)
-                            .padding(.top, marker + 3)
+                            .padding(.top, glyph + 3)
                             .padding(.bottom, 1)
-                            .padding(.leading, marker / 2 - 0.75)
+                            .padding(.leading, column - glyph / 2 - 0.75) // under the marker's centre
                     }
                 }
             }

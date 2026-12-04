@@ -1,2 +1,2 @@
-- **Pick the model for a new session:** a model menu above the prompt (Default, Opus, Fable, Sonnet, Haiku, and older versions), remembered for next time
-- **Queued replies look like messages**, with quick, subtle motion; long-press any of your messages to copy it
+- **Tidier step lists:** just the done and running markers, lined up under the heading's icon, with every line's text starting where the heading's text does, in the task strip, the chat and the Live Activity
+- **Pick the model for a new session** from a menu above the prompt

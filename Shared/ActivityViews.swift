@@ -54,14 +54,19 @@ func toolIcon(_ summary: String) -> String {
     }
 }
 
+/// Every line on the activity: an icon right-aligned in this column, then text after `gap`,
+/// so all text starts at the same edge as the titles.
+private let iconColumn: CGFloat = 18
+private let gap: CGFloat = 6
+
 /// The lead session: what it is, what it's doing, how far along.
 private struct LeadView: View {
     let line: AgentsAttributes.Line
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                StatusIcon(status: line.status)
+            HStack(spacing: gap) {
+                StatusIcon(status: line.status).frame(width: iconColumn, alignment: .trailing)
                 Text(line.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if line.queued > 0 { QueuedTag(count: line.queued) }
@@ -71,11 +76,10 @@ private struct LeadView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                         let current = i == steps.count - 1 && line.status == "working"
-                        HStack(spacing: 6) {
+                        HStack(spacing: gap) {
                             Image(systemName: current ? "circle.dotted.circle" : "checkmark.circle.fill")
                                 .foregroundStyle(current ? TaskState.active.tint : TaskState.done.tint)
-                                .frame(width: 13)
-                            Image(systemName: toolIcon(step)).foregroundStyle(.secondary).frame(width: 13)
+                                .frame(width: iconColumn, alignment: .trailing)
                             Text(step).lineLimit(1)
                                 .foregroundStyle(current ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                                 .fontWeight(current ? .semibold : .regular)
@@ -85,12 +89,14 @@ private struct LeadView: View {
                 }
             } else if !line.step.isEmpty {
                 Text(line.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .padding(.leading, iconColumn + gap)
             }
             if line.total > 0 {
                 HStack(spacing: 8) {
                     Segments(done: line.done, total: line.total, active: line.status == "working")
                     Text("\(line.done)/\(line.total)").font(.caption2.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
                 }
+                .padding(.leading, iconColumn + gap)
             }
         }
     }
@@ -101,8 +107,8 @@ private struct ActivityRow: View {
     let line: AgentsAttributes.Line
 
     var body: some View {
-        HStack(spacing: 6) {
-            StatusIcon(status: line.status).font(.caption2)
+        HStack(spacing: gap) {
+            StatusIcon(status: line.status).font(.caption2).frame(width: iconColumn, alignment: .trailing)
             Text(line.title).font(.caption).lineLimit(1)
             Spacer(minLength: 4)
             if line.queued > 0 { QueuedTag(count: line.queued) }
