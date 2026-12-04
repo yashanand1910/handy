@@ -21,6 +21,13 @@ nvim, in tmux.
   else in a new window of the busiest session.
 - **Closing** a session in nvim quits that nvim too (back to its zsh), unless another chat
   is open in it or a file has unsaved changes.
+- **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
+  and runs `scripts/bootstrap` on them over SSH until their agentd answers; terminates them
+  after running `scripts/nuke` on them. Only instances tagged `handy=<name>` can be
+  terminated, never the machine doing it. Each spawn or terminate is its own process
+  (`agentd op <id>`, it outlives agentd restarts) with its own Live Activity. AWS
+  credentials come from `env.zsh`; new machines get the `yash-master` key pair
+  (`~/.ssh/master`) and a `handy-ssh` security group, created per region where missing.
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes, and
   ended once every session is idle.
 
@@ -59,7 +66,7 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos}`; each session lists its `queued` replies |
+| `GET /state` | `{host, sessions, windows, repos, ops}`; each session lists its `queued` replies |
 | `GET /events[?session=id]` | Server-sent events: `state` on every change, and `messages` for that session |
 | `GET /machines` | `[{name, url, online}]` for every `handy-*` tunnel |
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
@@ -75,4 +82,10 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /sessions/{id}/asks` | Tap-to-answer choices for the session's last message, when it asks something (from Haiku; cached per message) |
 | `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
-| `POST /push {"Kind": "device", "start" or "update", "Token", "Label"}` | The app's notification and Live Activity push tokens |
+| `POST /push {"Kind": "device", "start", "update" or "op", "Token", "Label"}` | The app's notification and Live Activity push tokens (`op`: Label is the op id) |
+| `GET /regions` | AWS regions a machine can be spawned in |
+| `GET /instance-types?region=` | `[{type, category (cpu/gpu), vcpu, mem, gpus, gpu, gpuMem, arch, price}]`, cheapest first |
+| `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |
+| `POST /spawn {"Name", "Region", "Type", "Disk"}` | Start spawning a machine; returns `{"id"}` of the op. Progress is in `/state`'s `ops` |
+| `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
+| `POST /dismiss {"ID"}` | Drop a finished op |

@@ -66,6 +66,7 @@ type HostState struct {
 	Sessions []Agent  `json:"sessions"`
 	Windows  []Window `json:"windows"`
 	Repos    []string `json:"repos"`
+	Ops      []Op     `json:"ops"` // spawning and terminating machines (ops.go)
 }
 
 type daemon struct {
@@ -264,7 +265,7 @@ func (d *daemon) sessions() []Agent {
 
 // state is everything the app shows for this machine.
 func (d *daemon) state() HostState {
-	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos()}
+	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos(), Ops: listOps()}
 }
 
 // scan finds the running Claude sessions: the expensive part of sessions().

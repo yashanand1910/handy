@@ -79,11 +79,12 @@ const activityLines = 4
 
 // pushState is what the app registered via /push, kept across restarts.
 type pushState struct {
-	Start   string    `json:"start"`   // app-wide push-to-start token
-	Update  string    `json:"update"`  // this machine's running activity, if any
-	Started time.Time `json:"started"` // when we last asked the phone to start one
-	Devices []string  `json:"devices"` // the app's tokens for ordinary notifications
-	URL     string    `json:"url"`     // how the app reaches this agentd, for replies from a notification
+	Start   string            `json:"start"`         // app-wide push-to-start token
+	Update  string            `json:"update"`        // this machine's running activity, if any
+	Started time.Time         `json:"started"`       // when we last asked the phone to start one
+	Devices []string          `json:"devices"`       // the app's tokens for ordinary notifications
+	URL     string            `json:"url"`           // how the app reaches this agentd, for replies from a notification
+	Ops     map[string]string `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
 }
 
 var stateFile = filepath.Join(home, ".local/state/agentd/push.json")
@@ -122,6 +123,11 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 			d.push.Update = body["Token"]
 			d.lastSum = nil // send the current state to the new activity
 		}
+	case "op":
+		if d.push.Ops == nil {
+			d.push.Ops = map[string]string{}
+		}
+		d.push.Ops[body["Label"]] = body["Token"]
 	case "ended":
 		// You dismissed the activity (or iOS ended it): start a new one on the next change,
 		// without waiting out the start limit
@@ -130,7 +136,7 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		}
 		d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
 	default:
-		http.Error(w, "Kind is device, start, update or ended", http.StatusBadRequest)
+		http.Error(w, "Kind is device, start, update, op or ended", http.StatusBadRequest)
 		return
 	}
 	d.savePush()

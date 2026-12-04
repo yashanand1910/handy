@@ -28,6 +28,9 @@ func main() {
 	case "hook": // run by Claude Code on session events
 		runHook()
 		return
+	case "op": // a spawn or terminate, started by agentd (ops.go)
+		runOp(flag.Arg(1))
+		return
 	case "install-hooks":
 		bin, _ := os.Executable()
 		if err := installHooks(bin); err != nil {
@@ -48,6 +51,7 @@ func main() {
 	d := newDaemon(name)
 	go d.pushLoop()
 	go d.queueLoop()
+	go d.opPushLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", d.handleState)
@@ -69,6 +73,12 @@ func main() {
 	mux.HandleFunc("GET /models", d.handleModels)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
+	mux.HandleFunc("GET /regions", d.handleRegions)
+	mux.HandleFunc("GET /instance-types", d.handleInstanceTypes)
+	mux.HandleFunc("GET /instances", d.handleInstances)
+	mux.HandleFunc("POST /spawn", d.handleSpawn)
+	mux.HandleFunc("POST /terminate", d.handleTerminate)
+	mux.HandleFunc("POST /dismiss", d.handleDismiss)
 
 	auth := func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
