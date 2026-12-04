@@ -16,6 +16,7 @@ struct ScrollEdges: Equatable {
     let bottom: Bool
     let belowView: CGFloat // content hidden under the bottom edge, rounded to 10pt
     let insets: CGFloat    // top + bottom insets (navigation bar, input)
+    let container: CGFloat // visible height: shrinks when the input or keyboard grows
 }
 
 struct ChatView: View {
@@ -100,11 +101,12 @@ struct ChatView: View {
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
                                    bottom: visibleBottom >= g.contentSize.height - 60,
                                    belowView: max(0, (g.contentSize.height - visibleBottom) / 10).rounded() * 10,
-                                   insets: g.contentInsets.top + g.contentInsets.bottom)
+                                   insets: g.contentInsets.top + g.contentInsets.bottom,
+                                   container: g.containerSize.height)
             } action: { old, edges in
                 // Bars and the input arriving or resizing shift the content; if you were at
                 // the bottom, stay there.
-                if old.bottom && !edges.bottom && old.insets != edges.insets {
+                if old.bottom && !edges.bottom && (old.insets != edges.insets || old.container != edges.container) {
                     scroll.scrollTo(edge: .bottom)
                     return
                 }
@@ -114,12 +116,9 @@ struct ChatView: View {
                 if edges.bottom { markSeen() }
                 if edges.top && positioned && !olderDone && messages.count >= 40 { Task { await loadOlder() } }
             }
-            // The input (the keyboard's accessory) covers the bottom: make exactly that the
-            // chat's bottom safe area, so its end sits above the input. Not clipping lets
-            // messages scroll on under the glass.
-            .safeAreaPadding(.bottom, keyboard.overlap) // inside, so the chat sees it
+            // iOS already ends the chat at the input's top edge (it's the keyboard's
+            // accessory); not clipping there lets messages scroll on under the glass.
             .scrollClipDisabled()
-            .ignoresSafeArea(.all, edges: .bottom)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // At the bottom, anything that changes size (a message, the input, a late layout)
             // keeps you at the bottom. Scrolled up, nothing moves what you're reading.
