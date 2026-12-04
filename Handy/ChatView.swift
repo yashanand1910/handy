@@ -752,7 +752,7 @@ struct ActivityStrip: View {
                     if !steps.isEmpty && !todos.isEmpty { Divider() }
                     if !todos.isEmpty { Timeline(items: TimelineItem.todos(todos)) }
                 }
-                .transition(.opacity)
+                .transition(.unfold)
             }
         }
         .padding(.horizontal, 14)
@@ -926,7 +926,7 @@ struct ToolsView: View {
             if open {
                 Timeline(items: TimelineItem.steps(tools, running: false))
                     .padding(.leading, 10).padding(.top, 2)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.unfold)
             }
         }
     }
@@ -972,6 +972,9 @@ struct Timeline: View {
     let items: [TimelineItem]
     private let marker: CGFloat = 15
     private let gap: CGFloat = 9
+    /// Rows slide in from the left one after another, quick and slight, so a long list
+    /// unfolds in place instead of sweeping over what's around it.
+    @State private var revealed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -991,6 +994,9 @@ struct Timeline: View {
                         .lineLimit(2)
                 }
                 .font(.caption)
+                .opacity(revealed ? 1 : 0)
+                .offset(x: revealed ? 0 : -8)
+                .animation(.smooth(duration: 0.2).delay(0.03 + min(Double(i) * 0.02, 0.12)), value: revealed)
                 .padding(.bottom, last ? 0 : gap)
                 // The line down to the next marker
                 .background(alignment: .topLeading) {
@@ -1005,5 +1011,14 @@ struct Timeline: View {
             }
         }
         .animation(motion, value: items.map(\.state))
+        .onAppear { revealed = true }
+    }
+}
+
+extension AnyTransition {
+    /// For a list that unfolds: its rows animate themselves in (Timeline); going away is a
+    /// quick fade.
+    static var unfold: AnyTransition {
+        .asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12)))
     }
 }
