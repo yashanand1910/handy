@@ -578,21 +578,22 @@ final class Store {
         states["us-east-1"] = Demo.state(busy: busy, last: last)
     }
 
-    /// Lands in the agent's tmux pane: `ssh -t <host> '<attach>'` in Rootshell's local shell,
-    /// where each machine is reachable by its name.
+    /// Lands in the agent's tmux pane via the "Handy" Shortcut, which opens the Rootshell
+    /// profile named like the machine (so its key is used) with the attach command.
     func jump(_ agent: Agent, on host: Host) {
         guard let attach = agent.attach else { return }
-        runJump("ssh -t \(host.name) '\(attach.replacingOccurrences(of: "'", with: "'\\''"))'")
+        runJump(attach, on: host)
     }
 
-    /// Runs the "Handy" Shortcut (Rootshell's Run Local Shell) with a command. If Shortcuts
+    /// Runs the "Handy" Shortcut with `{"profile": <machine>, "command": …}`. If Shortcuts
     /// can't find it, it calls back handy://jump-missing and the app shows the setup.
-    func runJump(_ command: String) {
+    func runJump(_ command: String, on host: Host) {
+        guard let input = try? JSONEncoder().encode(["profile": host.name, "command": command]) else { return }
         var c = URLComponents(string: "shortcuts://x-callback-url/run-shortcut")!
         c.queryItems = [
             .init(name: "name", value: "Handy"),
             .init(name: "input", value: "text"),
-            .init(name: "text", value: command),
+            .init(name: "text", value: String(decoding: input, as: UTF8.self)),
             .init(name: "x-error", value: "handy://jump-missing"),
         ]
         if let url = c.url { UIApplication.shared.open(url) }

@@ -3,3 +3,4 @@
 - **Pills in New session:** pick a machine to see only its projects (it starts on the one picked on Home)
 - **Config status on each pill:** a small arrow when a machine's dotfiles are behind (or pulled but not applied), have changes of their own, or both; long-press for the details above Update
 - **Clone from GitHub:** New session lists your most recently pushed repos that a machine doesn't have yet (search for the rest). Tap one to clone it into ~/code (yours at the top, others' under their owner, like ~/code/cedana/x); its project opens when the clone is done
+- **Jump in uses your Rootshell profiles:** the Handy Shortcut now opens the Rootshell profile named like the machine, so its saved key is used instead of asking for a password. Rebuild the Shortcut once with the new steps in Settings, Jump in

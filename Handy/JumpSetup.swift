@@ -34,11 +34,12 @@ struct JumpSetupView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let name = "Handy"
+    private var testHost: Host? { store.hosts.first(where: \.online) }
 
     var body: some View {
         List {
             Section {
-                Text("Jump in opens a session's tmux pane in Rootshell, over `ssh <machine>`. iOS only lets Shortcuts do that, so it needs one Shortcut, made once.")
+                Text("Jump in opens a session's tmux pane in Rootshell, through the profile named like its machine. iOS only lets Shortcuts do that, so it needs one Shortcut, made once.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("In Shortcuts") {
@@ -50,8 +51,9 @@ struct JumpSetupView: View {
                             .buttonStyle(.glass).controlSize(.small)
                     }
                 }
-                Step(n: 2) { Text("Add Rootshell's **Run Local Shell**") }
-                Step(n: 3) { Text("Set its **Command** to **Shortcut Input**") }
+                Step(n: 2) { Text("Add **Get Dictionary from Input**, with **Shortcut Input**") }
+                Step(n: 3) { Text("Add Rootshell's **Find Connection Profiles** where **Name is** the Dictionary's **profile**, limit 1") }
+                Step(n: 4) { Text("Add **Open Connection Profile**: **Profile** is the found profile, **Command** is the Dictionary's **command**") }
                 Button {
                     UIApplication.shared.open(URL(string: "shortcuts://create-shortcut")!)
                 } label: {
@@ -60,10 +62,11 @@ struct JumpSetupView: View {
             }
             Section {
                 Button {
-                    store.runJump("echo 'Jump in works'")
+                    if let host = testHost { store.runJump("echo 'Jump in works'", on: host) }
                 } label: {
                     Label("Test it", systemImage: "play")
                 }
+                .disabled(testHost == nil)
                 Button {
                     store.jumpReady = true
                     dismiss()
@@ -71,7 +74,7 @@ struct JumpSetupView: View {
                     Label("It works", systemImage: "checkmark.circle")
                 }
             } footer: {
-                Text("Test runs the Shortcut with a harmless command. If it's missing, you'll come back here.")
+                Text("Test runs a harmless command on \(testHost?.name ?? "an online machine") through its profile. If the Shortcut is missing, you'll come back here.")
             }
         }
         .navigationTitle("Jump in")
