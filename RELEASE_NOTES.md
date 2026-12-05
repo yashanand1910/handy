@@ -1,4 +1,2 @@
-- **iPad: the open chat is highlighted the system way,** in blue like Settings, instead of a grey fill
-- **No more square outlines:** the usage card is a normal list row and the machine buttons are standard iOS buttons, in light and dark
-- **⌘↩ sends your whole message,** not the part typed before the last few keystrokes
-- **No more piles of Live Activities:** a machine starts a new one only once the last is gone
+- **Smoother machine cards:** a spawn, termination or update card's Steps open and close in place, and Dismiss sends the card away at once
+- **Progress that moves:** step counts, log lines and progress bars on those cards animate instead of jumping
