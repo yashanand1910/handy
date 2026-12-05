@@ -53,6 +53,7 @@ func main() {
 	go loadLoop()
 	go d.queueLoop()
 	go d.opPushLoop()
+	go fetchLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()
@@ -84,6 +85,8 @@ func main() {
 	mux.HandleFunc("POST /terminate", d.handleTerminate)
 	mux.HandleFunc("POST /dismiss", d.handleDismiss)
 	mux.HandleFunc("POST /update", d.handleUpdate)
+	mux.HandleFunc("GET /github-repos", d.handleGithubRepos)
+	mux.HandleFunc("POST /clone", d.handleClone)
 	mux.HandleFunc("GET /info", d.handleInfo)
 	mux.HandleFunc("GET /ping", d.handlePing)
 

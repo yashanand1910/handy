@@ -67,7 +67,7 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos, ops}`; each session lists its `queued` replies |
+| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies. `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `scripts/upgrade` last ran) |
 | `GET /events[?session=id]` | Server-sent events: `state` on every change, and `messages` for that session |
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
@@ -86,6 +86,8 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
 | `POST /push {"Kind": "device", "start", "update" or "op", "Token", "Label"}` | The app's notification and Live Activity push tokens (`op`: Label is the op id) |
+| `GET /github-repos` | `[{name, description, private, pushed, path}]`: every repo `gh` can clone, newest push first (cached 10 min); `path` is where it clones to |
+| `POST /clone {"Repo"}` | Start cloning `owner/name` into `~/code/name` (your own) or `~/code/owner/name`; it's in `/state`'s `clones` until it shows in `repos` (or with its `error`) |
 | `GET /regions` | AWS regions a machine can be spawned in |
 | `GET /instance-types?region=` | `[{type, category (cpu/gpu), vcpu, mem, gpus, gpu, gpuMem, arch, price}]`, cheapest first |
 | `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |

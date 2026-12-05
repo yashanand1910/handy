@@ -67,11 +67,13 @@ type Window struct {
 }
 
 type HostState struct {
-	Host     string   `json:"host"`
-	Sessions []Agent  `json:"sessions"`
-	Windows  []Window `json:"windows"`
-	Repos    []string `json:"repos"`
-	Ops      []Op     `json:"ops"` // spawning and terminating machines (ops.go)
+	Host     string       `json:"host"`
+	Sessions []Agent      `json:"sessions"`
+	Windows  []Window     `json:"windows"`
+	Repos    []string     `json:"repos"`
+	Ops      []Op         `json:"ops"`    // spawning and terminating machines (ops.go)
+	Config   ConfigStatus `json:"config"` // the dotfiles against origin (config.go)
+	Clones   []Clone      `json:"clones"` // repos being cloned, or that failed to (github.go)
 }
 
 type daemon struct {
@@ -270,7 +272,13 @@ func (d *daemon) sessions() []Agent {
 
 // state is everything the app shows for this machine.
 func (d *daemon) state() HostState {
-	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: listRepos(), Ops: listOps()}
+	clones := listClones()
+	// A checkout still being cloned isn't a project yet
+	repos := slices.DeleteFunc(slices.Clone(listRepos()), func(r string) bool {
+		return slices.ContainsFunc(clones, func(c Clone) bool { return c.Path == r })
+	})
+	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: repos, Ops: listOps(),
+		Config: configState(), Clones: clones}
 }
 
 // scan finds the running Claude sessions: the expensive part of sessions().
