@@ -117,6 +117,7 @@ final class Store {
         jumpReady = Self.load("jumpReady") ?? []
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
+        usage = Self.load("usage") ?? [:]
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             var n = NetPath(lowData: path.isConstrained, expensive: path.isExpensive)
@@ -255,7 +256,10 @@ final class Store {
             for await (name, u) in group {
                 if let u, usage[name] != u { usage[name] = u; changed = true }
             }
-            if changed { WidgetCenter.shared.reloadAllTimelines() } // the lock-screen usage widgets
+            if changed {
+                Self.save("usage", usage) // the card shows the last numbers at launch and offline
+                WidgetCenter.shared.reloadAllTimelines() // the lock-screen usage widgets
+            }
         }
     }
 

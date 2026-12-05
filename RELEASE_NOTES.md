@@ -1,1 +1,2 @@
-- **Send a photo:** the new photo button beside the reply box (in a chat and in New session) uploads a picture to the machine and adds its path to your message, so Claude can look at it
+- **Usage stays put:** the lock-screen usage widgets and the Home usage card keep showing the last numbers when a machine can't be reached, instead of going blank
+- **Limits as bars:** a new lock-screen widget, Claude limits (bars), shows each limit as a horizontal bar with its percentage

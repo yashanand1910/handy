@@ -11,6 +11,7 @@ struct HandyWidgets: WidgetBundle {
         OpenHandyControl()
         UsageWidget()
         LimitsWidget()
+        LimitBarsWidget()
     }
 }
 
@@ -18,11 +19,24 @@ struct HandyWidgets: WidgetBundle {
 struct LimitsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: UsageEntry.limitsKind, provider: UsageProvider()) { entry in
-            UsageWidgetView(limits: entry.limits, today: entry.today, ringsOnly: true)
+            UsageWidgetView(limits: entry.limits, today: entry.today, style: .rings)
                 .containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("Claude limits")
         .description("Your 5-hour and weekly limits as large rings.")
+        .supportedFamilies([.accessoryRectangular])
+    }
+}
+
+/// The limits as horizontal bars, one per row.
+struct LimitBarsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: UsageEntry.barsKind, provider: UsageProvider()) { entry in
+            UsageWidgetView(limits: entry.limits, today: entry.today, style: .bars)
+                .containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("Claude limits (bars)")
+        .description("Your 5-hour and weekly limits as bars.")
         .supportedFamilies([.accessoryRectangular])
     }
 }
@@ -43,13 +57,15 @@ struct UsageWidget: Widget {
 struct UsageEntry: TimelineEntry {
     static let kind = "dev.yashanand.handy.usage"
     static let limitsKind = "dev.yashanand.handy.limits"
+    static let barsKind = "dev.yashanand.handy.limitbars"
     let date: Date
     let limits: [Usage.Limit]
     let today: Int?
 }
 
 /// Asks the built-in machines for usage (limits are the account's, so any one will do;
-/// tokens add up). iOS decides how often: about every 15 minutes at best.
+/// tokens add up). iOS decides how often: about every 15 minutes at best. Each machine's last
+/// report is kept, so an unreachable machine shows what it said last instead of nothing.
 struct UsageProvider: TimelineProvider {
     func placeholder(in context: Context) -> UsageEntry {
         UsageEntry(date: .now, limits: ["5-hour", "Week"].map { .init(label: $0, percent: 40, severity: "normal", resetsAt: "") }, today: 1_200_000)
@@ -72,6 +88,12 @@ struct UsageProvider: TimelineProvider {
             }
             for await (seed, u) in group { usage[seed] = u }
         }
+        let defaults = UserDefaults.standard
+        var last = (defaults.data(forKey: "usage")).flatMap { try? JSONDecoder().decode([String: Usage].self, from: $0) } ?? [:]
+        last.merge(usage) { _, fresh in fresh }
+        last = last.filter { Config.seeds.contains($0.key) }
+        if let data = try? JSONEncoder().encode(last) { defaults.set(data, forKey: "usage") }
+        usage = last
         let s = UsageSummary(usage)
         return UsageEntry(date: .now, limits: s.accounts.first?.limits ?? [], today: s.isEmpty ? nil : s.today)
     }

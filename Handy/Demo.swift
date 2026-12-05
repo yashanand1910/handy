@@ -187,10 +187,13 @@ struct UsageWidgetDemo: View {
                     UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today)
                         .frame(width: 160, height: 72)
                         .foregroundStyle(.white)
-                    UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today, ringsOnly: true)
+                    UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today, style: .rings)
                         .frame(width: 160, height: 72)
                         .foregroundStyle(.white)
                 }
+                UsageWidgetView(limits: Demo.usage.limits, today: Demo.usage.today, style: .bars)
+                    .frame(width: 160, height: 72)
+                    .foregroundStyle(.white)
                 Spacer()
             }
             .padding(.top, 60)

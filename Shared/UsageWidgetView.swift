@@ -3,10 +3,12 @@ import SwiftUI
 /// The lock-screen usage widget's content (rectangular: half the row under the time): the
 /// plan's limits as rings, and today's tokens. In Shared so the app's demo can show it.
 struct UsageWidgetView: View {
+    enum Style { case usage, rings, bars }
     let limits: [Usage.Limit]
     let today: Int?
-    /// Rings only, bigger (the "Claude limits" widget)
-    var ringsOnly = false
+    /// usage: rings and today's tokens; rings: rings only, bigger; bars: a bar per limit
+    var style = Style.usage
+    private var ringsOnly: Bool { style == .rings }
 
     var body: some View {
         let ring: CGFloat = ringsOnly ? 44 : 28
@@ -16,6 +18,19 @@ struct UsageWidgetView: View {
                 Text("Usage appears once a machine is reachable").font(.caption2).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } else if style == .bars {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(limits.prefix(3), id: \.label) { l in
+                    HStack(spacing: 6) {
+                        Text(shortLabel(l.label)).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                            .frame(width: 34, alignment: .leading)
+                        ProgressView(value: min(l.percent / 100, 1)).progressViewStyle(.linear)
+                        Text("\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .lineLimit(1).fixedSize()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
             HStack(alignment: .center, spacing: ringsOnly ? 0 : 4) {
                 ForEach(limits.prefix(3), id: \.label) { l in
