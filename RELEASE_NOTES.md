@@ -1,1 +1,1 @@
-- **The reply box moves with the keyboard:** when it folds away on a scroll or a tap on the chat, or opens again, it rides the keyboard down and up instead of jumping
+- **Machine menu opens on a long press:** long-press a machine pill on Home for Update, Rebuild images and Terminate (before, it only made the pill grow); a tap still picks the machine
