@@ -72,6 +72,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
+| `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
 | `POST /stop {"ID"}` | Interrupt the session's turn |
 | `POST /close {"ID"}` | End a running session; replying later resumes it |

@@ -60,6 +60,7 @@ func main() {
 	mux.HandleFunc("GET /sessions/{id}/asks", d.handleAsks)
 	mux.HandleFunc("POST /permit", d.handlePermit)
 	mux.HandleFunc("POST /send", d.handleSend)
+	mux.HandleFunc("POST /upload", handleUpload)
 	mux.HandleFunc("POST /new", d.handleNew)
 	mux.HandleFunc("POST /push", d.handlePush)
 	mux.HandleFunc("POST /seen", d.handleSeen)
