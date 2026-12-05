@@ -290,6 +290,14 @@ struct ChatView: View {
                     room = max(120, top - headerHeight)
                 }
         }
+        // agentd's state changes the input's height (the strip coming and going, Stop showing
+        // up, a permission row) in updates of its own, with no animation of their own. The
+        // input animated itself, but the chat's offset (its bottom inset) snapped: smooth, then
+        // the last few points at once. Animated here, the chat moves with the input.
+        .animation(motion, value: agent?.busy)
+        .animation(motion, value: agent?.inBackground)
+        .animation(motion, value: agent?.permit)
+        .animation(motion, value: finishing)
         .onAppear {
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
         }
