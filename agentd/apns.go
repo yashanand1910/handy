@@ -24,15 +24,16 @@ import (
 
 // Summary is the Live Activity's ContentState (Handy's AgentsAttributes.ContentState).
 type Summary struct {
-	Working  int    `json:"working"`
-	Waiting  int    `json:"waiting"`
-	Finished int    `json:"finished"` // finished since the app was last opened
-	Title    string `json:"title"`
-	Step     string `json:"step"`
-	Done     int    `json:"done"`
-	Total    int    `json:"total"`
-	Queued   int    `json:"queued"`   // replies waiting for a turn to end, every session
-	Sessions []Line `json:"sessions"` // the lead first, then a few more, for the activity's rows
+	Working    int    `json:"working"`
+	Waiting    int    `json:"waiting"`
+	Finished   int    `json:"finished"` // finished since the app was last opened
+	Title      string `json:"title"`
+	Step       string `json:"step"`
+	Done       int    `json:"done"`
+	Total      int    `json:"total"`
+	Queued     int    `json:"queued"`     // replies waiting for a turn to end, every session
+	Background int    `json:"background"` // sessions idle but waiting on background tasks
+	Sessions   []Line `json:"sessions"`   // the lead first, then a few more, for the activity's rows
 
 	asking int // of Waiting, the ones whose turn ended on a question (not a permission prompt)
 }
@@ -40,13 +41,14 @@ type Summary struct {
 // Line is one session on the Live Activity.
 type Line struct {
 	Title  string `json:"title"`
-	Status string `json:"status"` // working | waiting (needs you) | done (finished, not yet seen) | idle
+	Status string `json:"status"` // working | waiting (needs you) | background (waiting on its tasks) | done (finished, not yet seen) | idle
 	Step   string `json:"step"`
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
 	Queued int    `json:"queued"`
-	// Steps: the latest tool steps of this turn, oldest first (not when it needs you: then
-	// Step, what it asks, is its line). The app shows the ones there's room for.
+	// Steps: the latest tool steps of this turn, oldest first; for one in the background,
+	// the tasks it waits on (not when it needs you: then Step, what it asks, is its line).
+	// The app shows the ones there's room for.
 	Steps []string `json:"steps,omitempty"`
 }
 
@@ -309,12 +311,20 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 			s.Finished++
 		}
 	}
-	// Rows: waiting first, then working, then finished you haven't seen; newest first within
+	for _, a := range agents {
+		if a.Status == "idle" && len(a.Background) > 0 {
+			s.Background++
+		}
+	}
+	// Rows: waiting first, then working, then waiting on background tasks, then finished you
+	// haven't seen; newest first within
 	var ids []string
-	for _, want := range []string{"waiting", "working", "done"} {
+	for _, want := range []string{"waiting", "working", "background", "done"} {
 		for _, a := range agents {
 			status := a.Status
-			if _, ok := unseen[a.ID]; ok && status == "idle" {
+			if status == "idle" && len(a.Background) > 0 {
+				status = "background"
+			} else if _, ok := unseen[a.ID]; ok && status == "idle" {
 				status = "done"
 			}
 			if status != want || len(s.Sessions) == activityLines {
@@ -324,7 +334,11 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 			if title == "" {
 				title = a.Prompt
 			}
-			s.Sessions = append(s.Sessions, Line{Title: shorten(firstLine(title), 48), Status: status, Step: shorten(a.Activity, 60),
+			step := a.Activity
+			if status == "background" {
+				step = a.Background[len(a.Background)-1]
+			}
+			s.Sessions = append(s.Sessions, Line{Title: shorten(firstLine(title), 48), Status: status, Step: shorten(step, 60),
 				Done: a.Done, Total: a.Total, Queued: len(a.Queued)})
 			ids = append(ids, a.ID)
 		}
@@ -335,7 +349,13 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	// What each is doing, step by step (not when it needs you: then what it asks is the line)
 	steps := make([][]string, len(ids))
 	for i, id := range ids {
-		if s.Sessions[i].Status != "waiting" {
+		switch s.Sessions[i].Status {
+		case "waiting":
+		case "background":
+			for _, b := range agents[slices.IndexFunc(agents, func(a Agent) bool { return a.ID == id })].Background {
+				steps[i] = append(steps[i], shorten(b, 50))
+			}
+		default:
 			steps[i] = turnSteps(readTranscript(id).messages)
 		}
 	}
@@ -378,7 +398,7 @@ func (d *daemon) pushLoop() {
 		p, last, unseen := d.push, d.lastSum, len(d.unseen)
 		d.mu.Unlock()
 		// A question you've seen doesn't keep the activity up by itself: you might never answer
-		active := s.Working+s.Waiting-s.asking+unseen > 0
+		active := s.Working+s.Waiting-s.asking+s.Background+unseen > 0
 		// A chat goes quiet between every turn; the activity only ends after a real lull,
 		// since starting a new one is limited (and would flicker).
 		d.mu.Lock()

@@ -35,8 +35,11 @@ type Agent struct {
 	Todos    []Todo   `json:"todos,omitempty"`
 	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
 	Asks     string   `json:"asks,omitempty"` // the turn ended on a question for you: it, in a few words
-	Updated  int64    `json:"updated"`        // transcript's last change, unix seconds
-	Frontend string   `json:"frontend"`       // nvim (avante) | terminal | background
+	// Background: what it left running in the background and waits on (commands, monitors,
+	// agents), oldest first. Its status stays idle: you can still reply.
+	Background []string `json:"background,omitempty"`
+	Updated    int64    `json:"updated"`  // transcript's last change, unix seconds
+	Frontend   string   `json:"frontend"` // nvim (avante) | terminal | background
 
 	socket string // the owning nvim's RPC socket, if any
 	pane   string // its tmux pane id, if any
@@ -326,6 +329,7 @@ func (d *daemon) scan() []Agent {
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
 		a.Last, a.Updated, a.Model = lastID(t.messages), t.mod.Unix(), t.model
+		a.Background = t.runningBackground(time.Now())
 		if i := indexOf(t.messages, a.Last); i >= 0 {
 			a.lastRole = t.messages[i].Role
 		}

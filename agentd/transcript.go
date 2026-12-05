@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,21 +27,23 @@ type transcript struct {
 	model                        string // of the latest reply, e.g. "Fable 5.2"
 	done, total                  int
 	todos                        []Todo
-	midTurn                      bool // the last assistant message didn't end the turn
-	unanswered                   bool // your last message has no reply yet (nor was it interrupted)
+	background                   []bgTask // tasks it left running in the background, oldest first
+	midTurn                      bool     // the last assistant message didn't end the turn
+	unanswered                   bool     // your last message has no reply yet (nor was it interrupted)
 	messages                     []Message
 	mod                          time.Time
 }
 
 type entry struct {
-	Type        string `json:"type"`
-	UUID        string `json:"uuid"`
-	IsMeta      bool   `json:"isMeta"`
-	IsSidechain bool   `json:"isSidechain"`
-	Cwd         string `json:"cwd"`
-	AITitle     string `json:"aiTitle"`
-	CustomTitle string `json:"customTitle"`
-	LastPrompt  string `json:"lastPrompt"`
+	Type        string    `json:"type"`
+	UUID        string    `json:"uuid"`
+	IsMeta      bool      `json:"isMeta"`
+	IsSidechain bool      `json:"isSidechain"`
+	Cwd         string    `json:"cwd"`
+	AITitle     string    `json:"aiTitle"`
+	CustomTitle string    `json:"customTitle"`
+	LastPrompt  string    `json:"lastPrompt"`
+	Timestamp   time.Time `json:"timestamp"`
 	Message     struct {
 		Content    json.RawMessage `json:"content"`
 		StopReason string          `json:"stop_reason"`
@@ -49,10 +52,72 @@ type entry struct {
 }
 
 type block struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text"`
-	Name  string          `json:"name"`
-	Input json.RawMessage `json:"input"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ID        string          `json:"id"`          // of a tool_use
+	ToolUseID string          `json:"tool_use_id"` // of a tool_result
+	Content   json.RawMessage `json:"content"`     // of a tool_result
+}
+
+// bgTask is a background command, monitor or agent the session started and is waiting on.
+type bgTask struct {
+	label string
+	until time.Time // its timeout: past it, it's gone even if nothing says so
+}
+
+// runningBackground is what it's still waiting on.
+func (t transcript) runningBackground(now time.Time) []string {
+	var out []string
+	for _, b := range t.background {
+		if now.Before(b.until) {
+			out = append(out, b.label)
+		}
+	}
+	return out
+}
+
+var (
+	// A tool's result when it started a task in the background: the task's id
+	launched = regexp.MustCompile(`^(?:Command running in background with ID: |Monitor started \(task |Async agent launched successfully\.[\s\S]*?agentId: )([A-Za-z0-9_-]+)`)
+	// Claude Code telling the session a task ended
+	notification = regexp.MustCompile(`<task-notification>([\s\S]*?)</task-notification>`)
+	notifiedID   = regexp.MustCompile(`<task-id>([A-Za-z0-9_-]+)</task-id>`)
+	ended        = regexp.MustCompile(`<status>(?:completed|failed|killed|stopped)</status>`)
+)
+
+// backgroundLaunch is the task a tool call may start in the background, if any: what it's
+// for, and how long it can run.
+func backgroundLaunch(b block) (bgTask, bool) {
+	var in struct {
+		Description string `json:"description"`
+		Background  *bool  `json:"run_in_background"`
+		Timeout     int    `json:"timeout"`
+		TimeoutMS   int    `json:"timeout_ms"`
+	}
+	json.Unmarshal(b.Input, &in)
+	label := firstLine(in.Description)
+	if label == "" {
+		label = toolSummary(b)
+	}
+	ms := func(v, def, max int) time.Duration {
+		if v <= 0 {
+			v = def
+		}
+		return time.Duration(min(v, max)) * time.Millisecond
+	}
+	switch b.Name {
+	case "Bash":
+		if in.Background != nil && *in.Background {
+			return bgTask{label, time.Time{}.Add(ms(in.Timeout, 1_800_000, 7_200_000))}, true
+		}
+	case "Monitor":
+		return bgTask{label, time.Time{}.Add(ms(in.TimeoutMS, 300_000, 3_600_000))}, true
+	case "Agent", "Task":
+		return bgTask{label, time.Time{}.Add(4 * time.Hour)}, true // its result says if it went to the background
+	}
+	return bgTask{}, false
 }
 
 type task struct{ subject, active, status string }
@@ -153,6 +218,9 @@ type parser struct {
 	tasks     map[string]*task // TaskCreate/TaskUpdate edit it by id
 	taskOrder []string
 	lastTool  string
+	launches  map[string]bgTask // tool calls that may start a background task, by tool_use id
+	bg        map[string]bgTask // running background tasks, by task id
+	bgOrder   []string
 	offset    int64 // bytes consumed: complete lines only
 }
 
@@ -166,6 +234,9 @@ func parseTranscript(r *bufio.Reader) transcript {
 // for the next feed.
 func (p *parser) feed(r *bufio.Reader) {
 	t, tasks := &p.t, p.tasks
+	if p.launches == nil {
+		p.launches, p.bg = map[string]bgTask{}, map[string]bgTask{}
+	}
 	for {
 		line, err := r.ReadBytes('\n')
 		if err != nil && len(line) > 0 {
@@ -175,6 +246,13 @@ func (p *parser) feed(r *bufio.Reader) {
 			}
 		}
 		p.offset += int64(len(line))
+		if len(line) > 0 && bytes.Contains(line, []byte("<task-notification>")) {
+			for _, n := range notification.FindAllSubmatch(line, -1) {
+				if id := notifiedID.FindSubmatch(n[1]); id != nil && ended.Match(n[1]) {
+					delete(p.bg, string(id[1]))
+				}
+			}
+		}
 		if len(line) > 0 {
 			var e entry
 			if json.Unmarshal(line, &e) == nil {
@@ -208,7 +286,30 @@ func (p *parser) feed(r *bufio.Reader) {
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text})
+						case e.Type == "user" && b.Type == "tool_result":
+							if l, ok := p.launches[b.ToolUseID]; ok {
+								delete(p.launches, b.ToolUseID)
+								if m := launched.FindStringSubmatch(resultText(b.Content)); m != nil {
+									p.bg[m[1]] = l
+									p.bgOrder = append(p.bgOrder, m[1])
+								}
+							}
 						case e.Type == "assistant" && b.Type == "tool_use":
+							if l, ok := backgroundLaunch(b); ok {
+								at := e.Timestamp
+								if at.IsZero() {
+									at = time.Now()
+								}
+								l.until = at.Add(l.until.Sub(time.Time{}))
+								p.launches[b.ID] = l
+							}
+							if b.Name == "TaskStop" {
+								var in struct {
+									TaskID string `json:"task_id"`
+								}
+								json.Unmarshal(b.Input, &in)
+								delete(p.bg, in.TaskID)
+							}
 							p.lastTool = toolSummary(b)
 							t.messages = append(t.messages, Message{id, "tool", p.lastTool})
 							switch b.Name {
@@ -296,7 +397,22 @@ func (p *parser) result() transcript {
 	if t.activity == "" {
 		t.activity = p.lastTool
 	}
+	t.background = nil
+	for _, id := range p.bgOrder {
+		if b, ok := p.bg[id]; ok {
+			t.background = append(t.background, b)
+		}
+	}
 	return t
+}
+
+// resultText is a tool result's text, whether it's a string or text blocks.
+func resultText(raw json.RawMessage) string {
+	var parts []string
+	for _, b := range blocks(raw) {
+		parts = append(parts, b.Text)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func blocks(raw json.RawMessage) []block {
