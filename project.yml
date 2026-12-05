@@ -95,3 +95,19 @@ targets:
             UNNotificationExtensionUserInteractionEnabled: true
             UNNotificationExtensionDefaultContentHidden: true
             UNNotificationExtensionInitialContentSizeRatio: 1.2
+  # Gestures screenshots can't show (long-presses, menus), run against demo data in CI's
+  # screens job. Not part of the app.
+  HandyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HandyUITests]
+    dependencies:
+      - target: Handy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: Handy
+    scheme:
+      testTargets: [HandyUITests]
