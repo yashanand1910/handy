@@ -18,14 +18,14 @@ struct Route: Hashable {
 
 /// Home: running sessions grouped by project, each tagged with its machine; then recent
 /// closed ones, which reopen (and resume when you reply). On iPad, a sidebar beside the open
-/// chat (or What's new); it hides by itself in portrait.
+/// chat; it starts shown, even in portrait, beside a quiet blank until you pick a session.
 struct AgentsView: View {
     @Environment(Store.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [Route] = []
     /// The open chat, on iPad
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
-    @State private var columns: NavigationSplitViewVisibility = Demo.screen == "split" ? .all : .automatic
+    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showNewMachine = false
     /// Op cards whose steps are open
     @State private var openSteps: Set<String> = []
@@ -58,7 +58,10 @@ struct AgentsView: View {
     }
 
     private var closed: [(Host, Past)] {
-        Array(recent.filter { (!$0.1.running || store.closing.contains($0.1.id)) && (machine == nil || machine == $0.0.name) }.prefix(12))
+        // Recent is what isn't running right now, by the live state (history can lag a moment
+        // behind: a session you just reopened was in both lists until it caught up)
+        let live = Set(store.states.values.flatMap { $0.sessions.map(\.id) }).subtracting(store.closing)
+        return Array(recent.filter { !live.contains($0.1.id) && (machine == nil || machine == $0.0.name) }.prefix(12))
     }
 
     var body: some View {
@@ -73,13 +76,15 @@ struct AgentsView: View {
     @ViewBuilder private var navigation: some View {
         if sizeClass == .regular {
             NavigationSplitView(columnVisibility: $columns) {
-                home(selection: $selected)
+                home
             } detail: {
                 NavigationStack {
                     if let selected {
                         ChatView(route: selected).id(selected)
                     } else {
-                        ReleaseNotesView(title: "What's new")
+                        Text("Choose a session to open it here")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -90,13 +95,16 @@ struct AgentsView: View {
                     store.opening = nil
                 }
             }
-            // The open chat was closed: back to What's new
+            // The open chat was closed: back to the blank, with the list beside it
             .onChange(of: store.closing) {
-                if let s = selected, store.closing.contains(s.id) { selected = nil }
+                if let s = selected, store.closing.contains(s.id) {
+                    selected = nil
+                    withAnimation { columns = .all }
+                }
             }
         } else {
             NavigationStack(path: $path) {
-                home(selection: nil)
+                home
                     .navigationDestination(for: Route.self) { ChatView(route: $0) }
             }
             .onChange(of: store.opening) {
@@ -109,15 +117,46 @@ struct AgentsView: View {
         }
     }
 
-    /// The list of sessions; on iPad, tapping one opens it beside the list (selection).
-    private func home(selection: Binding<Route?>?) -> some View {
-        List(selection: selection) {
+    /// A session's row. iPhone: pushes its chat. iPad: opens it beside the list, and the open
+    /// one keeps one highlight. (The list's own selection changes colour with focus: grey
+    /// while pressed, blue, then grey again once the chat takes focus.)
+    @ViewBuilder private func link<Label: View>(_ route: Route, @ViewBuilder label: () -> Label) -> some View {
+        if sizeClass == .regular {
+            Button {
+                selected = route
+            } label: {
+                // The whole row, its padding too
+                label()
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(selected == route ? Color.accentColor.opacity(0.15) : nil)
+        } else {
+            NavigationLink(value: route, label: label)
+        }
+    }
+
+    /// The list of sessions.
+    private var home: some View {
+        List {
             // No title: Claude usage sits at the top instead
-            Section { UsageCard() } // its own rounded cell
-            if !store.hosts.isEmpty {
-                MachineStrip(selected: $machine) { showNewMachine = true }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+            // Glass over the list's background, as a header: a list cell cuts off the glass's
+            // shadow square at its bounds (grey blocks in light mode); a header doesn't
+            Section {
+            } header: {
+                VStack(alignment: .leading, spacing: 12) {
+                    UsageCard()
+                    if !store.hosts.isEmpty {
+                        MachineStrip(selected: $machine) { showNewMachine = true }
+                    }
+                }
+                // A header's own type and colour don't apply here
+                .font(.body).foregroundStyle(.primary).textCase(nil)
+                .padding(.top, 8).padding(.bottom, 4)
+                .listRowInsets(EdgeInsets())
             }
             if !store.ops.isEmpty {
                 Section {
@@ -146,7 +185,7 @@ struct AgentsView: View {
             ForEach(projects) { project in
                 Section {
                     ForEach(project.agents) { agent in
-                        NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
+                        link(Route(host: project.host, id: agent.id, title: agent.name)) {
                             AgentRow(agent: agent, unread: store.unread(agent))
                         }
                         // Swipe right to jump in, left (all the way) to close: the row goes
@@ -170,7 +209,7 @@ struct AgentsView: View {
             if !closed.isEmpty {
                 Section("Recent") {
                     ForEach(closed, id: \.1.id) { host, past in
-                        NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
+                        link(Route(host: host, id: past.id, title: past.title)) {
                             PastRow(past: past, host: host)
                         }
                     }
@@ -207,6 +246,7 @@ struct AgentsView: View {
             withAnimation(motion) { recent = list }
         }
         .animation(.default, value: store.states)
+        .animation(.snappy, value: selected)
     }
 }
 
@@ -266,8 +306,12 @@ struct MachineStrip: View {
                             Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
                             ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
                         }
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .contentShape(Capsule())
                     }
-                    .pill(on)
+                    .buttonStyle(.plain)
+                    .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .contextMenu {
                         if host.online {
@@ -286,8 +330,11 @@ struct MachineStrip: View {
                 }
                 Button(action: onNew) {
                     Image(systemName: "plus").font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .contentShape(Capsule())
                 }
-                .pill(false)
+                .buttonStyle(.plain)
+                .glassEffect(Glass.regular.interactive(), in: Capsule())
                 .accessibilityLabel("New machine")
                 .disabled(store.driver() == nil)
             }
@@ -415,18 +462,6 @@ struct StatusText: View {
                 .symbolEffect(.variableColor.iterative)
         default:
             EmptyView()
-        }
-    }
-}
-
-extension View {
-    /// A capsule button in the content (not floating over it): the system's bordered style,
-    /// filled when it's the one picked.
-    @ViewBuilder func pill(_ on: Bool) -> some View {
-        if on {
-            buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-        } else {
-            buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
         }
     }
 }

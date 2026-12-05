@@ -13,7 +13,7 @@ struct JumpSetupCard: View {
                 HStack(spacing: 12) {
                     Image(systemName: "terminal").font(.title3).foregroundStyle(.tint)
                         .frame(width: 36, height: 36)
-                        .background(.tint.opacity(0.15), in: Circle())
+                        .glassEffect(.regular.tint(.accentColor.opacity(0.2)), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Set up Jump in for \(host.name)").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                         Text("Open any session straight in Rootshell").font(.caption).foregroundStyle(.secondary)
@@ -89,7 +89,7 @@ private struct Step<Content: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(n)").font(.callout.weight(.bold)).foregroundStyle(.tint)
                 .frame(width: 24, height: 24)
-                .background(Color(.tertiarySystemFill), in: Circle())
+                .glassEffect(.regular, in: Circle())
             content.font(.callout)
         }
     }

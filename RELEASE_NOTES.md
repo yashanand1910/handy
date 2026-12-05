@@ -1,3 +1,3 @@
-- **Closed sessions show up in Recent right away,** no refresh needed
-- **Smoother machine cards:** a spawn, termination or update card's Steps open and close in place, and Dismiss sends the card away at once
-- **Progress that moves:** step counts, log lines and progress bars on those cards animate instead of jumping
+- **Liquid Glass is back** on the usage card, the machine buttons and the small badges, without the grey blocks around them in light mode
+- **iPad: the open chat keeps one highlight,** a light blue, instead of flicking between grey and blue as you tap
+- **A session you reopen shows once:** it's never under Recent while it's running

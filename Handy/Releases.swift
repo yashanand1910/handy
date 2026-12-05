@@ -73,7 +73,7 @@ struct ReleaseEntry: View {
                 if release.build == Store.build {
                     Text("Installed").font(.caption.weight(.semibold)).foregroundStyle(.green)
                         .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(.green.opacity(0.15), in: Capsule())
+                        .glassEffect(.regular.tint(.green.opacity(0.2)), in: Capsule())
                 }
                 Spacer()
                 if let date { Text(date, format: .dateTime.month().day()).font(.caption).foregroundStyle(.secondary) }
