@@ -1,2 +1,6 @@
 - **Paste photos into a reply:** paste an image in the reply box (in a chat or New session) and it uploads to the machine; pasted photos pile up above the send button with a count, and a tap takes them back out. The photo button is gone
 - **Photos in your messages:** photos you sent show as thumbnails above your message instead of file paths
+- **One Shortcut for Jump in:** a single Shortcut named "Handy" with Rootshell's Run Local Shell now opens sessions on every machine, over `ssh <machine>`. Set it up once from the card on Home or Settings; the old per-machine Shortcuts can go
+- **Usage stays put:** the lock-screen usage widgets and the Home usage card keep showing the last numbers when a machine can't be reached, instead of going blank
+- **Limits as bars:** a new lock-screen widget, Claude limits (bars), shows each limit as a horizontal bar with its percentage
+- **Portrait only on iPhone:** the app no longer rotates to landscape on a phone; iPad still turns every way
