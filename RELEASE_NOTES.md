@@ -1,3 +1,4 @@
 - **The scroll-down button works mid-scroll:** tapping it (or "N new") while the chat is still sliding from a flick now stops the slide and takes you there, instead of doing nothing until the chat comes to rest. Sending from up the chat does the same
 - **Plan limits from every machine:** machines that sign in to Claude with a token (the ones you spawn from Handy) now report your 5-hour and weekly limits too, under the same account as your other machines
 - **A dismissed Live Activity comes back:** swipe the card away and the next change starts a fresh one, even if Handy wasn't running when you dismissed it
+- **Spawn and update cards keep their size:** the line under the current step always takes two lines, so the card no longer grows and shrinks as the step's output changes

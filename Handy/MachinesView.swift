@@ -241,8 +241,10 @@ struct OpCard: View {
             .font(.subheadline)
             if op.status == "failed", !op.error.isEmpty {
                 Text(op.error).font(.caption).foregroundStyle(.red)
-            } else if op.running, !op.detail.isEmpty {
-                Text(op.detail).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+            } else if op.running {
+                // Always two lines tall, so the card keeps its size as the detail changes
+                Text(op.detail).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
                     .contentTransition(.interpolate)
             }
             Segments(done: op.step, total: state.total, active: op.running)

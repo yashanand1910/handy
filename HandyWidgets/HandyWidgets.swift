@@ -155,8 +155,9 @@ struct MachineLiveActivity: Widget {
                         Text(s.current(a.kind)).font(.subheadline.weight(.semibold)).lineLimit(1)
                         if s.failed, !s.error.isEmpty {
                             Text(s.error).font(.caption).foregroundStyle(.red).lineLimit(1)
-                        } else if s.running, !s.detail.isEmpty {
-                            Text(s.detail).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                        } else if s.running {
+                            Text(s.detail).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                .lineLimit(1, reservesSpace: true)
                         }
                         Segments(done: s.step, total: s.total, active: s.running)
                     }
