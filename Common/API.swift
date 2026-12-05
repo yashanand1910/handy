@@ -47,12 +47,15 @@ struct Agent: Codable, Identifiable, Hashable {
     var model: String? = nil // of the latest reply, e.g. "Fable 5.2"
     var permit: [Choice]? = nil // answers to its open permission prompt
     var asks: String? = nil // its turn ended on a question for you: it, in a few words
+    var background: [String]? = nil // tasks it left running in the background, oldest first
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
     var busy: Bool { status != "idle" }
     /// Waiting on you: a permission prompt, or a question it ended its turn on.
     var needsYou: Bool { status == "waiting" || asks != nil }
+    /// Its turn is over but it waits on tasks it left running (a CI wait, a monitor, an agent).
+    var inBackground: Bool { status == "idle" && asks == nil && !(background ?? []).isEmpty }
 }
 
 /// A session from the transcripts, running or closed (GET /history).

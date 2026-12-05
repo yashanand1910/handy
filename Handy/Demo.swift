@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Sample data for CI screenshots: launch with `-demo list|chat|busy|first|reply`
+/// Sample data for CI screenshots: launch with `-demo list|chat|busy|background|first|reply`
 /// (first: a chat just started, only your prompt so far; reply: then a short reply you haven't seen). Never touches the network.
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
@@ -31,7 +31,7 @@ enum Demo {
               updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim", model: "Fable 5.2")
     }
 
-    static func state(busy: Bool, last: String = "m6") -> HostState {
+    static func state(busy: Bool, last: String = "m6", background: Bool = false) -> HostState {
         let other = Agent(id: "s2", cwd: "/home/me/code/dotfiles", target: "dots:2.0", title: "Tidy tmux config",
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
                           done: 0, total: 0, queued: nil, failed: nil, last: "x9", todos: nil,
@@ -42,7 +42,15 @@ enum Demo {
                            done: 0, total: 0, queued: nil, failed: nil, last: "y2", todos: nil,
                            updated: Int(Date().timeIntervalSince1970) - 1200, frontend: "nvim")
         asking.asks = "Bars or lines for daily usage?"
-        return HostState(host: "us-east-1", sessions: [agent(busy: busy, last: last), other, asking], windows: [], repos: [])
+        // Its turn is over, but it waits on CI it left running
+        var waitingOnCI = Agent(id: "s4", cwd: "/home/me/code/handy", target: "main:3.0", title: "Live Activity redesign",
+                                attach: nil, status: "idle", prompt: nil, activity: nil,
+                                done: 0, total: 0, queued: nil, failed: nil, last: "z1", todos: nil,
+                                updated: Int(Date().timeIntervalSince1970) - 300, frontend: "terminal")
+        waitingOnCI.background = ["Wait for CI build and screens job"]
+        var lead = agent(busy: busy, last: last)
+        if background { lead.background = ["Wait for CI build and screens job", "Watch the deploy"] }
+        return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking], windows: [], repos: [])
     }
 
     static let messages: [Message] = [
@@ -110,19 +118,21 @@ enum Demo {
     /// there's room for steps under them.
     static let activity = AgentsAttributes.ContentState(
         working: 2, waiting: 1, finished: 0, title: "Fix flaky reconnect test", step: "Running the test suite",
-        done: 2, total: 5, queued: 3,
+        done: 2, total: 5, queued: 3, background: 1,
         sessions: [
             .init(title: "Tidy tmux config", status: "waiting", step: "Allow Bash: git push?", done: 0, total: 0, queued: 0, steps: nil),
             .init(title: "Fix flaky reconnect test", status: "working", step: "Running the test suite", done: 2, total: 5, queued: 2,
                   steps: ["Edit: Store.swift", "Bash: Run the test 20 times"]),
             .init(title: "Handy header blur", status: "working", step: "Edit: ChatView.swift", done: 3, total: 4, queued: 1,
                   steps: ["Read: ChatView.swift", "Edit: ChatView.swift"]),
+            .init(title: "Live Activity redesign", status: "background", step: "Wait for CI build and screens job", done: 0, total: 0, queued: 0,
+                  steps: ["Wait for CI build and screens job"]),
         ])
 
     /// `-demo activityfull`: more sessions than fit; as many titles as fit, then steps.
     static let activityFull = AgentsAttributes.ContentState(
         working: 4, waiting: 1, finished: 1, title: "Fix flaky reconnect test", step: "Running the test suite",
-        done: 2, total: 5, queued: 3,
+        done: 2, total: 5, queued: 3, background: 1,
         sessions: activity.sessions! + [
             .init(title: "Usage chart style", status: "working", step: "Grep: chart", done: 0, total: 0, queued: 0, steps: ["Grep: chart"]),
             .init(title: "Agentd steps for every session", status: "working", step: "Bash: go test", done: 1, total: 3, queued: 0,

@@ -12,18 +12,19 @@ struct AgentsAttributes: ActivityAttributes {
         var done: Int
         var total: Int
         var queued: Int?     // replies waiting for a turn to end, every session (newer agentd)
+        var background: Int? // sessions waiting on tasks they left running (newer agentd)
         var sessions: [Line]? // the lead first, then up to three more (newer agentd)
     }
 
     /// One session on the activity.
     struct Line: Codable, Hashable {
         var title: String
-        var status: String // working | waiting | done | idle
+        var status: String // working | waiting | background | done | idle
         var step: String
         var done: Int
         var total: Int
         var queued: Int
-        var steps: [String]? // the latest tool steps, when it's the only session shown
+        var steps: [String]? // its latest tool steps, or the background tasks it waits on
     }
 
     var host: String

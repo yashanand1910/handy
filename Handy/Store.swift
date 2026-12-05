@@ -500,7 +500,7 @@ final class Store {
     /// Fills the store with Demo data instead of connecting (CI screenshots).
     func loadDemo(_ screen: String) {
         hosts = [Demo.host]
-        states = ["us-east-1": Demo.state(busy: screen == "busy" || screen == "first")]
+        states = ["us-east-1": Demo.state(busy: screen == "busy" || screen == "first", background: screen == "background")]
         let prompt = Demo.messages[0]
         switch screen {
         case "first": messages = ["s1": [prompt]]

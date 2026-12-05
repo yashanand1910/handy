@@ -165,6 +165,7 @@ struct ActivityCounts: View {
         HStack(spacing: 8) {
             if state.waiting > 0 { count("hand.raised.fill", state.waiting, TaskState.attention.tint) }
             if state.working > 0 { count("sparkle", state.working, TaskState.active.tint) }
+            if (state.background ?? 0) > 0 { count("hourglass", state.background ?? 0, TaskState.active.tint) }
             if (state.queued ?? 0) > 0 { count("clock", state.queued ?? 0, .secondary) }
             if state.finished > 0 { count("checkmark.circle.fill", state.finished, TaskState.done.tint) }
         }
@@ -218,6 +219,7 @@ private struct StatusIcon: View {
         switch status {
         case "waiting": Image(systemName: "hand.raised.fill").foregroundStyle(TaskState.attention.tint)
         case "working": Image(systemName: "sparkle").foregroundStyle(TaskState.active.tint)
+        case "background": Image(systemName: "hourglass").foregroundStyle(TaskState.active.tint)
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(TaskState.done.tint)
         default: Image(systemName: "circle").foregroundStyle(.secondary)
         }
@@ -253,6 +255,8 @@ struct LeadRing: View {
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 16, height: 16)
+        } else if state.working == 0 && (state.background ?? 0) > 0 {
+            Image(systemName: "hourglass").foregroundStyle(TaskState.active.tint)
         } else {
             Image(systemName: "smallcircle.filled.circle").foregroundStyle(state.working > 0 ? TaskState.active.tint : .secondary)
         }

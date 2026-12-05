@@ -408,13 +408,15 @@ struct AgentRow: View {
                 }
                 Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
-                StatusText(status: agent.needsYou ? "waiting" : agent.status)
+                StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status)
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
                     Text(activity).lineLimit(1)
                 } else if let asks = agent.asks {
                     Text(asks).lineLimit(1) // what it asks you
+                } else if agent.inBackground, let task = agent.background?.last {
+                    Text(task).lineLimit(1) // what it waits on
                 } else if let updated = agent.updated {
                     Text(Date(timeIntervalSince1970: TimeInterval(updated)), format: .relative(presentation: .named))
                 }
@@ -460,6 +462,9 @@ struct StatusText: View {
             Label("Working", systemImage: "ellipsis")
                 .font(.caption).foregroundStyle(TaskState.active.color)
                 .symbolEffect(.variableColor.iterative)
+        case "background":
+            Label("Background", systemImage: "hourglass")
+                .font(.caption).foregroundStyle(TaskState.active.color)
         default:
             EmptyView()
         }

@@ -54,7 +54,7 @@ struct ChatInput: View {
         GlassEffectContainer(spacing: gutter) {
             VStack(spacing: gutter) {
                 // The current task, with the queue beside it (above the send button)
-                if let agent, agent.busy || starting || agent.todos?.contains(where: { $0.status != "completed" }) == true {
+                if let agent, agent.busy || starting || agent.inBackground || agent.todos?.contains(where: { $0.status != "completed" }) == true {
                     HStack(spacing: gutter) {
                         ActivityStrip(agent: agent, steps: steps, starting: starting, open: $stripOpen, canStop: canSend, stop: stop)
                         if !queue.isEmpty { queueButton }
@@ -111,6 +111,7 @@ struct ChatInput: View {
         }
         .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
         .animation(motion, value: agent?.busy)
+        .animation(motion, value: agent?.inBackground)
         .animation(motion, value: starting)
         .animation(motion, value: agent?.permit)
         .animation(motion, value: shownAsks)
@@ -298,6 +299,8 @@ struct ActivityStrip: View {
     private var busy: Bool { agent.busy || starting }
     private var todos: [Todo] { agent.todos ?? [] }
     private var waiting: Bool { agent.status == "waiting" }
+    /// Turn over, waiting on its background tasks
+    private var background: Bool { !busy && agent.inBackground }
     private var expandable: Bool { !steps.isEmpty || !todos.isEmpty }
 
     var body: some View {
@@ -313,19 +316,21 @@ struct ActivityStrip: View {
                                     .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
                             } else if busy {
                                 Image(systemName: "sparkle").symbolEffect(.breathe)
+                            } else if background {
+                                Image(systemName: "hourglass").symbolEffect(.rotate, options: .repeat(.periodic(delay: 2)))
                             } else {
                                 Image(systemName: "checklist")
                             }
                         }
-                        .foregroundStyle(waiting ? TaskState.attention.color : busy ? TaskState.active.color : TaskState.done.color)
+                        .foregroundStyle(waiting ? TaskState.attention.color : busy || background ? TaskState.active.color : TaskState.done.color)
                         .font(.body.weight(.semibold))
                         .frame(width: 22)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(waiting ? "Needs you" : busy ? "Working" : "Todo")
+                            Text(waiting ? "Needs you" : busy ? "Working" : background ? "In the background" : "Todo")
                                 .font(.subheadline.weight(.semibold))
                             // Always a second line while working, so the strip keeps one height
                             // from the moment you send to the last step
-                            if let a = [agent.activity, steps.last?.text, busy && !waiting ? "Thinking…" : nil].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+                            if let a = [background ? agent.background?.joined(separator: " · ") : nil, agent.activity, steps.last?.text, busy && !waiting ? "Thinking…" : nil].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                                 Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .contentTransition(.interpolate)
                             }
@@ -377,6 +382,7 @@ struct ActivityStrip: View {
         .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(motion, value: agent.activity)
+        .animation(motion, value: agent.background)
         .animation(motion, value: agent.done)
         .animation(motion, value: steps.count)
         .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
