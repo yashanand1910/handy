@@ -45,6 +45,12 @@ struct HandyApp: App {
                 WhatsNewView(releases: whatsNew ?? [])
             }
             .onChange(of: store.releases, initial: true) { checkWhatsNew() }
+            .task {
+                guard Demo.screen == "theme" else { return }
+                appearance = "dark"
+                try? await Task.sleep(for: .seconds(2))
+                appearance = "auto"
+            }
         }
         // On an iPad keyboard (and in its menu bar): ⌘N and ⌘, from anywhere, even with the
         // sidebar hidden. ⌘↩ sends and ⌘. stops, in a chat.

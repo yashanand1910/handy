@@ -142,6 +142,11 @@ jobs:
             sleep 2
             xcrun simctl io "$udid" screenshot "shots/switch-$screen-light.png"
           done
+          # Settings: Dark, then Automatic, on a light system: it must come back to light
+          xcrun simctl ui "$udid" appearance light
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo theme
+          sleep 6
+          xcrun simctl io "$udid" screenshot "shots/theme-auto.png"
           # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
           # scrolled up. Frames every ~0.5s, to check motion and layout between states.
           xcrun simctl ui "$udid" appearance light

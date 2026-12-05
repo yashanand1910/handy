@@ -23,11 +23,11 @@ struct UsageCard: View {
                         Sparkline(values: s.days).frame(width: 64, height: 16)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .foregroundStyle(.primary)
+                .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            // A list row like any other (its own cell, tap highlight, light and dark): glass is
+            // for what floats over the content, and inside a cell its shadow was cut off square
             .sheet(isPresented: $open) { UsageView() }
             .accessibilityLabel("Claude usage")
         }
