@@ -377,8 +377,10 @@ struct API {
         return (Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000, edge)
     }
 
-    /// The app was opened: finished sessions no longer need the Live Activity.
-    func seen() async throws { _ = try await call("/seen", [:]) }
+    /// You read a session up to a message: it leaves the Live Activity.
+    func seen(_ session: String, upTo message: String) async throws {
+        _ = try await call("/seen", ["Session": session, "Message": message])
+    }
 
     func registerPush(kind: String, token: String, label: String) async throws {
         _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label])

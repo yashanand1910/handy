@@ -519,7 +519,7 @@ struct ChatView: View {
     }
 
     private func markSeen() {
-        if positioned, let last = messages.last(where: { $0.role != "tool" }) { store.markSeen(agentID, last.id) }
+        if positioned, let last = messages.last(where: { $0.role != "tool" }) { store.markSeen(agentID, last.id, on: host) }
     }
 
     // MARK: Sending

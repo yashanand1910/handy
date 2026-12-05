@@ -1,4 +1,1 @@
-- **New-session prompts are kept:** what you type to start a session in a project stays in the box when you go back or relaunch Handy, like a chat's unsent reply
-- **Your messages are formatted:** lists, headings, code blocks and the rest show in your own bubbles the way they do in Claude's, with your line breaks kept
-- **A tidier Live Activity:** every session gets the same one-line row with its status icon on the left (a hand when it needs you), as many as fit; the room left shows what each is doing, under its title
-- **Background waits show:** a session whose turn is over but that's still waiting on something it left running (a CI build, a monitor, a helper agent) shows an hourglass and what it waits on, in the list, in the chat and on the Live Activity
+- **The Live Activity keeps what you haven't read:** a finished session stays on it until you open that chat, like its unread dot in the list, instead of every session leaving as soon as you open Handy

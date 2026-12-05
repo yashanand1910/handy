@@ -157,10 +157,12 @@ final class Store {
         return last != s
     }
 
-    func markSeen(_ agentID: String, _ messageID: String) {
+    func markSeen(_ agentID: String, _ messageID: String, on host: Host) {
         guard seen[agentID] != messageID else { return }
         seen[agentID] = messageID
         Self.save("seen", seen)
+        // Read: it leaves the Live Activity too, which keeps finished sessions until you read them
+        if Demo.screen == nil { Task { try? await API(host: host).seen(agentID, upTo: messageID) } }
     }
 
     /// The app came to the front: find machines, connect, and watch for silence.

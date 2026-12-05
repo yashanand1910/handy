@@ -80,7 +80,6 @@ struct HandyApp: App {
             case .active:
                 store.activate()
                 Notifications.setUp()
-                for host in store.hosts where host.online { Task { try? await API(host: host).seen() } }
             case .background:
                 store.deactivate()
             default:
