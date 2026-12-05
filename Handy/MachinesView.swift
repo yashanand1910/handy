@@ -187,11 +187,26 @@ private struct TypeRow: View {
     private func gb(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }
 }
 
+/// An op's steps, the row under its card while open.
+struct OpSteps: View {
+    let op: Op
+
+    var body: some View {
+        Timeline(items: op.steps.enumerated().map { i, step in
+            TimelineItem(id: "\(i)", text: step, state: i < op.step ? .done : i == op.step && op.running ? .active
+                         : i == op.step && op.status == "failed" ? .attention : .pending)
+        }, spacing: 6)
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// A spawn or termination on Home: where it's at, step by step.
 struct OpCard: View {
     @Environment(Store.self) private var store
     let item: Store.HostOp
-    @State private var expanded = false
+    /// Its steps show as a row of their own below it (OpSteps), see AgentsView
+    @Binding var expanded: Bool
 
     private var op: Op { item.op }
     private var state: MachineAttributes.ContentState {
@@ -231,7 +246,8 @@ struct OpCard: View {
                     .contentTransition(.interpolate)
             }
             Segments(done: op.step, total: state.total, active: op.running)
-            // Opens and closes like the chat's steps: in place, with the card growing smoothly
+            // A List animates a row resizing badly (the card slid down and back over its own
+            // steps), but inserting a row well: the steps are a row of their own
             Button {
                 withAnimation(motion) { expanded.toggle() }
             } label: {
@@ -244,19 +260,8 @@ struct OpCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if expanded {
-                Timeline(items: op.steps.enumerated().map { i, step in
-                    TimelineItem(id: "\(i)", text: step, state: i < op.step ? .done : i == op.step && op.running ? .active
-                                 : i == op.step && op.status == "failed" ? .attention : .pending)
-                }, spacing: 6)
-                .font(.caption)
-                .transition(.unfold)
-            }
         }
         .padding(.vertical, 4)
-        // A List centres a row's content while the row resizes, which slid the whole card down
-        // and back on every open and close: pinned to the top, it grows in place
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // Progress moves, it doesn't jump
         .animation(motion, value: op.step)
         .animation(motion, value: op.status)

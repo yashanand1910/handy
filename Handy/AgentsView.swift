@@ -19,6 +19,8 @@ struct AgentsView: View {
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
     @State private var columns: NavigationSplitViewVisibility = Demo.screen == "split" ? .all : .automatic
     @State private var showNewMachine = false
+    /// Op cards whose steps are open
+    @State private var openSteps: Set<String> = []
     @State private var recent: [(Host, Past)] = []
     /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
     @State private var machine: String?
@@ -113,7 +115,13 @@ struct AgentsView: View {
             }
             if !store.ops.isEmpty {
                 Section {
-                    ForEach(store.ops) { OpCard(item: $0) }
+                    ForEach(store.ops) { item in
+                        OpCard(item: item, expanded: Binding(get: { openSteps.contains(item.op.id) },
+                                                             set: { if $0 { openSteps.insert(item.op.id) } else { openSteps.remove(item.op.id) } }))
+                        if openSteps.contains(item.op.id) {
+                            OpSteps(op: item.op).listRowSeparator(.hidden, edges: .top)
+                        }
+                    }
                 }
             }
             if let host = store.jumpSetupNeeded {
