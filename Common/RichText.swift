@@ -369,3 +369,13 @@ struct RemoteImage: View {
 func inlineMarkdown(_ s: String) -> AttributedString {
     (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
 }
+
+/// Your messages as Markdown, with each line you typed kept a line (Markdown would join
+/// them), except inside code blocks.
+func keepingLineBreaks(_ text: String) -> String {
+    var fenced = false
+    return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fenced.toggle(); return String(line) }
+        return fenced || line.isEmpty ? String(line) : line + "  "
+    }.joined(separator: "\n")
+}

@@ -1,5 +1,3 @@
-- **The scroll-down button works mid-scroll:** tapping it (or "N new") while the chat is still sliding from a flick now stops the slide and takes you there, instead of doing nothing until the chat comes to rest. Sending from up the chat does the same
-- **Plan limits from every machine:** machines that sign in to Claude with a token (the ones you spawn from Handy) now report your 5-hour and weekly limits too, under the same account as your other machines
-- **A dismissed Live Activity comes back:** swipe the card away and the next change starts a fresh one, even if Handy wasn't running when you dismissed it
-- **Spawn and update cards keep their size:** the line under the current step always takes two lines, so the card no longer grows and shrinks as the step's output changes
-- **New machines show up right away:** a spawned machine's pill slides in as soon as its card says ready, and a terminated one's slides out when it's gone, instead of up to a minute and a half later
+- **New-session prompts are kept:** what you type to start a session in a project stays in the box when you go back or relaunch Handy, like a chat's unsent reply
+- **Your messages are formatted:** lists, headings, code blocks and the rest show in your own bubbles the way they do in Claude's, with your line breaks kept
+- **A tidier Live Activity:** every session gets the same one-line row with its status icon on the left (a hand when it needs you), as many as fit; the room left shows what each is doing, under its title

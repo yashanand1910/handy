@@ -72,7 +72,7 @@ enum Demo {
 
             Background: [URLSession and background tasks](https://developer.apple.com/documentation/foundation/urlsession).
             """),
-        Message(id: "m3", role: "user", text: "Nice. Also check the `seen` endpoint while you're there"),
+        Message(id: "m3", role: "user", text: "Nice. While you're there:\n- check the `seen` endpoint\n- **don't** touch the push code\n\nThen deploy"),
         Message(id: "t4", role: "tool", text: "Edit: live.go"),
         Message(id: "m6", role: "assistant", text: "Done: `/seen` now ends the Live Activity right away.\n\n- Added a test\n- Deployed to **us-east-1**"),
     ]
@@ -106,15 +106,28 @@ enum Demo {
         models: [.init(name: "Opus 5.5", tokens: 9_400_000), .init(name: "Fable 5.2", tokens: 1_600_000)],
         projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "cedana", tokens: 900_000)])
 
-    /// A busy machine's Live Activity content, for `-demo activity`.
+    /// A busy machine's Live Activity content, for `-demo activity`: three sessions, so
+    /// there's room for steps under them.
     static let activity = AgentsAttributes.ContentState(
-        working: 2, waiting: 1, finished: 1, title: "Fix flaky reconnect test", step: "Running the test suite",
+        working: 2, waiting: 1, finished: 0, title: "Fix flaky reconnect test", step: "Running the test suite",
         done: 2, total: 5, queued: 3,
         sessions: [
-            .init(title: "Fix flaky reconnect test", status: "working", step: "Running the test suite", done: 2, total: 5, queued: 2, steps: nil),
             .init(title: "Tidy tmux config", status: "waiting", step: "Allow Bash: git push?", done: 0, total: 0, queued: 0, steps: nil),
-            .init(title: "Handy header blur", status: "working", step: "Edit: ChatView.swift", done: 3, total: 4, queued: 1, steps: nil),
-            .init(title: "Release notes", status: "done", step: "", done: 3, total: 3, queued: 0, steps: nil),
+            .init(title: "Fix flaky reconnect test", status: "working", step: "Running the test suite", done: 2, total: 5, queued: 2,
+                  steps: ["Edit: Store.swift", "Bash: Run the test 20 times"]),
+            .init(title: "Handy header blur", status: "working", step: "Edit: ChatView.swift", done: 3, total: 4, queued: 1,
+                  steps: ["Read: ChatView.swift", "Edit: ChatView.swift"]),
+        ])
+
+    /// `-demo activityfull`: more sessions than fit; as many titles as fit, then steps.
+    static let activityFull = AgentsAttributes.ContentState(
+        working: 4, waiting: 1, finished: 1, title: "Fix flaky reconnect test", step: "Running the test suite",
+        done: 2, total: 5, queued: 3,
+        sessions: activity.sessions! + [
+            .init(title: "Usage chart style", status: "working", step: "Grep: chart", done: 0, total: 0, queued: 0, steps: ["Grep: chart"]),
+            .init(title: "Agentd steps for every session", status: "working", step: "Bash: go test", done: 1, total: 3, queued: 0,
+                  steps: ["Bash: go test"]),
+            .init(title: "Release notes", status: "done", step: "", done: 3, total: 3, queued: 0, steps: ["Edit: RELEASE_NOTES.md"]),
         ])
 }
 

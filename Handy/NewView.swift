@@ -67,7 +67,6 @@ struct ProjectView: View {
     @Environment(\.dismiss) private var dismiss
     let repo: NewView.Repo
     @State private var past: [Past] = []
-    @State private var prompt = ""
     @State private var typing = false
     @State private var starting = false
     @State private var error: String?
@@ -77,6 +76,11 @@ struct ProjectView: View {
 
     /// Starting needs the machine healthy, like sending
     private var online: Bool { store.link(repo.host) == .online }
+    /// What you're typing, kept like a chat's draft: across going back and relaunching
+    private var prompt: Binding<String> {
+        Binding(get: { store.drafts["new:" + repo.id] ?? "" },
+                set: { store.drafts["new:" + repo.id] = $0.isEmpty ? nil : $0 })
+    }
     private var running: [Agent] { store.states[repo.host.name]?.sessions.filter { $0.cwd == repo.path } ?? [] }
 
     var body: some View {
@@ -108,8 +112,8 @@ struct ProjectView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: gutter) {
                 modelMenu
-                ReplyBox(text: $prompt, focused: $typing, placeholder: "New session in \(repo.name)",
-                         enabled: online && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
+                ReplyBox(text: prompt, focused: $typing, placeholder: "New session in \(repo.name)",
+                         enabled: online && !prompt.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
                          label: "Start", action: { Task { await start() } }) {
                     if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
                 }
@@ -162,9 +166,9 @@ struct ProjectView: View {
         starting = true
         defer { starting = false }
         do {
-            let id = try await API(host: repo.host).start(repo: repo.path, prompt: prompt, model: model)
-            let title = prompt
-            prompt = ""
+            let title = prompt.wrappedValue
+            let id = try await API(host: repo.host).start(repo: repo.path, prompt: title, model: model)
+            prompt.wrappedValue = ""
             await store.refresh()
             // Without an id, guessing would open some other busy session: show the list instead.
             if let id {

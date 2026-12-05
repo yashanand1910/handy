@@ -96,7 +96,7 @@ struct PreviewView: View {
 
     /// Your message, as the chat draws it
     private func bubble(_ text: String) -> some View {
-        Text(inlineMarkdown(text))
+        RichText(text: keepingLineBreaks(text), links: false)
             .foregroundStyle(.primary)
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))

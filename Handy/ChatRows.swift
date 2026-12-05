@@ -75,13 +75,14 @@ struct RowView: View {
     }
 }
 
-/// Your message: light grey (dark grey in dark mode), red when it couldn't be sent.
+/// Your message, formatted like Claude's: light grey (dark grey in dark mode), red when it
+/// couldn't be sent.
 struct UserBubble: View {
     let text: String
     var failed = false
 
     var body: some View {
-        Text(inlineMarkdown(text))
+        RichText(text: keepingLineBreaks(text), links: false)
             .foregroundStyle(failed ? Color.white : Color.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

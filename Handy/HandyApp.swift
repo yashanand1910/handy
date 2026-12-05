@@ -16,6 +16,8 @@ struct HandyApp: App {
                     ActivityDemo()
                 case "widget":
                     UsageWidgetDemo()
+                case "activityfull":
+                    ActivityDemo(state: Demo.activityFull)
                 case "solo":
                     ActivityDemo(state: Demo.activitySolo)
                 case "needsyou":
