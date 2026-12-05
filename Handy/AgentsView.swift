@@ -454,19 +454,27 @@ struct StatusText: View {
     let status: String
 
     var body: some View {
+        // Icon and text, not a Label: a List starts a row's separator at a Label's text
         switch status {
         case "waiting":
-            Label("Needs you", systemImage: TaskState.attention.symbol)
+            item("Needs you", TaskState.attention.symbol)
                 .font(.caption.weight(.semibold)).foregroundStyle(TaskState.attention.color)
         case "working":
-            Label("Working", systemImage: "ellipsis")
+            item("Working", "ellipsis")
                 .font(.caption).foregroundStyle(TaskState.active.color)
                 .symbolEffect(.variableColor.iterative)
         case "background":
-            Label("Background", systemImage: "hourglass")
+            item("Background", "hourglass")
                 .font(.caption).foregroundStyle(TaskState.active.color)
         default:
             EmptyView()
+        }
+    }
+
+    private func item(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+            Text(text)
         }
     }
 }
