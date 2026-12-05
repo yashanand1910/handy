@@ -13,14 +13,20 @@ struct MachineInfoView: View {
         NavigationStack {
             // Once a second: connected for, uptime and cost so far tick along
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                List {
-                    connection(now: context.date)
-                    if let info {
-                        machine(info, now: context.date)
-                        if let ec2 = info.ec2 { instance(ec2, now: context.date) }
+                ScrollViewReader { proxy in
+                    List {
+                        connection(now: context.date)
+                        if let info {
+                            machine(info, now: context.date)
+                            if let ec2 = info.ec2 { instance(ec2, now: context.date).id("instance") }
+                        }
+                    }
+                    .task { // CI: the Instance section
+                        guard Demo.screen == "machineinstance" else { return }
+                        try? await Task.sleep(for: .seconds(0.5))
+                        proxy.scrollTo("instance", anchor: .top)
                     }
                 }
-                .defaultScrollAnchor(Demo.screen == "machineinstance" ? .bottom : nil) // CI: the Instance section
             }
             .navigationTitle(host.name)
             .navigationBarTitleDisplayMode(.inline)
