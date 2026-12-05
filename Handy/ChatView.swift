@@ -29,14 +29,9 @@ struct Queued: Identifiable, Equatable {
     let sending: Bool // not yet confirmed by agentd
     var id: String { text }
 }
-/// How far the chat's end is below the input, in points (demo log only; a box, so writing it
-/// never redraws the chat).
-final class GapBox { var points = 0 }
-
 struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool // near enough that you're "at the bottom"
-    let flush: Bool  // the very end is in view, clear of the input
 }
 
 struct ChatView: View {
@@ -52,8 +47,6 @@ struct ChatView: View {
     /// You're following the end. Only your own scrolling changes it; anything else that
     /// pushes the end out of view (a message, the input, the task strip) is undone.
     @State private var atBottom = true
-    /// The very end is in view right now (not merely near it).
-    @State private var flush = true
     /// The end of the chat is on screen right now, measured (atBottom is what you intend:
     /// following; this is what's true). The bubble shows whenever it isn't.
     @State private var nearBottom = true
@@ -62,13 +55,6 @@ struct ChatView: View {
     @State private var jumping = false
     /// An animated scroll to the end is already on its way (see toBottom)
     @State private var scrollPending = false
-    /// When the scroll to the end that's moving now lands: until then, no other one starts
-    @State private var scrollLands = Date.distantPast
-    @State private var gap = GapBox()
-    /// Just after you send or a message arrives at the end, the input is still changing
-    /// height (the strip coming or going, the card leaving): keep following until it settles.
-    @State private var settleUntil = Date.distantPast
-    private var settling: Bool { Date() < settleUntil }
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
@@ -188,11 +174,9 @@ struct ChatView: View {
                 // subtracting the input again judged the end 200pt early.)
                 let visibleBottom = g.visibleRect.maxY - g.contentInsets.bottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
-                                   bottom: visibleBottom >= g.contentSize.height - 60,
-                                   flush: visibleBottom >= g.contentSize.height - 2)
+                                   bottom: visibleBottom >= g.contentSize.height - 60)
             } action: { old, edges in
-                if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) flush \(edges.flush) following \(atBottom)") }
-                if flush != edges.flush { flush = edges.flush }
+                if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) following \(atBottom)") }
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
                 if jumping { return }
                 if edges.bottom {
@@ -201,15 +185,8 @@ struct ChatView: View {
                 } else if userScrolling {
                     atBottom = false
                 }
-                // Following, and something other than you moved the end out of view: go back, in
-                // the same motion as whatever moved it (the input, the strip, a message)
-                // (only from the very end: near it, the input opens over the chat instead)
-                if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned, "edges") }
                 if edges.top && positioned { showOlder(settled, from: start) }
             }
-            .onScrollGeometryChange(for: Int.self) { g in
-                Int(g.contentSize.height - (g.visibleRect.maxY - g.contentInsets.bottom))
-            } action: { _, points in gap.points = points }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
                 dragging = phase == .interacting
@@ -301,9 +278,6 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { _, top in
                     room = max(120, top - headerHeight)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
-                    if (flush || (settling && atBottom)) && positioned && abs(new - old) > 0.5 { toBottom(animated: true, "input \(Int(old))→\(Int(new))") }
-                }
         }
         .onAppear {
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
@@ -313,20 +287,17 @@ struct ChatView: View {
             anchorTop(rows) // a no-op unless the list was replaced
             reconcile()
             if turnOpen && agent?.busy != true && !finishing { turnOpen = false } // the reply is in
-            // Follow new messages only while you're at the bottom; otherwise the pill counts them.
-            if atBottom, new.last?.id != old.last?.id {
-                settleUntil = Date().addingTimeInterval(1)
-                toBottom(animated: true, "message")
-                markSeen()
-            }
+            // At the bottom, the bottom anchor keeps the new message in view (in its own motion);
+            // scrolled up, nothing moves and the pill counts it.
+            if atBottom, new.last?.id != old.last?.id { markSeen() }
         }
         .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(.snappy(duration: 0.22)) { queueOpen = false } } }
         .onChange(of: outbox.count) { old, new in
-            // Your own reply always takes you to the end
+            // Your own reply takes you to the end: from up the chat, a scroll; already there,
+            // the bottom anchor follows it
             if new > old {
+                if !nearBottom { toBottom(animated: true) }
                 atBottom = true
-                settleUntil = Date().addingTimeInterval(1)
-                toBottom(animated: true, "sent")
             }
         }
         // Native title and floating glass buttons; the chat blurs away under them
@@ -450,45 +421,21 @@ struct ChatView: View {
         withAnimation(motion) { collapsed = true }
     }
 
-    /// To the end. Animated requests are folded into one per layout pass: a new message, the
-    /// strip leaving and the input resizing often land together, and three overlapping
-    /// scrolls fought each other.
-    private func toBottom(animated: Bool, _ why: String = "") {
-        // Experiment: following the end is the bottom anchor's job alone; log where it settles
-        if animated && !why.isEmpty {
-            if Demo.screen != nil {
-                layoutLog.notice("follow \(why): anchor only")
-                DispatchQueue.main.asyncAfter(deadline: .now() + (Demo.screen == "slow" ? 2.3 : 0.5)) {
-                    layoutLog.notice("settled after \(why): gap \(gap.points) flush \(flush)")
-                }
-            }
-            return
-        }
-        let flying = Date() < scrollLands
-        if Demo.screen != nil { layoutLog.notice("toBottom \(why) animated \(animated) pending \(scrollPending) flying \(flying)") }
+    /// To the end, when you ask (the pill, sending from up the chat), or at once when the chat
+    /// opens. Following the end as things change is the bottom anchor's job alone
+    /// (defaultScrollAnchor for size changes): it moves in the same motion as the change. Scrolls
+    /// on top of it aimed at the end mid-animation, landed short (84pt after a send) and
+    /// moved the chat a second time.
+    private func toBottom(animated: Bool) {
         guard animated else {
             proxy?.scrollTo("end", anchor: .bottom)
             return
         }
-        // One scroll at a time. While one is moving, the scroll edges flick between "at the
-        // end" and not on every frame, and each new scroll restarted the motion from wherever
-        // the chat was: the chat moved, then moved again. The one in flight goes to the end
-        // (the bottom anchor holds it there as sizes change); anything still off when it lands
-        // finishes the job when it lands.
-        guard !scrollPending, !flying else { return }
+        guard !scrollPending else { return }
         scrollPending = true
-        // Changes come in bursts (the input grows in two steps 20ms apart, a message lands with
-        // the input resizing): one scroll for the burst, aimed at where it all ends up. Started
-        // on the first, it aimed short and needed a second motion.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        DispatchQueue.main.async {
             scrollPending = false
-            let flight = Demo.screen == "slow" ? 2.1 : 0.35 // motion's length
-            scrollLands = Date().addingTimeInterval(flight)
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + flight + 0.05) {
-                if Demo.screen != nil { layoutLog.notice("landed: gap \(gap.points) flush \(flush)") }
-                if atBottom && !flush && !userScrolling { toBottom(animated: true, "landed short") }
-            }
         }
     }
 
