@@ -76,6 +76,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # every push's notes since the last release, and its tag
       - name: Release once TestFlight has it
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -89,14 +90,23 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt==2.10.1 cryptography==44.0.0
           "$RUNNER_TEMP/venv/bin/python" ci/wait-for-testflight.py
-          # A follow-up build that didn't rewrite the notes gets no release of its own (it would
-          # repeat the last one in What's new); it's still on TestFlight
+          # Each push's RELEASE_NOTES.md says what that push changes, and a newer push cancels
+          # a build still running, so the release gathers the notes of every push since the last
+          # published release (oldest first, repeated lines once). A follow-up build that didn't
+          # touch the notes gets no release of its own; it's still on TestFlight
           last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
-          if [ -n "$last" ] && [ "$(gh release view "$last" --json body --jq .body)" = "$(cat RELEASE_NOTES.md)" ]; then
-            echo "::notice::RELEASE_NOTES.md unchanged since $last: no release for build $BUILD_NUMBER"
-            exit 0
+          notes="$RUNNER_TEMP/notes.md"
+          if [ -z "$last" ]; then
+            cp RELEASE_NOTES.md "$notes"
+          else
+            commits=$(git log --reverse --format=%H "$last..$GITHUB_SHA" -- RELEASE_NOTES.md)
+            if [ -z "$commits" ]; then
+              echo "::notice::RELEASE_NOTES.md unchanged since $last: no release for build $BUILD_NUMBER"
+              exit 0
+            fi
+            for c in $commits; do git show "$c:RELEASE_NOTES.md"; echo; done | awk 'NF && !seen[$0]++' > "$notes"
           fi
-          gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
+          gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file "$notes" --target "$GITHUB_SHA"
 
   # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, so
   # changes can be checked before a build reaches the phone. Artifact: screens.
