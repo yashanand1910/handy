@@ -212,7 +212,9 @@ struct OpCard: View {
                         .buttonStyle(.borderless)
                 }
             }
-            Text(details).font(.caption).foregroundStyle(.secondary)
+            if !details.isEmpty {
+                Text(details).font(.caption).foregroundStyle(.secondary)
+            }
             HStack(spacing: 6) {
                 OpStatusIcon(state: state)
                 Text(state.current(op.kind)).font(.subheadline.weight(.medium)).lineLimit(1)
@@ -251,7 +253,7 @@ struct OpCard: View {
     private var details: String {
         var parts = [op.type, op.region].filter { !$0.isEmpty }
         if op.kind == "spawn", op.disk > 0 { parts.append("\(op.disk) GB") }
-        parts.append("on \(item.host.name)")
+        if item.host.name != op.name { parts.append("on \(item.host.name)") }
         return parts.joined(separator: " · ")
     }
 }
