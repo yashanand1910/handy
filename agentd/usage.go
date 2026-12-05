@@ -239,8 +239,12 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 	}
 	since := time.Now().UTC().AddDate(0, 0, -6).Truncate(24 * time.Hour)
 	paths := transcriptFiles(filepath.Join(home, ".claude/projects/*/*.jsonl"))
+	others := othersSessions()
 	seen := map[string]bool{}
 	for _, p := range paths {
+		if others[strings.TrimSuffix(filepath.Base(p), ".jsonl")] {
+			continue
+		}
 		st, err := os.Stat(p)
 		if err != nil || st.ModTime().Before(since) {
 			continue

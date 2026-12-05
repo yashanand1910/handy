@@ -24,6 +24,17 @@ type Past struct {
 // Claude Code keeps a project's transcripts in ~/.claude/projects/<cwd, non-alphanumerics as ->.
 var projectDirName = regexp.MustCompile(`[^A-Za-z0-9]`)
 
+// othersSessions are the sessions another machine ran last, by id: scripts/claude-history
+// syncs every machine's transcripts to every machine and lists those after each sync. Only
+// the machine that ran a session shows it, and counts its tokens.
+func othersSessions() map[string]bool {
+	out := map[string]bool{}
+	for _, id := range strings.Fields(readFile(filepath.Join(home, ".local/state/claude-history/others"))) {
+		out[id] = true
+	}
+	return out
+}
+
 // handleHistory lists recent sessions, newest first: in one project (?cwd=), or everywhere.
 func (d *daemon) handleHistory(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -40,7 +51,11 @@ func (d *daemon) handleHistory(w http.ResponseWriter, r *http.Request) {
 		mod time.Time
 	}
 	var list []file
+	others := othersSessions()
 	for _, f := range files {
+		if others[strings.TrimSuffix(filepath.Base(f), ".jsonl")] {
+			continue
+		}
 		if st, err := os.Stat(f); err == nil && st.Size() > 0 {
 			list = append(list, file{strings.TrimSuffix(filepath.Base(f), ".jsonl"), st.ModTime()})
 		}
