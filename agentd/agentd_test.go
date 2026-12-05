@@ -174,3 +174,19 @@ func TestTurnSteps(t *testing.T) {
 		t.Fatalf("steps %v", got)
 	}
 }
+
+// A turn that ended on a question needs you: on the activity as waiting, with the question,
+// and counted once (not also as finished).
+func TestAskingNeedsYou(t *testing.T) {
+	agents := []Agent{{ID: "a", Title: "Ship it", Status: "idle", Asks: "Push to main?"}, {ID: "b", Status: "idle"}}
+	s := summarize(agents, map[string]string{"a": "Ship it", "b": "Other"})
+	if s.Waiting != 1 || s.asking != 1 || s.Finished != 1 || s.Title != "Ship it" || s.Step != "Push to main?" {
+		t.Fatalf("summary: %+v", s)
+	}
+	if l := s.Sessions[0]; l.Status != "waiting" || l.Step != "Push to main?" {
+		t.Fatalf("row: %+v", l)
+	}
+	if agents[0].Status != "idle" {
+		t.Fatalf("summarize changed the caller's agents")
+	}
+}

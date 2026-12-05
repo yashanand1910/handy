@@ -33,12 +33,14 @@ type Summary struct {
 	Total    int    `json:"total"`
 	Queued   int    `json:"queued"`   // replies waiting for a turn to end, every session
 	Sessions []Line `json:"sessions"` // the lead first, then a few more, for the activity's rows
+
+	asking int // of Waiting, the ones whose turn ended on a question (not a permission prompt)
 }
 
 // Line is one session on the Live Activity.
 type Line struct {
 	Title  string `json:"title"`
-	Status string `json:"status"` // working | waiting | done (finished, not yet seen) | idle
+	Status string `json:"status"` // working | waiting (needs you) | done (finished, not yet seen) | idle
 	Step   string `json:"step"`
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
@@ -244,6 +246,15 @@ func (d *daemon) handleSeen(w http.ResponseWriter, r *http.Request) {
 func summarize(agents []Agent, unseen map[string]string) Summary {
 	var s Summary
 	var lead *Agent
+	// A turn that ended on a question for you needs you, like a permission prompt: the
+	// question is its step
+	agents = slices.Clone(agents)
+	for i := range agents {
+		if a := &agents[i]; a.Status == "idle" && a.Asks != "" {
+			a.Status, a.Activity = "waiting", a.Asks
+			s.asking++
+		}
+	}
 	for i := range agents {
 		a := &agents[i]
 		switch a.Status {
@@ -267,7 +278,11 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 		s.Title = firstLine(s.Title)
 		s.Step, s.Done, s.Total = lead.Activity, lead.Done, lead.Total
 	}
-	s.Finished = len(unseen)
+	for id := range unseen { // a finished one that needs you counts once, as needing you
+		if !slices.ContainsFunc(agents, func(a Agent) bool { return a.ID == id && a.Asks != "" }) {
+			s.Finished++
+		}
+	}
 	// Rows: waiting first, then working, then finished you haven't seen; newest first within
 	var ids []string
 	for _, want := range []string{"waiting", "working", "done"} {
@@ -328,9 +343,10 @@ func (d *daemon) pushLoop() {
 			d.push.Update, d.lastSum = "", nil
 		}
 		s := summarize(agents, d.unseen)
-		p, last := d.push, d.lastSum
+		p, last, unseen := d.push, d.lastSum, len(d.unseen)
 		d.mu.Unlock()
-		active := s.Working+s.Waiting+s.Finished > 0
+		// A question you've seen doesn't keep the activity up by itself: you might never answer
+		active := s.Working+s.Waiting-s.asking+unseen > 0
 		// A chat goes quiet between every turn; the activity only ends after a real lull,
 		// since starting a new one is limited (and would flicker).
 		d.mu.Lock()

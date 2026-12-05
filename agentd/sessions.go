@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,6 +34,7 @@ type Agent struct {
 	Failed   []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
 	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
+	Asks     string   `json:"asks,omitempty"` // the turn ended on a question for you: it, in a few words
 	Updated  int64    `json:"updated"`        // transcript's last change, unix seconds
 	Frontend string   `json:"frontend"`       // nvim (avante) | terminal | background
 
@@ -357,6 +359,14 @@ func (d *daemon) scan() []Agent {
 		}
 		if a.Status == "idle" {
 			a.Activity = ""
+			// Ended on a question for you (the chat's tap-to-answer choices): it needs you
+			// until you reply. Recent turns only, so a restart doesn't ask the model about old ones.
+			if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && !t.midTurn &&
+				time.Since(t.mod) < 24*time.Hour && asking.MatchString(t.messages[i].Text) {
+				if q := asksNow(a.Last, t.messages[i].Text); len(q) > 0 {
+					a.Asks = q[0].Question
+				}
+			}
 		}
 		list = append(list, ranked{a, t.mod})
 	}
@@ -535,4 +545,12 @@ func descendantSocket(root int) string {
 		}
 	}
 	return ""
+}
+
+// asksNow is asksFor without waiting: the choices if they're known, otherwise none yet while
+// the model is asked in the background (a later look has them).
+func asksNow(id, text string) []Question {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return asksFor(ctx, id, text)
 }
