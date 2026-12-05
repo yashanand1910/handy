@@ -191,6 +191,8 @@ jobs:
             xcrun simctl io "$udid" screenshot "shots/slow-$i.png" >/dev/null 2>&1
             sleep 0.1
           done
+          # Let it finish: its per-frame scroll offsets ("motion" in layout.log) show any jump
+          sleep 14
           # Machine op cards in slow motion (-demo opmotion): a finished card is dismissed, then
           # a running one's steps open and close
           xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo opmotion
