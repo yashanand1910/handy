@@ -195,9 +195,12 @@ jobs:
           # Gestures (HandyUITests): long-press a machine pill for its menu. Its screenshot and
           # the accessibility tree go in shots/menu-*; a failure doesn't hide the screenshots
           xcrun simctl ui "$udid" appearance light
-          TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild -quiet -project Handy.xcodeproj -scheme HandyUITests \
-            -destination "id=$udid" -derivedDataPath build CODE_SIGNING_ALLOWED=NO test \
-            > shots/uitests.log 2>&1 && echo "UI tests passed" || { echo "::warning::UI tests failed (shots/uitests.log)"; tail -30 shots/uitests.log; }
+          # Built, then run without the unsigned widget extension (the simulator rejects it)
+          ui=(-project Handy.xcodeproj -scheme HandyUITests -destination "id=$udid" -derivedDataPath build-ui CODE_SIGNING_ALLOWED=NO)
+          { xcodebuild "${ui[@]}" build-for-testing &&
+            rm -rf build-ui/Build/Products/Debug-iphonesimulator/Handy.app/PlugIns &&
+            TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild "${ui[@]}" test-without-building; } > shots/uitests.log 2>&1 &&
+            echo "UI tests passed" || { echo "::warning::UI tests failed (shots/uitests.log)"; grep -E "error|failed|XCTAssert" shots/uitests.log | tail -20; }
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
