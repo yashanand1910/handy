@@ -146,6 +146,14 @@ jobs:
             xcrun simctl io "$udid" screenshot "shots/slow-$i.png" >/dev/null 2>&1
             sleep 0.1
           done
+          # Machine op cards in slow motion (-demo opmotion): steps open and close, then a
+          # finished card is dismissed
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo opmotion
+          sleep 1
+          for i in $(seq -w 1 50); do
+            xcrun simctl io "$udid" screenshot "shots/opmotion-$i.png" >/dev/null 2>&1
+            sleep 0.1
+          done
           # iPad, portrait: Home with What's new (sidebar hidden), and the sidebar beside a chat
           ipad=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPad Pro"))] | last | .udid')
           echo "iPad $ipad"

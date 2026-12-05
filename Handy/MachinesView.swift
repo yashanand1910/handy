@@ -207,7 +207,7 @@ struct OpCard: View {
                 if op.running {
                     OpElapsed(state: state).font(.caption)
                 } else {
-                    Button("Dismiss") { Task { await store.dismiss(item) } }
+                    Button("Dismiss") { store.dismiss(item) }
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.borderless)
                 }
@@ -221,33 +221,59 @@ struct OpCard: View {
                 Spacer(minLength: 4)
                 Text("\(min(op.step + (op.running ? 1 : 0), state.total))/\(state.total)")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
             }
             .font(.subheadline)
             if op.status == "failed", !op.error.isEmpty {
                 Text(op.error).font(.caption).foregroundStyle(.red)
             } else if op.running, !op.detail.isEmpty {
                 Text(op.detail).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                    .contentTransition(.interpolate)
             }
             Segments(done: op.step, total: state.total, active: op.running)
-            DisclosureGroup("Steps", isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(op.steps.enumerated()), id: \.offset) { i, step in
-                        let s: TaskState = i < op.step ? .done : i == op.step && op.running ? .active
-                            : i == op.step && op.status == "failed" ? .attention : .pending
-                        Label {
-                            Text(step).foregroundStyle(s.color)
-                        } icon: {
-                            Image(systemName: s.symbol).foregroundStyle(s.tint)
-                        }
-                        .font(.caption)
-                    }
+            // Opens and closes like the chat's steps: in place, with the card growing smoothly
+            Button {
+                withAnimation(motion) { expanded.toggle() }
+            } label: {
+                HStack {
+                    Text("Steps")
+                    Spacer()
+                    Image(systemName: "chevron.right").rotationEffect(.degrees(expanded ? 90 : 0))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
+                .font(.caption.weight(.medium))
+                .contentShape(Rectangle())
             }
-            .font(.caption.weight(.medium))
+            .buttonStyle(.plain)
+            if expanded {
+                Timeline(items: op.steps.enumerated().map { i, step in
+                    TimelineItem(id: "\(i)", text: step, state: i < op.step ? .done : i == op.step && op.running ? .active
+                                 : i == op.step && op.status == "failed" ? .attention : .pending)
+                }, spacing: 6)
+                .font(.caption)
+                .transition(.unfold)
+            }
         }
         .padding(.vertical, 4)
+        // Progress moves, it doesn't jump
+        .animation(motion, value: op.step)
+        .animation(motion, value: op.status)
+        .animation(motion, value: op.detail)
+        .task { await demoMotion() }
+    }
+
+    /// `-demo opmotion`, in slow motion for CI's frames: the running op's steps open and close,
+    /// then the finished one is dismissed.
+    private func demoMotion() async {
+        guard Demo.screen == "opmotion" else { return }
+        if op.running && op.kind == "spawn" {
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(motion) { expanded = true }
+            try? await Task.sleep(for: .seconds(3.5))
+            withAnimation(motion) { expanded = false }
+        } else if !op.running {
+            try? await Task.sleep(for: .seconds(8))
+            store.dismiss(item)
+        }
     }
 
     private var details: String {
