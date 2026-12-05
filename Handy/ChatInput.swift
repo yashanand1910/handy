@@ -364,6 +364,7 @@ struct ActivityStrip: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .disabled(!canStop)
+                    .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel("Stop")
                 }
             }

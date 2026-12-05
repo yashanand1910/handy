@@ -21,6 +21,7 @@ struct JumpSetupCard: View {
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle()) // the whole card, not only its text and chevron
             }
             .buttonStyle(.plain)
             .swipeActions { Button("Done") { store.markJumpReady(host) }.tint(.green) }

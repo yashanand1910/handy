@@ -146,6 +146,18 @@ jobs:
             xcrun simctl io "$udid" screenshot "shots/slow-$i.png" >/dev/null 2>&1
             sleep 0.1
           done
+          # iPad, portrait: Home with What's new (sidebar hidden), and the sidebar beside a chat
+          ipad=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPad Pro"))] | last | .udid')
+          echo "iPad $ipad"
+          xcrun simctl boot "$ipad"
+          xcrun simctl bootstatus "$ipad" -b
+          xcrun simctl status_bar "$ipad" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$ipad" "$app"
+          for screen in list split chat; do
+            xcrun simctl launch --terminate-running-process "$ipad" dev.yashanand.handy -demo $screen
+            sleep 3
+            xcrun simctl io "$ipad" screenshot "shots/ipad-$screen.png"
+          done
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -40,6 +40,19 @@ struct HandyApp: App {
             }
             .onChange(of: store.releases, initial: true) { checkWhatsNew() }
         }
+        // On an iPad keyboard (and in its menu bar): ⌘N and ⌘, from anywhere, even with the
+        // sidebar hidden. ⌘↩ sends and ⌘. stops, in a chat.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Session") { store.showNew = true }
+                    .keyboardShortcut("n")
+                    .disabled(!store.hosts.contains(where: \.online))
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { store.showSettings = true }
+                    .keyboardShortcut(",")
+            }
+        }
         .onChange(of: scenePhase, initial: true) {
             if let screen = Demo.screen {
                 store.loadDemo(screen)

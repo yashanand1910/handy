@@ -34,6 +34,9 @@ enum Reach: Equatable {
 final class Store {
     private(set) var hosts: [Host] { didSet { registerLiveActivity() } }
     private(set) var states: [String: HostState]
+    /// Home's New session and Settings sheets, also opened from the menu bar (⌘N, ⌘,).
+    var showNew = false
+    var showSettings = false
     /// Sessions you just closed: off the list at once, while agentd closes them.
     private(set) var closing: Set<String> = []
     /// Each opened chat's messages, so reopening one shows them at once.
