@@ -197,7 +197,7 @@ struct ChatView: View {
                 // Following, and something other than you moved the end out of view: go back, in
                 // the same motion as whatever moved it (the input, the strip, a message)
                 // (only from the very end: near it, the input opens over the chat instead)
-                if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned) }
+                if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned, "edges") }
                 if edges.top && positioned { showOlder(settled, from: start) }
             }
             .onScrollPhaseChange { _, phase in
@@ -292,7 +292,7 @@ struct ChatView: View {
                     room = max(120, top - headerHeight)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
-                    if (flush || (settling && atBottom)) && positioned && abs(new - old) > 0.5 { toBottom(animated: true) }
+                    if (flush || (settling && atBottom)) && positioned && abs(new - old) > 0.5 { toBottom(animated: true, "input \(Int(old))→\(Int(new))") }
                 }
         }
         .onAppear {
@@ -306,7 +306,7 @@ struct ChatView: View {
             // Follow new messages only while you're at the bottom; otherwise the pill counts them.
             if atBottom, new.last?.id != old.last?.id {
                 settleUntil = Date().addingTimeInterval(1)
-                toBottom(animated: true)
+                toBottom(animated: true, "message")
                 markSeen()
             }
         }
@@ -316,7 +316,7 @@ struct ChatView: View {
             if new > old {
                 atBottom = true
                 settleUntil = Date().addingTimeInterval(1)
-                toBottom(animated: true)
+                toBottom(animated: true, "sent")
             }
         }
         // Native title and floating glass buttons; the chat blurs away under them
@@ -443,7 +443,8 @@ struct ChatView: View {
     /// To the end. Animated requests are folded into one per layout pass: a new message, the
     /// strip leaving and the input resizing often land together, and three overlapping
     /// scrolls fought each other.
-    private func toBottom(animated: Bool) {
+    private func toBottom(animated: Bool, _ why: String = "") {
+        if Demo.screen != nil { layoutLog.notice("toBottom \(why) animated \(animated) pending \(scrollPending)") }
         guard animated else {
             proxy?.scrollTo("end", anchor: .bottom)
             return
