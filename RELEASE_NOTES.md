@@ -1,1 +1,1 @@
-- **The chat moves once:** when you send, a reply lands, the answer card shows or the reply box folds, the chat glides to its new place in one motion instead of moving and then moving again
+- **Plan limits from every machine:** machines that sign in to Claude with a token (the ones you spawn from Handy) now report your 5-hour and weekly limits too, under the same account as your other machines

@@ -22,9 +22,18 @@ struct UsageSummary {
             groups[u.account.isEmpty ? machine : u.account, default: []].append((machine, u))
         }
         accounts = groups.map { id, members in
-            let freshest = members.max { ($0.1.fetched ?? .distantPast) < ($1.1.fetched ?? .distantPast) }!.1
+            // Each limit from the freshest machine that reports it: a machine on a setup token
+            // reports only 5-hour and Week, one with /login also the per-model limits
+            let byFresh = members.sorted { ($0.1.fetched ?? .distantPast) > ($1.1.fetched ?? .distantPast) }
+            var limits: [Usage.Limit] = []
+            for (_, u) in byFresh {
+                for l in u.limits where !limits.contains(where: { $0.label == l.label }) { limits.append(l) }
+            }
+            let order = members.max { $0.1.limits.count < $1.1.limits.count }!.1.limits.map(\.label)
+            limits.sort { (order.firstIndex(of: $0.label) ?? .max) < (order.firstIndex(of: $1.label) ?? .max) }
+            let freshest = byFresh[0].1
             return Account(id: id, email: freshest.email, machines: members.map(\.0).sorted(),
-                           limits: freshest.limits, fetched: freshest.fetched)
+                           limits: limits, fetched: freshest.fetched)
         }
         .sorted { $0.machines.first ?? "" < $1.machines.first ?? "" }
     }
