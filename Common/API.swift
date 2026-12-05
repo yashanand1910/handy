@@ -298,6 +298,19 @@ struct API {
         return (try? JSONDecoder().decode([String: Bool].self, from: data))?["queued"] ?? false
     }
 
+    /// Saves a photo (JPEG) on the machine; its path goes in the message for Claude to read.
+    func upload(_ jpeg: Data) async throws -> String {
+        var req = try request("/upload", timeout: 60)
+        req.httpMethod = "POST"
+        req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        let (data, resp) = try await URLSession.shared.upload(for: req, from: jpeg)
+        try check(resp, data)
+        guard let path = (try? JSONDecoder().decode([String: String].self, from: data))?["path"] else {
+            throw APIError(errorDescription: "The machine didn't keep the photo")
+        }
+        return path
+    }
+
     func retry(_ id: String, _ prompt: String) async throws { _ = try await call("/retry", ["ID": id, "Prompt": prompt]) }
 
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }

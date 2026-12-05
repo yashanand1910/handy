@@ -114,7 +114,7 @@ struct ProjectView: View {
                 modelMenu
                 ReplyBox(text: prompt, focused: $typing, placeholder: "New session in \(repo.name)",
                          enabled: online && !prompt.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
-                         label: "Start", action: { Task { await start() } }) {
+                         label: "Start", host: repo.host, action: { Task { await start() } }) {
                     if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
                 }
             }

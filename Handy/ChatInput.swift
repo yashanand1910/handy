@@ -196,6 +196,7 @@ struct ChatInput: View {
                                 typing = true
                             }
                         },
+                        host: host,
                         action: {
                             // Read now, not when the box last drew: ⌘↩ can run an action from
                             // a few keystrokes back, which sent half the message

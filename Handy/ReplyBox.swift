@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The gap between the chat's floating pieces: the current task, the reply box, its button.
@@ -22,13 +23,40 @@ struct ReplyBox<Icon: View>: View {
     let label: String
     var collapsed = false
     var expand: () -> Void = {}
+    /// The machine a photo goes to; nil hides the photo button
+    var host: Host? = nil
     let action: () -> Void
     @ViewBuilder let icon: Icon
+    @State private var photo: PhotosPickerItem?
+    @State private var uploading = false
+    @State private var failed = false
 
     var body: some View {
         let line = MarkdownEditor.lineHeight
         let shape = RoundedRectangle(cornerRadius: line / 2, style: .continuous)
         HStack(alignment: .bottom, spacing: gutter) {
+            if let host, !collapsed {
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Group {
+                        if uploading { ProgressView() } else { Image(systemName: failed ? "exclamationmark.triangle" : "photo") }
+                    }
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: line, height: line)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .disabled(uploading)
+                .accessibilityLabel(failed ? "Photo didn't upload; try again" : "Add a photo")
+                .transition(.opacity.combined(with: .scale(0.5)))
+                .onChange(of: photo) { _, item in
+                    guard let item else { return }
+                    photo = nil
+                    Task { await attach(item, to: host) }
+                }
+            }
             MarkdownEditor(text: $text, focused: $focused)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
@@ -82,6 +110,29 @@ struct ReplyBox<Icon: View>: View {
                 .accessibilityLabel(label)
                 .transition(.opacity.combined(with: .scale(0.5)))
             }
+        }
+    }
+
+    /// Uploads the photo as a JPEG no wider than 2048 px (what Claude reads at full detail),
+    /// then adds its path on a line of its own, so it's in the message Claude gets.
+    private func attach(_ item: PhotosPickerItem, to host: Host) async {
+        withAnimation(motion) { uploading = true; failed = false }
+        defer { withAnimation(motion) { uploading = false } }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                throw APIError(errorDescription: "Couldn't read the photo")
+            }
+            let scale = min(1, 2048 / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+            let path = try await API(host: host).upload(jpeg)
+            text += (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + path + "\n"
+        } catch {
+            withAnimation(motion) { failed = true }
         }
     }
 }
