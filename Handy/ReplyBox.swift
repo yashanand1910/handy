@@ -43,6 +43,7 @@ struct ReplyBox<Icon: View>: View {
             .buttonStyle(.plain)
             .glassEffect(enabled ? Glass.regular.tint(.accentColor).interactive() : Glass.regular, in: Circle())
             .disabled(!enabled)
+            .keyboardShortcut(.return, modifiers: .command)
             .accessibilityLabel(label)
         }
     }

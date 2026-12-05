@@ -9,12 +9,15 @@ struct Route: Hashable {
 }
 
 /// Home: running sessions grouped by project, each tagged with its machine; then recent
-/// closed ones, which reopen (and resume when you reply).
+/// closed ones, which reopen (and resume when you reply). On iPad, a sidebar beside the open
+/// chat (or What's new); it hides by itself in portrait.
 struct AgentsView: View {
     @Environment(Store.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [Route] = []
-    @State private var showNew = false
-    @State private var showSettings = false
+    /// The open chat, on iPad
+    @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
+    @State private var columns: NavigationSplitViewVisibility = Demo.screen == "split" ? .all : .automatic
     @State private var showNewMachine = false
     @State private var recent: [(Host, Past)] = []
     /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
@@ -32,7 +35,7 @@ struct AgentsView: View {
     private var projects: [Project] {
         var byID: [String: Project] = [:]
         for host in store.hosts {
-            for a in store.states[host.name]?.sessions ?? [] where machine == nil || machine == host.name {
+            for a in store.states[host.name]?.sessions ?? [] where (machine == nil || machine == host.name) && !store.closing.contains(a.id) {
                 byID[host.name + a.cwd, default: Project(host: host, cwd: a.cwd, agents: [])].agents.append(a)
             }
         }
@@ -40,109 +43,153 @@ struct AgentsView: View {
     }
 
     private var closed: [(Host, Past)] {
-        Array(recent.filter { !$0.1.running && (machine == nil || machine == $0.0.name) }.prefix(12))
+        Array(recent.filter { (!$0.1.running || store.closing.contains($0.1.id)) && (machine == nil || machine == $0.0.name) }.prefix(12))
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                // No title: Claude usage sits at the top instead
-                UsageCard()
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                if !store.hosts.isEmpty {
-                    MachineStrip(selected: $machine) { showNewMachine = true }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-                if !store.ops.isEmpty {
-                    Section {
-                        ForEach(store.ops) { OpCard(item: $0) }
-                    }
-                }
-                if let host = store.jumpSetupNeeded {
-                    JumpSetupCard(host: host)
-                }
-                if store.hosts.isEmpty {
-                    ContentUnavailableView {
-                        ProgressView()
-                    } description: {
-                        Text("Finding your machines")
-                    }
-                } else if projects.isEmpty && closed.isEmpty {
-                    ContentUnavailableView("No sessions", systemImage: "bubble.left.and.text.bubble.right",
-                                           description: Text("Start one with the compose button."))
-                }
-                ForEach(projects) { project in
-                    Section {
-                        ForEach(project.agents) { agent in
-                            NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
-                                AgentRow(agent: agent, unread: store.unread(agent))
-                            }
-                            // Swipe right to jump in, left to close
-                            .swipeActions(edge: .leading) {
-                                if agent.attach != nil {
-                                    Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
-                                        .tint(.indigo)
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Close", systemImage: "xmark.circle", role: .destructive) {
-                                    Task { try? await API(host: project.host).close(agent.id) }
-                                }
-                            }
-                        }
-                    } header: {
-                        ProjectHeader(name: (project.cwd as NSString).lastPathComponent, host: project.host)
-                    }
-                }
-                if !closed.isEmpty {
-                    Section("Recent") {
-                        ForEach(closed, id: \.1.id) { host, past in
-                            NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
-                                PastRow(past: past, host: host)
-                            }
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Sessions") // the back button's label; not shown here
-            .navigationBarTitleDisplayMode(.inline) // no large title...
-            .toolbar(removing: .title)              // ...and no small one
-            .navigationDestination(for: Route.self) { ChatView(route: $0) }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("New session", systemImage: "square.and.pencil") { showNew = true }
-                        .disabled(!store.hosts.contains(where: \.online))
-                }
-            }
-            .safeAreaInset(edge: .top) {
-                if let update = store.update {
-                    UpdateBanner(release: update).padding(.horizontal).transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.spring(duration: 0.4), value: store.update)
-            .sheet(isPresented: $showNew) { NewView() }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+        @Bindable var store = store
+        // Here, not on the list: on iPad the list can be hidden (portrait), and ⌘N still opens
+        navigation
+            .sheet(isPresented: $store.showNew) { NewView() }
+            .sheet(isPresented: $store.showSettings) { SettingsView() }
             .sheet(isPresented: $showNewMachine) { NewMachineView() }
-            .refreshable {
-                await store.refresh()
-                recent = await store.history(limit: 20)
+    }
+
+    @ViewBuilder private var navigation: some View {
+        if sizeClass == .regular {
+            NavigationSplitView(columnVisibility: $columns) {
+                home(selection: $selected)
+            } detail: {
+                NavigationStack {
+                    if let selected {
+                        ChatView(route: selected).id(selected)
+                    } else {
+                        ReleaseNotesView(title: "What's new")
+                    }
+                }
             }
-            .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
             .onChange(of: store.opening) {
                 if let r = store.opening {
-                    showNew = false
+                    store.showNew = false
+                    selected = r
+                    store.opening = nil
+                }
+            }
+            // The open chat was closed: back to What's new
+            .onChange(of: store.closing) {
+                if let s = selected, store.closing.contains(s.id) { selected = nil }
+            }
+        } else {
+            NavigationStack(path: $path) {
+                home(selection: nil)
+                    .navigationDestination(for: Route.self) { ChatView(route: $0) }
+            }
+            .onChange(of: store.opening) {
+                if let r = store.opening {
+                    store.showNew = false
                     path = [r]
                     store.opening = nil
                 }
             }
-            .animation(.default, value: store.states)
         }
+    }
+
+    /// The chat open beside the list (iPad) stands out in it; nil keeps the usual row.
+    private func openBackground(_ id: String) -> Color? {
+        sizeClass == .regular && selected?.id == id ? Color(.systemGray4) : nil
+    }
+
+    /// The list of sessions; on iPad, tapping one opens it beside the list (selection).
+    private func home(selection: Binding<Route?>?) -> some View {
+        List(selection: selection) {
+            // No title: Claude usage sits at the top instead
+            UsageCard()
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            if !store.hosts.isEmpty {
+                MachineStrip(selected: $machine) { showNewMachine = true }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            if !store.ops.isEmpty {
+                Section {
+                    ForEach(store.ops) { OpCard(item: $0) }
+                }
+            }
+            if let host = store.jumpSetupNeeded {
+                JumpSetupCard(host: host)
+            }
+            if store.hosts.isEmpty {
+                ContentUnavailableView {
+                    ProgressView()
+                } description: {
+                    Text("Finding your machines")
+                }
+            } else if projects.isEmpty && closed.isEmpty {
+                ContentUnavailableView("No sessions", systemImage: "bubble.left.and.text.bubble.right",
+                                       description: Text("Start one with the compose button."))
+            }
+            ForEach(projects) { project in
+                Section {
+                    ForEach(project.agents) { agent in
+                        NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
+                            AgentRow(agent: agent, unread: store.unread(agent))
+                        }
+                        .listRowBackground(openBackground(agent.id))
+                        // Swipe right to jump in, left (all the way) to close: the row goes
+                        // at once and shows up under Recent, while agentd closes it
+                        .swipeActions(edge: .leading) {
+                            if agent.attach != nil {
+                                Button("Jump in", systemImage: "terminal") { store.jump(agent, on: project.host) }
+                                    .tint(.indigo)
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button("Close", systemImage: "xmark.circle", role: .destructive) {
+                                withAnimation { store.close(agent.id, on: project.host) }
+                            }
+                        }
+                    }
+                } header: {
+                    ProjectHeader(name: (project.cwd as NSString).lastPathComponent, host: project.host)
+                }
+            }
+            if !closed.isEmpty {
+                Section("Recent") {
+                    ForEach(closed, id: \.1.id) { host, past in
+                        NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
+                            PastRow(past: past, host: host)
+                        }
+                        .listRowBackground(openBackground(past.id))
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Sessions") // the back button's label; not shown here
+        .navigationBarTitleDisplayMode(.inline) // no large title...
+        .toolbar(removing: .title)              // ...and no small one
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Settings", systemImage: "gearshape") { store.showSettings = true }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New session", systemImage: "square.and.pencil") { store.showNew = true }
+                    .disabled(!store.hosts.contains(where: \.online))
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if let update = store.update {
+                UpdateBanner(release: update).padding(.horizontal).transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.4), value: store.update)
+        .refreshable {
+            await store.refresh()
+            recent = await store.history(limit: 20)
+        }
+        .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
+        .animation(.default, value: store.states)
     }
 }
 
@@ -301,11 +348,13 @@ struct AgentRow: View {
                 }
                 Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
-                StatusText(status: agent.status)
+                StatusText(status: agent.needsYou ? "waiting" : agent.status)
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
                     Text(activity).lineLimit(1)
+                } else if let asks = agent.asks {
+                    Text(asks).lineLimit(1) // what it asks you
                 } else if let updated = agent.updated {
                     Text(Date(timeIntervalSince1970: TimeInterval(updated)), format: .relative(presentation: .named))
                 }

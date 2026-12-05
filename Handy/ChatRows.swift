@@ -23,7 +23,7 @@ struct OutgoingView: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
                 Spacer(minLength: 48)
-                UserBubble(text: item.text, tint: tint)
+                UserBubble(text: item.text, failed: failed)
                     .opacity(item.phase == .sending ? 0.6 : 1)
                     .animation(motion, value: item.phase)
             }
@@ -45,9 +45,9 @@ struct OutgoingView: View {
         }
     }
 
-    private var tint: Color {
-        if case .failed = item.phase { return .red }
-        return .accentColor
+    private var failed: Bool {
+        if case .failed = item.phase { return true }
+        return false
     }
 }
 
@@ -59,7 +59,7 @@ struct RowView: View {
         case "user":
             HStack {
                 Spacer(minLength: 48)
-                UserBubble(text: row.messages[0].text, tint: .accentColor)
+                UserBubble(text: row.messages[0].text)
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
                     }
@@ -75,16 +75,17 @@ struct RowView: View {
     }
 }
 
+/// Your message: light grey (dark grey in dark mode), red when it couldn't be sent.
 struct UserBubble: View {
     let text: String
-    let tint: Color
+    var failed = false
 
     var body: some View {
         Text(inlineMarkdown(text))
-            .foregroundStyle(.white)
+            .foregroundStyle(failed ? Color.white : Color.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(failed ? Color.red : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

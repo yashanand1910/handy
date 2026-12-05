@@ -63,10 +63,11 @@ enum LiveActivity {
                     try? await API(host: host).registerPush(kind: "update", token: data.hex, label: host.name)
                 }
             }
-            // Swiped away or ended: tell agentd, so the next change starts a new one
+            // Swiped away or ended: tell agentd, so the next change starts a new one. With its
+            // token: an old activity leaving the Lock Screen mustn't drop the one agentd updates now.
             group.addTask {
                 for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
-                    try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name)
+                    try? await API(host: host).registerPush(kind: "ended", token: activity.pushToken?.hex ?? "-", label: host.name)
                 }
             }
         }

@@ -124,7 +124,7 @@ jobs:
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$udid" appearance $mode
-            for screen in list chat busy first reply activity solo widget asks spawn newmachine spawnactivity; do
+            for screen in list chat busy first reply activity solo needsyou widget asks spawn newmachine spawnactivity; do
               xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
               sleep 3
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"
@@ -145,6 +145,18 @@ jobs:
           for i in $(seq -w 1 36); do
             xcrun simctl io "$udid" screenshot "shots/slow-$i.png" >/dev/null 2>&1
             sleep 0.1
+          done
+          # iPad, portrait: Home with What's new (sidebar hidden), and the sidebar beside a chat
+          ipad=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPad Pro"))] | last | .udid')
+          echo "iPad $ipad"
+          xcrun simctl boot "$ipad"
+          xcrun simctl bootstatus "$ipad" -b
+          xcrun simctl status_bar "$ipad" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$ipad" "$app"
+          for screen in list split chat; do
+            xcrun simctl launch --terminate-running-process "$ipad" dev.yashanand.handy -demo $screen
+            sleep 3
+            xcrun simctl io "$ipad" screenshot "shots/ipad-$screen.png"
           done
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log

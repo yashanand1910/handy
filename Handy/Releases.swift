@@ -45,6 +45,7 @@ struct WhatsNewView: View {
 /// Every release, newest first.
 struct ReleaseNotesView: View {
     @Environment(Store.self) private var store
+    var title = "Release notes"
 
     var body: some View {
         List(store.releases) { r in
@@ -55,7 +56,7 @@ struct ReleaseNotesView: View {
                 ContentUnavailableView("No releases yet", systemImage: "shippingbox")
             }
         }
-        .navigationTitle("Release notes")
+        .navigationTitle(title)
         .refreshable { await store.loadReleases() }
     }
 }

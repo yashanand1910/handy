@@ -1,2 +1,3 @@
-- **Fixed: in long chats, a new message slid in from far above.** Each new row was dropping the oldest row off the top, and the whole chat slid by its height. The top of the chat is now a fixed point
-- **No more bouncing bubble when you send:** the reply box, the answer card and the working strip change together, once
+- **Needs you, for questions too:** a session whose turn ended on a question for you is marked Needs you on Home, with the question, until you reply. Same for permission prompts
+- **The Live Activity says it in words:** every session that needs you is labelled Needs you, and when it's alone, it shows what it's asking
+- **Bigger tap targets:** the Working strip opens from anywhere on it, and the whole Jump in setup row is tappable

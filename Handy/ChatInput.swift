@@ -278,7 +278,7 @@ struct QueueList: View {
                         .accessibilityLabel("Cancel")
                     }
                     // The same bubble as a sent message
-                    UserBubble(text: q.text, tint: .accentColor)
+                    UserBubble(text: q.text)
                         .lineLimit(4)
                         .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }
@@ -364,6 +364,7 @@ struct ActivityStrip: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .disabled(!canStop)
+                    .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel("Stop")
                 }
             }
@@ -378,6 +379,9 @@ struct ActivityStrip: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        // The whole card opens and closes it, its padding too (the buttons in it still win)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture { if expandable { withAnimation(motion) { open.toggle() } } }
         .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(motion, value: agent.activity)

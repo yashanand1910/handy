@@ -55,6 +55,7 @@ private struct LeadView: View {
             HStack(spacing: gap) {
                 Text(line.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
+                if line.status == "waiting" { NeedsYouTag() }
                 if line.queued > 0 { QueuedTag(count: line.queued) }
             }
             if let steps = line.steps, !steps.isEmpty {
@@ -73,7 +74,9 @@ private struct LeadView: View {
                     }
                 }
             } else if !line.step.isEmpty {
-                Text(line.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // What it asks you (a question, a permission) reads first; a step is a footnote
+                Text(line.step).font(.caption).lineLimit(1)
+                    .foregroundStyle(line.status == "waiting" ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             }
             if line.total > 0 {
                 HStack(spacing: 8) {
@@ -95,7 +98,9 @@ private struct ActivityRow: View {
             Text(line.title).font(.caption).lineLimit(1)
             Spacer(minLength: 4)
             if line.queued > 0 { QueuedTag(count: line.queued) }
-            if line.total > 0 {
+            if line.status == "waiting" {
+                NeedsYouTag(icon: false) // its hand is the row's icon already
+            } else if line.total > 0 {
                 Segments(done: line.done, total: line.total, active: line.status == "working").frame(width: 44)
             }
         }
@@ -166,6 +171,20 @@ private struct StatusIcon: View {
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(TaskState.done.tint)
         default: Image(systemName: "circle").foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A session waiting on you (a permission prompt or a question): the same words as the app's.
+private struct NeedsYouTag: View {
+    var icon = true
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if icon { Image(systemName: "hand.raised.fill") }
+            Text("Needs you")
+        }
+        .font(.caption2.weight(.semibold))
+            .foregroundStyle(TaskState.attention.tint)
     }
 }
 

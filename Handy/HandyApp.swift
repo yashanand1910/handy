@@ -6,6 +6,7 @@ struct HandyApp: App {
     @State private var store = Store()
     @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("appearance") private var appearance = "auto" // auto | light | dark, from Settings
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,8 @@ struct HandyApp: App {
                     UsageWidgetDemo()
                 case "solo":
                     ActivityDemo(state: Demo.activitySolo)
+                case "needsyou":
+                    ActivityDemo(state: Demo.activityNeedsYou)
                 case "spawnactivity":
                     MachineActivityDemo()
                 case "newmachine":
@@ -28,6 +31,7 @@ struct HandyApp: App {
                 }
             }
             .environment(store)
+            .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
             .onAppear { delegate.store = store }
             .onOpenURL { store.handle($0) }
             .sheet(item: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) { host in
@@ -41,6 +45,19 @@ struct HandyApp: App {
                 WhatsNewView(releases: whatsNew ?? [])
             }
             .onChange(of: store.releases, initial: true) { checkWhatsNew() }
+        }
+        // On an iPad keyboard (and in its menu bar): ⌘N and ⌘, from anywhere, even with the
+        // sidebar hidden. ⌘↩ sends and ⌘. stops, in a chat.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Session") { store.showNew = true }
+                    .keyboardShortcut("n")
+                    .disabled(!store.hosts.contains(where: \.online))
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { store.showSettings = true }
+                    .keyboardShortcut(",")
+            }
         }
         .onChange(of: scenePhase, initial: true) {
             if let screen = Demo.screen {

@@ -74,6 +74,9 @@ struct ChatView: View {
     /// You just sent a reply to an idle session: the strip shows at once, so the input
     /// changes height one time (with your bubble) instead of again when agentd catches up.
     @State private var starting = false
+    /// A turn is on (or just ended). Its state and its messages come over separate streams,
+    /// so the end ("idle") can land before the reply: see finishing.
+    @State private var turnOpen = false
     /// The status bar plus the title bar, measured from the chat (for the open queue's room).
     @State private var headerHeight: CGFloat = 0
     /// The chat's visible height, between the header and the input (less with the keyboard up).
@@ -110,10 +113,17 @@ struct ChatView: View {
         return messages[(i + 1)...].filter { $0.role != "tool" }
     }
 
+    /// The turn just ended but its reply hasn't streamed in yet: the strip stays (as working)
+    /// until it lands, so the strip leaving and the reply appearing are one change, not two.
+    private var finishing: Bool {
+        guard turnOpen, let agent, !agent.busy, let last = agent.last else { return false }
+        return !messages.contains { $0.id == last }
+    }
+
     /// The steps Claude is running right now. They live in the strip above the input, and
     /// join the chat once the turn moves on.
     private func running(_ rows: [Row]) -> Row? {
-        agent?.busy == true && rows.last?.role == "tools" ? rows.last : nil
+        (agent?.busy == true || finishing) && rows.last?.role == "tools" ? rows.last : nil
     }
 
     var body: some View {
@@ -267,7 +277,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, starting: starting, room: room, host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, starting: starting || finishing, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
                       permit: { c in Task { await permit(c) } })
@@ -290,6 +300,7 @@ struct ChatView: View {
             if !positioned { position(); return }
             anchorTop(rows) // a no-op unless the list was replaced
             reconcile()
+            if turnOpen && agent?.busy != true && !finishing { turnOpen = false } // the reply is in
             // Follow new messages only while you're at the bottom; otherwise the pill counts them.
             if atBottom, new.last?.id != old.last?.id {
                 settleUntil = Date().addingTimeInterval(1)
@@ -337,10 +348,8 @@ struct ChatView: View {
                     }
                     if agent != nil {
                         Button("Close session", systemImage: "xmark.circle", role: .destructive) {
-                            Task {
-                                try? await API(host: host).close(agentID)
-                                dismiss()
-                            }
+                            store.close(agentID, on: host)
+                            dismiss()
                         }
                     }
                 } label: {
@@ -356,7 +365,17 @@ struct ChatView: View {
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
         .onChange(of: agent?.queued) { reconcile() }
-        .onChange(of: agent?.busy) { if agent?.busy == true { starting = false } } // the real strip took over
+        .onChange(of: agent?.busy, initial: true) {
+            if agent?.busy == true {
+                starting = false // the real strip took over
+                turnOpen = true
+            } else if finishing {
+                Task { // the reply never came (or isn't a message): let go of the strip
+                    try? await Task.sleep(for: .seconds(2))
+                    if finishing { withAnimation(motion) { turnOpen = false } }
+                }
+            }
+        }
         .onAppear {
             store.visible = agentID
             if Demo.screen == "busy" { store.drafts[agentID] = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
@@ -637,7 +656,7 @@ struct ChatView: View {
         await wait(3)
         append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
         await wait(3)
-        store.demoBusy(false)
+        store.demoBusy(false, last: "d4") // the turn ends before its reply streams in
         await wait(1)
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
     }
@@ -664,10 +683,10 @@ struct ChatView: View {
         await wait(0.4)
         append([Message(id: "d3", role: "tool", text: "Read: StoreTests.swift")])
         await wait(1.5)
-        store.demoBusy(false)
-        append([Message(id: "d3b", role: "user", text: queued)])
+        store.demoBusy(false, last: "d4") // the turn ends before its reply streams in
         await wait(0.5)
-        append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
+        append([Message(id: "d3b", role: "user", text: queued),
+                Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
         await wait(1.5)
         jump(to: rows.first?.id ?? "end")
         await wait(1)

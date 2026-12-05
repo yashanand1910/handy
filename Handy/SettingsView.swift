@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appearance") private var appearance = "auto"
 
     var body: some View {
         NavigationStack {
@@ -41,6 +42,11 @@ struct SettingsView: View {
                     }
                 }
                 Section("Handy") {
+                    Picker("Appearance", selection: $appearance) {
+                        Text("Automatic").tag("auto")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
                     NavigationLink {
                         ReleaseNotesView()
                     } label: {
