@@ -52,6 +52,7 @@ func main() {
 	go d.pushLoop()
 	go d.queueLoop()
 	go d.opPushLoop()
+	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", d.handleState)
@@ -80,6 +81,8 @@ func main() {
 	mux.HandleFunc("POST /terminate", d.handleTerminate)
 	mux.HandleFunc("POST /dismiss", d.handleDismiss)
 	mux.HandleFunc("POST /update", d.handleUpdate)
+	mux.HandleFunc("GET /info", d.handleInfo)
+	mux.HandleFunc("GET /ping", d.handlePing)
 
 	auth := func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
