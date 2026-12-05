@@ -1,4 +1,2 @@
-- **iPad: the open chat is highlighted the system way,** in blue like Settings, instead of a grey fill
-- **No more square outlines:** the usage card is a normal list row and the machine buttons are standard iOS buttons, in light and dark
-- **⌘↩ sends your whole message,** not the part typed before the last few keystrokes
-- **No more piles of Live Activities:** a machine starts a new one only once the last is gone
+- **The reply box folds away in one smooth motion:** your text stays put while the box shrinks to its first line, the send button fades, and the chat moves with it, both ways
+- **Nothing spills out while opening or closing:** the Working strip's steps and the chat's step lists are cut off at their own edge as they grow and shrink
