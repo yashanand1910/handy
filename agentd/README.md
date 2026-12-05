@@ -58,8 +58,10 @@ Without the APNs files everything works except the Live Activity. Logs:
 `journalctl --user -u agentd -u handy-tunnel` (OpenRC: `/var/log/agentd.log`).
 
 The app needs no setup: the token is built into it (CI secret `AGENTD_TOKEN`), and every
-agentd lists all machines from the Cloudflare tunnels named `handy-*`. For "Jump in", create one Shortcut named `Handy` with Rootshell's "Run Local Shell"
-action and set Command to the Shortcut Input; the app runs `ssh -t <name> 'tmux attach …'` in it.
+agentd lists all machines from the Cloudflare tunnels named `handy-*`. For "Jump in", create one Shortcut named `Handy`: Get Dictionary from Input, Rootshell's
+"Find Connection Profiles" where Name is the dictionary's `profile`, then "Open Connection Profile"
+with that profile and Command set to the dictionary's `command`. Each machine needs a Rootshell
+profile named like it; the app sends `{"profile": <name>, "command": "tmux attach …"}`.
 
 ## API
 
