@@ -124,6 +124,8 @@ struct ToolsView: View {
                     .transition(.unfold)
             }
         }
+        // Unfolding pushes the chat below down; the steps show only as the row makes room
+        .clipped()
     }
 
 }
@@ -197,9 +199,10 @@ struct Timeline: View {
 }
 
 extension AnyTransition {
-    /// For a list that unfolds: its rows animate themselves in (Timeline); going away is a
-    /// quick fade.
+    /// For a list that unfolds inside a container that clips it: its rows animate themselves
+    /// in (Timeline); going away, it stays (fading) for the whole fold, cut off at the
+    /// container's edge as it shrinks, instead of vanishing before the container has moved.
     static var unfold: AnyTransition {
-        .asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12)))
+        .asymmetric(insertion: .identity, removal: .opacity)
     }
 }

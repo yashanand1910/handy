@@ -5,6 +5,8 @@ import SwiftUI
 /// (first: a chat just started, only your prompt so far; reply: then a short reply you haven't seen). Never touches the network.
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
+    /// Which scripted motion a slow demo plays (`-demo slow -script fold`); none: a send.
+    static var script: String? { UserDefaults.standard.string(forKey: "script") }
 
     static let host = Host(name: "us-east-1", url: "https://demo.invalid", online: true)
 

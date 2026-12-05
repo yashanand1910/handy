@@ -278,7 +278,7 @@ final class Store {
 
     /// Every machine's ops, running ones first, newest first within.
     var ops: [HostOp] {
-        hosts.flatMap { h in (states[h.name]?.ops ?? []).map { HostOp(host: h, op: $0) } }
+        hosts.flatMap { h in (states[h.name]?.ops ?? []).filter { !dismissing.contains($0.id) }.map { HostOp(host: h, op: $0) } }
             .sorted { ($0.op.running ? 1 : 0, $0.op.started) > ($1.op.running ? 1 : 0, $1.op.started) }
     }
 
@@ -311,9 +311,17 @@ final class Store {
         if let s = try? await API(host: host).state() { update(host.name, s) }
     }
 
-    func dismiss(_ item: HostOp) async {
-        try? await API(host: item.host).dismiss(op: item.op.id)
-        if let s = try? await API(host: item.host).state() { update(item.host.name, s) }
+    /// Ops dismissed here and not yet gone from their machine's state: they leave at once.
+    private(set) var dismissing: Set<String> = []
+
+    /// Like closing a session: the card leaves at once, animated, and comes back if the
+    /// machine refuses.
+    func dismiss(_ item: HostOp) {
+        withAnimation(motion) { _ = dismissing.insert(item.op.id) }
+        if Demo.screen != nil { return }
+        Task {
+            do { try await API(host: item.host).dismiss(op: item.op.id) } catch { withAnimation(motion) { _ = dismissing.remove(item.op.id) } }
+        }
     }
 
     /// One-off fetch, for pull to refresh and right after starting a session.
@@ -458,6 +466,8 @@ final class Store {
         if states[name] != s { states[name] = s }
         let open = Set(states.values.flatMap { $0.sessions.map(\.id) })
         if !closing.isSubset(of: open) { closing.formIntersection(open) }
+        let ops = Set(states.values.flatMap { ($0.ops ?? []).map(\.id) })
+        if !dismissing.isSubset(of: ops) { dismissing.formIntersection(ops) }
     }
 
     /// Closes a session. It leaves the list straight away; if agentd can't close it, it comes back.
@@ -498,7 +508,7 @@ final class Store {
         infos = ["us-east-1": Demo.info]
         infoAt = ["us-east-1": Date()]
         network = NetPath(kind: "Wi‑Fi")
-        if screen == "spawn" {
+        if screen == "spawn" || screen == "opmotion" {
             states["us-east-1"]?.ops = Demo.ops
             instances = Demo.instances
         }

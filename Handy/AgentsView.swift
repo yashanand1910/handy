@@ -27,6 +27,8 @@ struct AgentsView: View {
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
     @State private var columns: NavigationSplitViewVisibility = Demo.screen == "split" ? .all : .automatic
     @State private var showNewMachine = false
+    /// Op cards whose steps are open
+    @State private var openSteps: Set<String> = []
     @State private var recent: [(Host, Past)] = []
     /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
     @State private var machine: String?
@@ -48,6 +50,11 @@ struct AgentsView: View {
             }
         }
         return byID.values.sorted { $0.updated > $1.updated }
+    }
+
+    /// Every running session and every one being closed, on every machine.
+    private var sessionKey: [String] {
+        (store.states.values.flatMap { $0.sessions.map(\.id) } + store.closing).sorted()
     }
 
     private var closed: [(Host, Past)] {
@@ -114,7 +121,13 @@ struct AgentsView: View {
             }
             if !store.ops.isEmpty {
                 Section {
-                    ForEach(store.ops) { OpCard(item: $0) }
+                    ForEach(store.ops) { item in
+                        OpCard(item: item, expanded: Binding(get: { openSteps.contains(item.op.id) },
+                                                             set: { if $0 { openSteps.insert(item.op.id) } else { openSteps.remove(item.op.id) } }))
+                        if openSteps.contains(item.op.id) {
+                            OpSteps(op: item.op).listRowSeparator(.hidden, edges: .top)
+                        }
+                    }
                 }
             }
             if let host = store.jumpSetupNeeded {
@@ -187,7 +200,12 @@ struct AgentsView: View {
             await store.refresh()
             recent = await store.history(limit: 20)
         }
-        .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
+        // Every session that opens, closes or starts closing reloads Recent (keyed on projects
+        // alone, closing one of several in a repo never did, so it only showed after a refresh)
+        .task(id: sessionKey) {
+            let list = await store.history(limit: 20)
+            withAnimation(motion) { recent = list }
+        }
         .animation(.default, value: store.states)
     }
 }
