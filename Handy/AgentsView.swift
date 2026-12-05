@@ -27,6 +27,7 @@ struct AgentsView: View {
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showNewMachine = false
+    @State private var showWhatsNew = false
     /// Op cards whose steps are open
     @State private var openSteps: Set<String> = []
     @State private var recent: [(Host, Past)] = []
@@ -70,6 +71,7 @@ struct AgentsView: View {
         navigation
             .sheet(isPresented: $store.showNew) { NewView(machine: machine) }
             .sheet(isPresented: $store.showSettings) { SettingsView() }
+            .sheet(isPresented: $showWhatsNew) { WhatsNewView(releases: store.releases) }
             .sheet(isPresented: $showNewMachine) { NewMachineView() }
     }
 
@@ -221,8 +223,10 @@ struct AgentsView: View {
         .navigationBarTitleDisplayMode(.inline) // no large title...
         .toolbar(removing: .title)              // ...and no small one
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItemGroup(placement: .topBarLeading) {
                 Button("Settings", systemImage: "gearshape") { store.showSettings = true }
+                Button("What's new", systemImage: "sparkles") { showWhatsNew = true }
+                    .disabled(store.releases.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New session", systemImage: "square.and.pencil") { store.showNew = true }

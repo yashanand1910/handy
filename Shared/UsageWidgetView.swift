@@ -25,7 +25,7 @@ struct UsageWidgetView: View {
                         Text(shortLabel(l.label)).font(.system(size: 11, weight: .medium)).lineLimit(1)
                             .frame(width: 34, alignment: .leading)
                         ProgressView(value: min(l.percent / 100, 1)).progressViewStyle(.linear).tint(.primary)
-                        Text(l.resets.map(untilReset) ?? "\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        Text(l.resets.map(roughlyUntil) ?? "\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .lineLimit(1).fixedSize()
                     }
                 }

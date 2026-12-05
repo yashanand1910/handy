@@ -65,6 +65,14 @@ func shortLabel(_ label: String) -> String {
     }
 }
 
+/// "3d", "2h", "<1h": the bars widget's short form
+func roughlyUntil(_ date: Date) -> String {
+    let s = max(0, Int(date.timeIntervalSinceNow))
+    if s >= 86400 { return "\(s / 86400)d" }
+    if s >= 3600 { return "\(s / 3600)h" }
+    return "<1h"
+}
+
 /// "2h 10m", "3d 4h", "12m"
 func untilReset(_ date: Date) -> String {
     let s = max(0, Int(date.timeIntervalSinceNow))
