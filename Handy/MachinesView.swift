@@ -254,6 +254,9 @@ struct OpCard: View {
             }
         }
         .padding(.vertical, 4)
+        // A List centres a row's content while the row resizes, which slid the whole card down
+        // and back on every open and close: pinned to the top, it grows in place
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // Progress moves, it doesn't jump
         .animation(motion, value: op.step)
         .animation(motion, value: op.status)
@@ -262,17 +265,17 @@ struct OpCard: View {
     }
 
     /// `-demo opmotion`, in slow motion for CI's frames: the running op's steps open and close,
-    /// then the finished one is dismissed.
+    /// after the finished one is dismissed.
     private func demoMotion() async {
         guard Demo.screen == "opmotion" else { return }
-        if op.running && op.kind == "spawn" {
+        if !op.running {
             try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(motion) { expanded = true }
-            try? await Task.sleep(for: .seconds(3.5))
-            withAnimation(motion) { expanded = false }
-        } else if !op.running {
-            try? await Task.sleep(for: .seconds(8))
             store.dismiss(item)
+        } else if op.kind == "spawn" {
+            try? await Task.sleep(for: .seconds(5))
+            withAnimation(motion) { expanded = true }
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation(motion) { expanded = false }
         }
     }
 
