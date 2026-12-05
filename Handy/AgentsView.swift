@@ -415,11 +415,15 @@ struct MachinePill: View {
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel(store.states[host.name]?.config?.summary ?? "")
             }
+            if let load = store.loads[host.name], store.link(host) == .online {
+                LoadBars(load: load).transition(.opacity)
+            }
         }
         .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         .padding(.horizontal, 12).padding(.vertical, 7)
         .contentShape(Capsule())
         .animation(motion, value: config)
+        .animation(motion, value: store.loads[host.name] == nil)
     }
 }
 

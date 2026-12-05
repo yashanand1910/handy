@@ -32,7 +32,8 @@ struct Queued: Identifiable, Equatable {
 }
 struct ScrollEdges: Equatable {
     let top: Bool
-    let bottom: Bool // near enough that you're "at the bottom"
+    let bottom: Bool // near enough that you're "at the bottom": following, no pill
+    let end: Bool // the very end is in view
 }
 
 struct ChatView: View {
@@ -51,6 +52,8 @@ struct ChatView: View {
     /// The end of the chat is on screen right now, measured (atBottom is what you intend:
     /// following; this is what's true). The bubble shows whenever it isn't.
     @State private var nearBottom = true
+    /// The very end is in view. Near it but not quite, following still brings you all the way.
+    @State private var atEnd = true
     /// The chat is scrolling you somewhere itself (to the first new reply): following the
     /// end waits until it lands, or it would pull you straight back down.
     @State private var jumping = false
@@ -177,11 +180,15 @@ struct ChatView: View {
                 // where the input starts. (containerSize already leaves out the header and input:
                 // subtracting the input again judged the end 200pt early.)
                 let visibleBottom = g.visibleRect.maxY - g.contentInsets.bottom
+                // Near: the end is less than a quarter of the visible chat below it (about 150pt
+                // on a phone, more on an iPad, less with the keyboard up)
+                let gap = g.contentSize.height - visibleBottom
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
-                                   bottom: visibleBottom >= g.contentSize.height - 60)
+                                   bottom: gap <= max(60, g.containerSize.height / 4), end: gap <= 2)
             } action: { old, edges in
                 if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) following \(atBottom)") }
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
+                if atEnd != edges.end { atEnd = edges.end }
                 if jumping { return }
                 if edges.bottom {
                     if !atBottom { atBottom = true }
@@ -292,15 +299,19 @@ struct ChatView: View {
             reconcile()
             if turnOpen && agent?.busy != true && !finishing { turnOpen = false } // the reply is in
             // At the bottom, the bottom anchor keeps the new message in view (in its own motion);
-            // scrolled up, nothing moves and the pill counts it.
-            if atBottom, new.last?.id != old.last?.id { markSeen() }
+            // scrolled up, nothing moves and the pill counts it. Near the end but short of it,
+            // the anchor would keep you that far short: finish the way down.
+            if atBottom, new.last?.id != old.last?.id {
+                markSeen()
+                if !atEnd { toBottom(animated: true) }
+            }
         }
         .onChange(of: queue.isEmpty) { if queue.isEmpty { withAnimation(.snappy(duration: 0.22)) { queueOpen = false } } }
         .onChange(of: outbox.count) { old, new in
             // Your own reply takes you to the end: from up the chat, a scroll; already there,
             // the bottom anchor follows it
             if new > old {
-                if !nearBottom { toBottom(animated: true) }
+                if !atEnd { toBottom(animated: true) }
                 atBottom = true
             }
         }
@@ -701,11 +712,12 @@ struct ChatView: View {
     private func logMotion() async {
         let start = Date()
         var last: CGFloat?
-        while !Task.isCancelled && Date().timeIntervalSince(start) < 25 {
+        while !Task.isCancelled && Date().timeIntervalSince(start) < 30 {
             if let s = flinger {
                 let y = s.layer.presentation()?.bounds.origin.y ?? s.contentOffset.y
                 if y != last {
-                    layoutLog.notice("motion t \(String(format: "%.3f", Date().timeIntervalSince(start))) y \(String(format: "%.1f", y)) model \(String(format: "%.1f", s.contentOffset.y)) inset \(String(format: "%.1f", s.adjustedContentInset.bottom)) h \(String(format: "%.1f", s.contentSize.height))")
+                    let gap = s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height - y
+                    layoutLog.notice("motion t \(Date().timeIntervalSince(start), format: .fixed(precision: 3), privacy: .public) y \(Double(y), format: .fixed(precision: 1), privacy: .public) gap \(Double(gap), format: .fixed(precision: 1), privacy: .public) inset \(Double(s.adjustedContentInset.bottom), format: .fixed(precision: 1), privacy: .public) h \(Double(s.contentSize.height), format: .fixed(precision: 1), privacy: .public)")
                     last = y
                 }
             }
@@ -737,6 +749,12 @@ struct ChatView: View {
         await wait(1)
         layoutLog.notice("motion mark reply")
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
+        // Scrolled a little way up, a reply still brings you to the very end
+        await wait(4)
+        if let s = flinger { s.setContentOffset(CGPoint(x: 0, y: s.contentOffset.y - 100), animated: false) }
+        await wait(1)
+        layoutLog.notice("motion mark near")
+        append([Message(id: "d5", role: "assistant", text: "Also tidied the test helper.")])
     }
 
     private func demoLive() async {

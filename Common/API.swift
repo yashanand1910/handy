@@ -132,6 +132,18 @@ struct Usage: Codable, Hashable {
 }
 
 /// A machine's hardware (GET /info); ec2 when it's an EC2 instance.
+/// How busy a machine is right now, in whole percent (agentd's "load" events, every few seconds).
+struct Load: Codable, Hashable {
+    struct GPU: Codable, Hashable {
+        let util: Int
+        let mem: Int
+    }
+    let cpu: Int
+    let mem: Int
+    let disk: Int // the filesystem holding ~
+    let gpus: [GPU]
+}
+
 struct MachineInfo: Codable, Hashable {
     struct GPU: Codable, Hashable {
         let name: String

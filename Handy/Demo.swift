@@ -18,6 +18,9 @@ enum Demo {
                                   ec2: .init(id: "i-0f0d1533c3f74048c", type: "g7.8xlarge", region: "us-east-1", zone: "us-east-1c",
                                              price: 4.08624, launched: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-37 * 3600))))
 
+    /// Busy CPU, a GPU nearly full, memory fine, disk low: every colour of the bars.
+    static let load = Load(cpu: 72, mem: 38, disk: 9, gpus: [.init(util: 94, mem: 61)])
+
     static func agent(busy: Bool, last: String = "m6") -> Agent {
         Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
               attach: "tmux attach -t %1", status: busy ? "working" : "idle", prompt: nil,
