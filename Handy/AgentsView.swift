@@ -18,14 +18,14 @@ struct Route: Hashable {
 
 /// Home: running sessions grouped by project, each tagged with its machine; then recent
 /// closed ones, which reopen (and resume when you reply). On iPad, a sidebar beside the open
-/// chat (or What's new); it hides by itself in portrait.
+/// chat; it starts shown, even in portrait, beside a quiet blank until you pick a session.
 struct AgentsView: View {
     @Environment(Store.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [Route] = []
     /// The open chat, on iPad
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
-    @State private var columns: NavigationSplitViewVisibility = Demo.screen == "split" ? .all : .automatic
+    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showNewMachine = false
     /// Op cards whose steps are open
     @State private var openSteps: Set<String> = []
@@ -79,7 +79,9 @@ struct AgentsView: View {
                     if let selected {
                         ChatView(route: selected).id(selected)
                     } else {
-                        ReleaseNotesView(title: "What's new")
+                        Text("Choose a session to open it here")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -90,9 +92,12 @@ struct AgentsView: View {
                     store.opening = nil
                 }
             }
-            // The open chat was closed: back to What's new
+            // The open chat was closed: back to the blank, with the list beside it
             .onChange(of: store.closing) {
-                if let s = selected, store.closing.contains(s.id) { selected = nil }
+                if let s = selected, store.closing.contains(s.id) {
+                    selected = nil
+                    withAnimation { columns = .all }
+                }
             }
         } else {
             NavigationStack(path: $path) {

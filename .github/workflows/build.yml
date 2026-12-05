@@ -180,7 +180,7 @@ jobs:
             xcrun simctl io "$udid" screenshot "shots/opmotion-$i.png" >/dev/null 2>&1
             sleep 0.1
           done
-          # iPad, portrait: Home with What's new (sidebar hidden), and the sidebar beside a chat
+          # iPad, portrait: Home with the sidebar beside a blank, and the sidebar beside a chat
           ipad=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPad Pro"))] | last | .udid')
           echo "iPad $ipad"
           xcrun simctl boot "$ipad"
