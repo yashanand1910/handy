@@ -387,6 +387,7 @@ struct ChatView: View {
             if atBottom { markSeen() }
             store.visible = nil
         }
+        .environment(\.machine, host) // where the bubbles' photos come from
     }
 
     // MARK: Loading

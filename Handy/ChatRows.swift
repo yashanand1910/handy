@@ -76,18 +76,85 @@ struct RowView: View {
 }
 
 /// Your message, formatted like Claude's: light grey (dark grey in dark mode), red when it
-/// couldn't be sent.
+/// couldn't be sent. Pasted photos (their paths on lines of their own) show as thumbnails
+/// above it, not as text.
 struct UserBubble: View {
     let text: String
     var failed = false
 
     var body: some View {
-        RichText(text: keepingLineBreaks(text), links: false)
-            .foregroundStyle(failed ? Color.white : Color.primary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(failed ? Color.red : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        let (words, photos) = PhotoThumb.split(text)
+        VStack(alignment: .trailing, spacing: 4) {
+            if !photos.isEmpty {
+                // One photo large; several as a grid of squares, three to a row
+                let side: CGFloat = photos.count == 1 ? 160 : 88
+                Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+                    ForEach(Array(stride(from: 0, to: photos.count, by: 3)), id: \.self) { i in
+                        GridRow {
+                            ForEach(photos[i..<min(i + 3, photos.count)], id: \.self) { PhotoThumb(name: $0, side: side) }
+                        }
+                    }
+                }
+            }
+            if !words.isEmpty {
+                RichText(text: keepingLineBreaks(words), links: false)
+                    .foregroundStyle(failed ? Color.white : Color.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(failed ? Color.red : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        }
     }
+}
+
+/// A pasted photo in a sent message, fetched from the chat's machine. A square from the
+/// start, so loading only fades the picture in and nothing around it moves.
+struct PhotoThumb: View {
+    let name: String
+    let side: CGFloat
+    @Environment(\.machine) private var machine
+    @State private var image: UIImage?
+    /// Shared across bubbles and chats: a photo is fetched once
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private static let pattern = /^\/\S+\/\.local\/state\/agentd\/uploads\/(photo-[\w.-]+\.jpg)$/
+
+    /// The message's text, and the file names of its photos (lines that are an upload's path)
+    static func split(_ text: String) -> (String, [String]) {
+        var words: [Substring] = [], photos: [String] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if let m = line.trimmingCharacters(in: .whitespaces).wholeMatch(of: pattern) { photos.append(String(m.1)) } else { words.append(line) }
+        }
+        return (words.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), photos)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Color(.systemGray5)
+            .frame(width: side, height: side)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                }
+            }
+            .clipShape(shape)
+            .animation(motion, value: image)
+            .accessibilityLabel("Photo")
+            .task(id: name) {
+                let key = ((machine?.name ?? "") + "/" + name) as NSString
+                if let hit = Self.cache.object(forKey: key) { image = hit; return }
+                guard let machine, let data = try? await API(host: machine).photo(name),
+                      let full = UIImage(data: data) else { return }
+                let thumb = await full.byPreparingThumbnail(ofSize: CGSize(width: side * 3, height: side * 3 * full.size.height / max(full.size.width, 1))) ?? full
+                Self.cache.setObject(thumb, forKey: key)
+                image = thumb
+            }
+    }
+}
+
+extension EnvironmentValues {
+    /// The machine the chat is on, for anything in it that fetches from agentd
+    @Entry var machine: Host? = nil
 }
 
 /// Finished tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow

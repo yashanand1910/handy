@@ -54,7 +54,7 @@ enum Demo {
     }
 
     static let messages: [Message] = [
-        Message(id: "m1", role: "user", text: "The **reconnect** test flakes about 1 in 5 runs. Can you find out why?"),
+        Message(id: "m1", role: "user", text: "The **reconnect** test flakes about 1 in 5 runs. Can you find out why?\n\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-1.jpg\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-2.jpg"),
         Message(id: "t1", role: "tool", text: "Bash: Run the test 20 times"),
         Message(id: "t2", role: "tool", text: "Read: Store.swift"),
         Message(id: "t3", role: "tool", text: "Grep: lastEvent"),

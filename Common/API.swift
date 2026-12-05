@@ -311,6 +311,9 @@ struct API {
         return path
     }
 
+    /// A photo /upload saved, by its file name.
+    func photo(_ name: String) async throws -> Data { try await call("/uploads/\(name)", timeout: 30) }
+
     func retry(_ id: String, _ prompt: String) async throws { _ = try await call("/retry", ["ID": id, "Prompt": prompt]) }
 
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
