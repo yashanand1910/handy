@@ -27,10 +27,11 @@ var machines struct {
 
 // handleMachines lists every machine, so the app finds new ones without setup. The tunnels
 // come from Cloudflare (cert.pem, shared via the private image); online = has connections.
+// ?fresh skips the 30 s cache: the app asks that way when a spawn or termination finishes.
 func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 	machines.Lock()
 	defer machines.Unlock()
-	if time.Since(machines.at) > 30*time.Second {
+	if r.URL.Query().Has("fresh") || time.Since(machines.at) > 30*time.Second {
 		out, err := exec.Command("cloudflared", "tunnel", "list", "--output", "json").Output()
 		var tunnels []struct {
 			Name        string `json:"name"`

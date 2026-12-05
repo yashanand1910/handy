@@ -69,7 +69,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | --- | --- |
 | `GET /state` | `{host, sessions, windows, repos, ops}`; each session lists its `queued` replies |
 | `GET /events[?session=id]` | Server-sent events: `state` on every change, and `messages` for that session |
-| `GET /machines` | `[{name, url, online}]` for every `handy-*` tunnel |
+| `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |

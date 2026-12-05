@@ -464,9 +464,11 @@ func (op *Op) spawn() error {
 		}
 	}
 
+	// Ready once it answers and Cloudflare lists its tunnel as connected, which is what the
+	// app's /machines goes by: the app shows the machine as soon as this op is done
 	op.at("Online", "Waiting for handy-"+op.Name+" to answer")
 	deadline = time.Now().Add(5 * time.Minute)
-	for !answers(op.Name) {
+	for !answers(op.Name) || !tunnelConnected(op.Name) {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("handy-%s didn't come online in 5 minutes", op.Name)
 		}
@@ -660,6 +662,14 @@ func deleteDNS(host string) error {
 		}
 	}
 	return err
+}
+
+func tunnelConnected(name string) bool {
+	out, _ := exec.Command("cloudflared", "tunnel", "list", "--name", "handy-"+name, "--output", "json").Output()
+	var list []struct {
+		Connections []any `json:"connections"`
+	}
+	return json.Unmarshal(out, &list) == nil && len(list) > 0 && len(list[0].Connections) > 0
 }
 
 func tunnelExists(name string) bool {
