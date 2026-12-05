@@ -1,3 +1,1 @@
-- **How each machine is connected:** latency next to online in the chat header and Settings, and the dot turns orange when a machine is slow
-- **What each machine is:** its CPUs, RAM and GPUs at a glance in Settings and the chat header
-- **Full details behind the info button:** network, Cloudflare edge and how long it's been connected; CPU model, GPUs, memory, disk, OS and uptime; and for EC2 machines the instance type, zone, price and cost so far
+- **The chat moves once:** when you send, a reply lands, the answer card shows or the reply box folds, the chat glides to its new place in one motion instead of moving and then moving again
