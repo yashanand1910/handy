@@ -147,6 +147,15 @@ jobs:
           xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo theme
           sleep 6
           xcrun simctl io "$udid" screenshot "shots/theme-auto.png"
+          # The input folding away and back, then the task strip opening and closing, in slow
+          # motion (-demo slow -script fold): nothing may be drawn outside its box mid-way
+          xcrun simctl ui "$udid" appearance light
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo slow -script fold
+          sleep 1
+          for i in $(seq -w 1 60); do
+            xcrun simctl io "$udid" screenshot "shots/fold-$i.png" >/dev/null 2>&1
+            sleep 0.12
+          done
           # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
           # scrolled up. Frames every ~0.5s, to check motion and layout between states.
           xcrun simctl ui "$udid" appearance light

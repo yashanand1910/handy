@@ -360,7 +360,7 @@ struct ChatView: View {
         .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
         .task {
             if Demo.screen == "live" { await demoLive() }
-            if Demo.screen == "slow" { await demoSlow() }
+            if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
@@ -641,6 +641,26 @@ struct ChatView: View {
     /// `-demo slow`: one send to an idle session, the way it really arrives (your bubble,
     /// the message landing, agentd saying busy a beat later, a step, the reply), with the
     /// animations slowed so each frame shows them part-way.
+    /// In slow motion: a three-line draft folds the input away and back, then the task strip
+    /// opens and closes its steps.
+    private func demoFold() async {
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        store.drafts[agentID] = "Also check the **reconnect** path\n- after a drop\n- after a restart"
+        await wait(1.5)
+        putInputAway()
+        await wait(3)
+        withAnimation(motion) { collapsed = false }
+        await wait(3)
+        store.demoBusy(true)
+        append([Message(id: "f1", role: "tool", text: "Bash: Run the test twice"),
+                Message(id: "f2", role: "tool", text: "Read: StoreTests.swift"),
+                Message(id: "f3", role: "tool", text: "Grep: lastEvent")])
+        await wait(1.5)
+        withAnimation(motion) { stripOpen = true }
+        await wait(3)
+        withAnimation(motion) { stripOpen = false }
+    }
+
     private func demoSlow() async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         let text = "Run it again, **twice**"
