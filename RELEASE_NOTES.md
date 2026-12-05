@@ -1,3 +1,4 @@
-- **Needs you, for questions too:** a session whose turn ended on a question for you is marked Needs you on Home, with the question, until you reply. Same for permission prompts
-- **The Live Activity says it in words:** every session that needs you is labelled Needs you, and when it's alone, it shows what it's asking
-- **Bigger tap targets:** the Working strip opens from anywhere on it, and the whole Jump in setup row is tappable
+- **Spawn machines:** the + after your machines opens New machine: name, region, CPU or GPU type (with its specs and $/hr) and disk. It launches the instance on EC2, bootstraps it and shows up like your other machines once it's ready
+- **Terminate machines:** press a machine for Terminate. Another machine nukes it first, then terminates the instance
+- **Update and rebuild images:** press a machine for Update (latest dotfiles, tools and agentd) or Rebuild images (./update)
+- **Watch it happen:** each spawn, termination or update gets a card on Home and its own Live Activity, step by step
