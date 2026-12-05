@@ -124,7 +124,7 @@ jobs:
           mkdir -p shots
           for mode in light dark; do
             xcrun simctl ui "$udid" appearance $mode
-            for screen in list chat busy first reply activity solo needsyou widget asks spawn newmachine spawnactivity machineinfo; do
+            for screen in list chat busy first reply activity solo needsyou widget asks spawn newmachine spawnactivity machineinfo machineinstance settings; do
               xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
               sleep 3
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"

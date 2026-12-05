@@ -24,8 +24,10 @@ struct HandyApp: App {
                     MachineActivityDemo()
                 case "newmachine":
                     NewMachineView()
-                case "machineinfo":
+                case "machineinfo", "machineinstance":
                     MachineInfoView(host: Demo.host)
+                case "settings":
+                    SettingsView()
                 case "chat", "busy", "live", "slow", "first", "reply", "asks":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 default:

@@ -20,6 +20,7 @@ struct MachineInfoView: View {
                         if let ec2 = info.ec2 { instance(ec2, now: context.date) }
                     }
                 }
+                .defaultScrollAnchor(Demo.screen == "machineinstance" ? .bottom : nil) // CI: the Instance section
             }
             .navigationTitle(host.name)
             .navigationBarTitleDisplayMode(.inline)
