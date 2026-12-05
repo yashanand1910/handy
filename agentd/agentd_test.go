@@ -81,6 +81,12 @@ func TestEndedOnlyCurrent(t *testing.T) {
 	if d.push.Update != "" {
 		t.Fatalf("the current activity ending kept its token")
 	}
+	// Started, but its token never came: whatever ends, it may be that one, so it's gone
+	d.push.Started = time.Now()
+	push("whichever")
+	if !d.push.Started.IsZero() {
+		t.Fatalf("an end with no token known kept the started activity")
+	}
 }
 
 func TestTranscriptIncremental(t *testing.T) {

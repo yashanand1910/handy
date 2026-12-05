@@ -83,7 +83,7 @@ const activityLines = 4
 type pushState struct {
 	Start   string            `json:"start"`         // app-wide push-to-start token
 	Update  string            `json:"update"`        // this machine's running activity, if any
-	Started time.Time         `json:"started"`       // when we last asked the phone to start one
+	Started time.Time         `json:"started"`       // when we started the activity that may still be showing; zero once it's gone
 	Devices []string          `json:"devices"`       // the app's tokens for ordinary notifications
 	URL     string            `json:"url"`           // how the app reaches this agentd, for replies from a notification
 	Ops     map[string]string `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
@@ -122,6 +122,7 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		d.push.Start = body["Token"]
 	case "update":
 		if d.push.Update != body["Token"] {
+			log.Printf("live activity token from the phone")
 			d.push.Update = body["Token"]
 			d.lastSum = nil // send the current state to the new activity
 		}
@@ -131,13 +132,13 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		}
 		d.push.Ops[body["Label"]] = body["Token"]
 	case "ended":
-		// You dismissed the activity (or iOS ended it): start a new one on the next change,
-		// without waiting out the start limit. A token that isn't the current activity's is an
-		// older one leaving the Lock Screen: the current one stays ("-": whichever, older apps).
-		if t := body["Token"]; t != "-" && t != d.push.Update {
+		// You dismissed the activity (or iOS ended it): start a new one on the next change.
+		// A token that isn't the current activity's is an older one leaving the Lock Screen:
+		// the current one stays ("-": whichever, older apps; no token yet: can't tell, so gone).
+		if t := body["Token"]; t != "-" && d.push.Update != "" && t != d.push.Update {
 			return
 		}
-		if d.push.Update != "" {
+		if d.push.Update != "" || !d.push.Started.IsZero() {
 			log.Printf("live activity ended on the phone")
 		}
 		d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
@@ -340,8 +341,8 @@ func (d *daemon) pushLoop() {
 
 		d.mu.Lock()
 		// iOS ends a Live Activity after 8 hours at most; past that, updates go nowhere
-		if d.push.Update != "" && !d.push.Started.IsZero() && time.Since(d.push.Started) > 8*time.Hour {
-			d.push.Update, d.lastSum = "", nil
+		if !d.push.Started.IsZero() && time.Since(d.push.Started) > 8*time.Hour {
+			d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
 		}
 		s := summarize(agents, d.unseen)
 		p, last, unseen := d.push, d.lastSum, len(d.unseen)
@@ -369,7 +370,10 @@ func (d *daemon) pushLoop() {
 			event, token = "update", p.Update
 		case p.Update != "":
 			event, token = "end", p.Update
-		case active && p.Start != "" && time.Since(p.Started) > 10*time.Minute:
+		// One at a time: until the phone hands over the started one's token (the app does
+		// when iOS wakes it, or when you open it) or says it's gone, starting another would
+		// only stack a second card next to it
+		case active && p.Start != "" && p.Started.IsZero():
 			event, token = "start", p.Start
 		default:
 			continue
@@ -388,7 +392,7 @@ func (d *daemon) pushLoop() {
 		case err == errBadToken && event == "start":
 			d.push.Start = ""
 		case err == errBadToken || (err == nil && event == "end"):
-			d.push.Update = "" // the activity is gone; the next busy spell starts a new one
+			d.push.Update, d.push.Started = "", time.Time{} // gone; the next busy spell starts a new one
 		case err == nil && event == "start":
 			d.push.Started = time.Now()
 		}
