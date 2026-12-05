@@ -53,14 +53,10 @@ final class Store {
     var opening: Route?
     /// The chat on screen, so its own notifications don't banner over it.
     var visible: String?
-    /// Machines whose "Handy <name>" Shortcut works (you said so in the setup).
-    private(set) var jumpReady: Set<String> { didSet { Self.save("jumpReady", jumpReady) } }
-    /// The Jump in setup to show, e.g. after Shortcuts reported the Shortcut missing.
-    var jumpSetup: Host?
-    /// The first machine still without a working Shortcut, for the setup card on Home.
-    var jumpSetupNeeded: Host? { hosts.first { $0.online && !jumpReady.contains($0.name) } }
-
-    func markJumpReady(_ host: Host) { jumpReady.insert(host.name) }
+    /// The "Handy" Shortcut works (you said so in the setup).
+    var jumpReady: Bool { didSet { Self.save("jumpShortcut", jumpReady) } }
+    /// Shows the Jump in setup, e.g. after Shortcuts reported the Shortcut missing.
+    var jumpSetup = false
     /// This phone's token for ordinary notifications, handed to every machine.
     var deviceToken: String? { didSet { registerDevice() } }
 
@@ -114,7 +110,7 @@ final class Store {
         states = Self.load("states") ?? [:]
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
-        jumpReady = Self.load("jumpReady") ?? []
+        jumpReady = Self.load("jumpShortcut") ?? false
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
         monitor.pathUpdateHandler = { [weak self] path in
@@ -511,7 +507,7 @@ final class Store {
         default: messages = ["s1": Demo.messages]
         }
         seen = ["s1": screen == "reply" ? prompt.id : screen == "asks" ? "q1" : "m6", "s2": "x1"]
-        jumpReady = ["us-east-1"]
+        jumpReady = true
         connected = ["us-east-1"]
         usage = ["us-east-1": Demo.usage]
         pings = ["us-east-1": [42, 38, 45]]
@@ -531,33 +527,32 @@ final class Store {
         states["us-east-1"] = Demo.state(busy: busy, last: last)
     }
 
-    /// Lands in the agent's tmux pane via the "Handy <host>" Shortcut, which opens the host's
-    /// Rootshell profile with the Shortcut input as its command.
+    /// Lands in the agent's tmux pane: `ssh -t <host> '<attach>'` in Rootshell's local shell,
+    /// where each machine is reachable by its name.
     func jump(_ agent: Agent, on host: Host) {
         guard let attach = agent.attach else { return }
-        runJump(attach, on: host)
+        runJump("ssh -t \(host.name) '\(attach.replacingOccurrences(of: "'", with: "'\\''"))'")
     }
 
-    /// Runs the machine's Shortcut with a command. If Shortcuts can't find it, it calls back
-    /// handy://jump-missing and the app shows the setup.
-    func runJump(_ command: String, on host: Host) {
+    /// Runs the "Handy" Shortcut (Rootshell's Run Local Shell) with a command. If Shortcuts
+    /// can't find it, it calls back handy://jump-missing and the app shows the setup.
+    func runJump(_ command: String) {
         var c = URLComponents(string: "shortcuts://x-callback-url/run-shortcut")!
         c.queryItems = [
-            .init(name: "name", value: "Handy \(host.name)"),
+            .init(name: "name", value: "Handy"),
             .init(name: "input", value: "text"),
             .init(name: "text", value: command),
-            .init(name: "x-error", value: "handy://jump-missing?host=\(host.name)"),
+            .init(name: "x-error", value: "handy://jump-missing"),
         ]
         if let url = c.url { UIApplication.shared.open(url) }
     }
 
-    /// handy:// links: jump-missing?host= (from Shortcuts).
+    /// handy:// links: jump-missing (from Shortcuts).
     func handle(_ url: URL) {
         guard url.scheme == "handy" else { return }
-        let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "host" }?.value
-        if url.host() == "jump-missing", let h = host.flatMap(self.host(named:)) {
-            jumpReady.remove(h.name)
-            jumpSetup = h
+        if url.host() == "jump-missing" {
+            jumpReady = false
+            jumpSetup = true
         }
     }
 

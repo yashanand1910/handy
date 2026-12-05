@@ -1,1 +1,1 @@
-- **Send a photo:** the new photo button beside the reply box (in a chat and in New session) uploads a picture to the machine and adds its path to your message, so Claude can look at it
+- **One Shortcut for Jump in:** a single Shortcut named "Handy" with Rootshell's Run Local Shell now opens sessions on every machine, over `ssh <machine>`. Set it up once from the card on Home or Settings; the old per-machine Shortcuts can go
