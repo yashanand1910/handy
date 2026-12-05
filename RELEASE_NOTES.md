@@ -1,3 +1,3 @@
-- **iPad: sessions in a sidebar beside the chat.** With no chat open, What's new sits on the right. In portrait the sidebar hides; its button (top left) brings it back
-- **Keyboard shortcuts:** ⌘↩ sends, ⌘. stops Claude, ⌘N starts a new session, ⌘, opens Settings
-- **The Jump in setup card is tappable across its whole width,** not just its text
+- **Needs you, for questions too:** a session whose turn ended on a question for you is marked Needs you on Home, with the question, until you reply. Same for permission prompts
+- **The Live Activity says it in words:** every session that needs you is labelled Needs you, and when it's alone, it shows what it's asking
+- **Bigger tap targets:** the Working strip opens from anywhere on it, and the whole Jump in setup row is tappable
