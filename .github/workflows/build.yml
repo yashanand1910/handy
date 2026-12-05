@@ -175,7 +175,7 @@ jobs:
           rec=$!
           sleep 14
           # recordVideo can hang on stopping: give it 15s, then kill it (it hung the job for an hour)
-          kill -INT $rec; for _ in $(seq 15); do kill -0 $rec 2>/dev/null || break; sleep 1; done; kill -9 $rec 2>/dev/null; wait $rec || true
+          kill -INT $rec; for _ in $(seq 15); do kill -0 $rec 2>/dev/null || break; sleep 1; done; kill -9 $rec 2>/dev/null || true; wait $rec || true
           # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
           # scrolled up. Frames every ~0.5s, to check motion and layout between states.
           xcrun simctl ui "$udid" appearance light
