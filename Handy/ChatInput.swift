@@ -175,15 +175,23 @@ struct ChatInput: View {
         return asks
     }
 
-    private var replyRow: some View {
-        // Your picks first, then whatever you typed
+    /// Your picks first, then whatever you typed: the reply as it stands right now.
+    private var reply: String {
         let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = shownAsks?.reply(picks) ?? ""
-        let text = [picked, typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return [picked, typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private var replyRow: some View {
+        let picked = shownAsks?.reply(picks) ?? ""
         return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
-                        enabled: canSend && !text.isEmpty,
+                        enabled: canSend && !reply.isEmpty,
                         label: agent?.busy == true ? "Queue" : "Send",
                         action: {
+                            // Read now, not when the box last drew: ⌘↩ can run an action from
+                            // a few keystrokes back, which sent half the message
+                            let text = reply
+                            guard !text.isEmpty else { return }
                             // Everything that changes the input's height goes now, together
                             // with the new bubble: the text, the card (and the strip, in send)
                             hidden = asks?.message

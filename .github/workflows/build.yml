@@ -130,6 +130,18 @@ jobs:
               xcrun simctl io "$udid" screenshot "shots/$screen-$mode.png"
             done
           done
+          # Light to dark while running, as when iOS switches at sunset: everything must follow
+          for screen in list chat asks; do
+            xcrun simctl ui "$udid" appearance light
+            xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo $screen
+            sleep 3
+            xcrun simctl ui "$udid" appearance dark
+            sleep 2
+            xcrun simctl io "$udid" screenshot "shots/switch-$screen-dark.png"
+            xcrun simctl ui "$udid" appearance light
+            sleep 2
+            xcrun simctl io "$udid" screenshot "shots/switch-$screen-light.png"
+          done
           # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
           # scrolled up. Frames every ~0.5s, to check motion and layout between states.
           xcrun simctl ui "$udid" appearance light
