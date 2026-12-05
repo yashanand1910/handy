@@ -52,6 +52,11 @@ struct AgentsView: View {
         return byID.values.sorted { $0.updated > $1.updated }
     }
 
+    /// Every running session and every one being closed, on every machine.
+    private var sessionKey: [String] {
+        (store.states.values.flatMap { $0.sessions.map(\.id) } + store.closing).sorted()
+    }
+
     private var closed: [(Host, Past)] {
         Array(recent.filter { (!$0.1.running || store.closing.contains($0.1.id)) && (machine == nil || machine == $0.0.name) }.prefix(12))
     }
@@ -195,7 +200,12 @@ struct AgentsView: View {
             await store.refresh()
             recent = await store.history(limit: 20)
         }
-        .task(id: projects.map(\.id)) { recent = await store.history(limit: 20) }
+        // Every session that opens, closes or starts closing reloads Recent (keyed on projects
+        // alone, closing one of several in a repo never did, so it only showed after a refresh)
+        .task(id: sessionKey) {
+            let list = await store.history(limit: 20)
+            withAnimation(motion) { recent = list }
+        }
         .animation(.default, value: store.states)
     }
 }

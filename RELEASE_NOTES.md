@@ -1,2 +1,3 @@
+- **Closed sessions show up in Recent right away,** no refresh needed
 - **Smoother machine cards:** a spawn, termination or update card's Steps open and close in place, and Dismiss sends the card away at once
 - **Progress that moves:** step counts, log lines and progress bars on those cards animate instead of jumping
