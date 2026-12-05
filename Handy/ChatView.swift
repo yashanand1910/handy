@@ -1,5 +1,6 @@
 import OSLog
 import SwiftUI
+import UIKit
 
 /// Layout numbers for CI (demo mode): `log show --predicate 'subsystem == "dev.yashanand.handy"'`.
 let layoutLog = Logger(subsystem: "dev.yashanand.handy", category: "layout")
@@ -77,6 +78,8 @@ struct ChatView: View {
     /// Scrolls on command. ScrollPosition can't: setting it to the edge it already holds is
     /// no change, so "back to the bottom" silently did nothing after the first time.
     @State private var proxy: ScrollViewProxy?
+    /// The UIScrollView under the chat, only to stop a fling (see halt).
+    @State private var flinger: UIScrollView?
     @State private var olderDone = false
     @State private var loadingOlder = false
     @State private var collapsed = false
@@ -158,6 +161,7 @@ struct ChatView: View {
                     Color.clear.frame(height: 12).id("end")
                 }
                 .scrollTargetLayout()
+                .background(EnclosingScrollView { flinger = $0 })
                 .padding(.horizontal)
                 .padding(.top, 8)
                 // The finished steps join the chat in step with the strip leaving
@@ -408,6 +412,7 @@ struct ChatView: View {
     private func jump(to id: String) {
         jumping = true
         atBottom = false
+        halt()
         withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             jumping = false
@@ -435,8 +440,16 @@ struct ChatView: View {
         scrollPending = true
         DispatchQueue.main.async {
             scrollPending = false
+            halt()
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
         }
+    }
+
+    /// Stops the chat where it is. A fling still running wins over an animated scrollTo, so
+    /// the pill (or sending from up the chat) did nothing until the chat came to rest.
+    private func halt() {
+        guard let flinger, flinger.isDecelerating || flinger.isDragging else { return }
+        flinger.setContentOffset(flinger.contentOffset, animated: false)
     }
 
     /// Near the top: build more of the rows already loaded, then fetch the page before.
@@ -725,5 +738,29 @@ extension ChatView {
             }
         }
         return out
+    }
+}
+
+/// Hands over the UIScrollView a SwiftUI ScrollView is drawn with, found from inside its content.
+struct EnclosingScrollView: UIViewRepresentable {
+    let found: (UIScrollView) -> Void
+    func makeUIView(context: Context) -> Probe { Probe(found: found) }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        let found: (UIScrollView) -> Void
+        init(found: @escaping (UIScrollView) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { nil }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var view = superview
+            while let v = view, !(v is UIScrollView) { view = v.superview }
+            if let scroll = view as? UIScrollView { DispatchQueue.main.async { self.found(scroll) } }
+        }
     }
 }
