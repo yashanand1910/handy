@@ -139,6 +139,7 @@ struct NewView: View {
         let targets = missing(repo)
         if targets.count == 1, let host = targets.first {
             Button { clone(repo, on: host) } label: { CloneRow(repo: repo, targets: targets) }
+                .tint(.primary) // reads like the projects above; only its arrow is the accent
         } else {
             Menu {
                 Section("Clone to") {
@@ -149,6 +150,7 @@ struct NewView: View {
             } label: {
                 CloneRow(repo: repo, targets: targets)
             }
+            .tint(.primary)
         }
     }
 
@@ -208,7 +210,7 @@ private struct CloneRow: View {
             ZStack {
                 if cloning.isEmpty {
                     Image(systemName: failed == nil ? "arrow.down.circle" : "arrow.clockwise.circle")
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Color.accentColor)
                         .transition(.scale.combined(with: .opacity))
                 } else {
                     ProgressView().transition(.scale.combined(with: .opacity))
