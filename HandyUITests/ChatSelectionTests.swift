@@ -7,7 +7,7 @@ final class ChatSelectionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "chat"]
         app.launch()
-        let text = app.textViews.matching(NSPredicate(format: "value CONTAINS 'flakes'")).firstMatch
+        let text = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Nice.'")).firstMatch
         let found = text.waitForExistence(timeout: 10)
         save(app.debugDescription, "select-tree-before.txt")
         XCTAssertTrue(found, "no selectable text in your message")
