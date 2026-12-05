@@ -1,3 +1,3 @@
-- **Liquid Glass is back** on the usage card, the machine buttons and the small badges, without the grey blocks around them in light mode
-- **iPad: the open chat keeps one highlight,** a light blue, instead of flicking between grey and blue as you tap
-- **A session you reopen shows once:** it's never under Recent while it's running
+- **How each machine is connected:** latency next to online in the chat header and Settings, and the dot turns orange when a machine is slow
+- **What each machine is:** its CPUs, RAM and GPUs at a glance in Settings and the chat header
+- **Full details behind the info button:** network, Cloudflare edge and how long it's been connected; CPU model, GPUs, memory, disk, OS and uptime; and for EC2 machines the instance type, zone, price and cost so far
