@@ -79,7 +79,7 @@ struct ChatInput: View {
                 if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if collapsed { collapsedPill } else { replyRow }
+                replyRow
             }
             .padding(.horizontal, 12)
             .padding(.vertical, gutter)
@@ -187,6 +187,12 @@ struct ChatInput: View {
         return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
                         enabled: canSend && !reply.isEmpty,
                         label: agent?.busy == true ? "Queue" : "Send",
+                        collapsed: collapsed,
+                        expand: {
+                            // In one motion with the chat above it, which gives up the room
+                            withAnimation(motion) { collapsed = false }
+                            typing = true
+                        },
                         action: {
                             // Read now, not when the box last drew: ⌘↩ can run an action from
                             // a few keystrokes back, which sent half the message
@@ -204,7 +210,6 @@ struct ChatInput: View {
                                 .contentTransition(.symbolEffect(.replace))
                         })
             .matchedGeometryEffect(id: "box", in: flight, isSource: true)
-            .transition(.blurReplace)
     }
 
     /// Queuing a reply: a see-through copy lifts off the box and shrinks into the clock,
@@ -233,30 +238,6 @@ struct ChatInput: View {
             .matchedGeometryEffect(id: f.landed ? "clock" : "box", in: flight, properties: .frame, isSource: false)
             .opacity(f.landed ? 0 : 1)
             .allowsHitTesting(false)
-    }
-
-    /// The reply box swiped away: a slim pill, so the chat gets the whole screen.
-    private var collapsedPill: some View {
-        Button {
-            collapsed = false
-            typing = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.up")
-                Text(draft.wrappedValue.isEmpty ? placeholder : draft.wrappedValue).lineLimit(1)
-                    .foregroundStyle(draft.wrappedValue.isEmpty ? .secondary : .primary)
-                Spacer(minLength: 0)
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .transition(.blurReplace)
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { g in
-            if g.translation.height < -20 { collapsed = false; typing = true }
-        })
     }
 }
 
@@ -387,6 +368,9 @@ struct ActivityStrip: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        // Opening or closing, the steps are cut off at the card's edge as it grows and shrinks:
+        // nothing is ever drawn outside it
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         // The whole card opens and closes it, its padding too (the buttons in it still win)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture { if expandable { withAnimation(motion) { open.toggle() } } }
