@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -567,6 +568,10 @@ func (op *Op) terminate() error {
 			return fmt.Errorf("tunnel delete: %v: %s", err, out)
 		}
 	}
+	op.note("Removing handy-" + op.Name + ".yashanand.dev")
+	if err := deleteDNS("handy-" + op.Name + ".yashanand.dev"); err != nil {
+		return fmt.Errorf("DNS record: %v", err)
+	}
 	op.note(op.Name + " is gone")
 	return nil
 }
@@ -628,6 +633,55 @@ func sendFiles(ip string, paths ...string) error {
 		}
 	}
 	return nil
+}
+
+// deleteDNS removes a tunnel's DNS record, which deleting the tunnel leaves behind. It uses
+// the API token inside cloudflared's login (~/.cloudflared/cert.pem), scoped to the zone.
+func deleteDNS(host string) error {
+	pem := readFile(filepath.Join(home, ".cloudflared/cert.pem"))
+	_, b, _ := strings.Cut(pem, "-----BEGIN ARGO TUNNEL TOKEN-----")
+	b, _, _ = strings.Cut(b, "-----END")
+	raw, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(b), ""))
+	if err != nil {
+		return fmt.Errorf("cert.pem: %v", err)
+	}
+	var t struct{ ZoneID, APIToken string }
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return fmt.Errorf("cert.pem: %v", err)
+	}
+	call := func(method, path string) (ids []string, err error) {
+		req, _ := http.NewRequest(method, "https://api.cloudflare.com/client/v4/zones/"+t.ZoneID+"/dns_records"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+t.APIToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		var r struct {
+			Success bool
+			Errors  []struct{ Message string }
+			Result  json.RawMessage
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+			return nil, err
+		}
+		if !r.Success {
+			return nil, fmt.Errorf("%s %s: %v", method, path, r.Errors)
+		}
+		var list []struct{ ID string }
+		json.Unmarshal(r.Result, &list)
+		for _, x := range list {
+			ids = append(ids, x.ID)
+		}
+		return ids, nil
+	}
+	ids, err := call("GET", "?name="+host)
+	for _, id := range ids {
+		if err == nil {
+			_, err = call("DELETE", "/"+id)
+		}
+	}
+	return err
 }
 
 func tunnelExists(name string) bool {
