@@ -1,2 +1,3 @@
 - **Usage stays put:** the lock-screen usage widgets and the Home usage card keep showing the last numbers when a machine can't be reached, instead of going blank
 - **Limits as bars:** a new lock-screen widget, Claude limits (bars), shows each limit as a horizontal bar with its percentage
+- **Portrait only on iPhone:** the app no longer rotates to landscape on a phone; iPad still turns every way
