@@ -155,7 +155,7 @@ struct AgentsView: View {
                 }
                 // A header's own type and colour don't apply here
                 .font(.body).foregroundStyle(.primary).textCase(nil)
-                .padding(.bottom, 4)
+                .padding(.top, 8).padding(.bottom, 4)
                 .listRowInsets(EdgeInsets())
             }
             if !store.ops.isEmpty {
