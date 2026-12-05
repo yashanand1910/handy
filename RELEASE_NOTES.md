@@ -1,1 +1,1 @@
-- **Machine menu opens on a long press:** long-press a machine pill on Home for Update, Rebuild images and Terminate (before, it only made the pill grow); a tap still picks the machine
+- **Send a photo:** the new photo button beside the reply box (in a chat and in New session) uploads a picture to the machine and adds its path to your message, so Claude can look at it
