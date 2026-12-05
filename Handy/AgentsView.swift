@@ -92,6 +92,11 @@ struct AgentsView: View {
         }
     }
 
+    /// The chat open beside the list (iPad) stands out in it; nil keeps the usual row.
+    private func openBackground(_ id: String) -> Color? {
+        sizeClass == .regular && selected?.id == id ? Color(.systemGray4) : nil
+    }
+
     /// The list of sessions; on iPad, tapping one opens it beside the list (selection).
     private func home(selection: Binding<Route?>?) -> some View {
         List(selection: selection) {
@@ -123,6 +128,7 @@ struct AgentsView: View {
                         NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
                             AgentRow(agent: agent, unread: store.unread(agent))
                         }
+                        .listRowBackground(openBackground(agent.id))
                         // Swipe right to jump in, left (all the way) to close: the row goes
                         // at once and shows up under Recent, while agentd closes it
                         .swipeActions(edge: .leading) {
@@ -147,6 +153,7 @@ struct AgentsView: View {
                         NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
                             PastRow(past: past, host: host)
                         }
+                        .listRowBackground(openBackground(past.id))
                     }
                 }
             }
