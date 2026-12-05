@@ -456,13 +456,17 @@ struct ChatView: View {
         // end" and not on every frame, and each new scroll restarted the motion from wherever
         // the chat was: the chat moved, then moved again. The one in flight goes to the end
         // (the bottom anchor holds it there as sizes change); anything still off when it lands
-        // asks again then.
+        // finishes the job when it lands.
         guard !scrollPending, !flying else { return }
         scrollPending = true
         DispatchQueue.main.async {
             scrollPending = false
-            scrollLands = Date().addingTimeInterval(Demo.screen == "slow" ? 2.1 : 0.35) // motion's length
+            let flight = Demo.screen == "slow" ? 2.1 : 0.35 // motion's length
+            scrollLands = Date().addingTimeInterval(flight)
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + flight + 0.05) {
+                if atBottom && !flush && !userScrolling { toBottom(animated: true, "landed short") }
+            }
         }
     }
 
