@@ -459,7 +459,10 @@ struct ChatView: View {
         // finishes the job when it lands.
         guard !scrollPending, !flying else { return }
         scrollPending = true
-        DispatchQueue.main.async {
+        // Changes come in bursts (the input grows in two steps 20ms apart, a message lands with
+        // the input resizing): one scroll for the burst, aimed at where it all ends up. Started
+        // on the first, it aimed short and needed a second motion.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
             scrollPending = false
             let flight = Demo.screen == "slow" ? 2.1 : 0.35 // motion's length
             scrollLands = Date().addingTimeInterval(flight)
