@@ -11,7 +11,7 @@ final class MachineMenuTests: XCTestCase {
         save(app.debugDescription, "menu-tree-before.txt")
         XCTAssertTrue(found, "no us-east-1 pill")
         pill.press(forDuration: 1.2)
-        let shown = app.buttons["Update"].waitForExistence(timeout: 3)
+        let shown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Update'")).firstMatch.waitForExistence(timeout: 3)
         save(app.screenshot().pngRepresentation, "menu-longpress.png")
         save(app.debugDescription, "menu-tree-after.txt")
         XCTAssertTrue(shown, "long-pressing the pill showed no Update")

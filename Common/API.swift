@@ -204,6 +204,67 @@ struct HostState: Codable, Hashable {
     let windows: [Window]
     let repos: [String]
     var ops: [Op]? = nil // spawns and terminations this machine is running or ran
+    var config: ConfigStatus? = nil // its dotfiles against origin (nil: agentd predates it)
+    var clones: [Clone]? = nil // repos it's cloning, or failed to
+}
+
+/// A machine's dotfiles against origin: commits to pull (behind), commits and files not
+/// pushed (ahead, changed), and a pull scripts/upgrade hasn't applied yet (unapplied).
+struct ConfigStatus: Codable, Hashable {
+    let behind: Int
+    let ahead: Int
+    let changed: Int
+    let unapplied: Bool
+
+    /// Update would bring something in.
+    var incoming: Bool { behind > 0 || unapplied }
+    /// It has changes of its own that aren't on origin.
+    var outgoing: Bool { ahead > 0 || changed > 0 }
+
+    /// A small glyph for the machine's pill; nil when in sync.
+    var symbol: String? {
+        switch (incoming, outgoing) {
+        case (true, true): "arrow.up.arrow.down.circle"
+        case (true, false): "arrow.down.circle"
+        case (false, true): "arrow.up.circle"
+        case (false, false): nil
+        }
+    }
+
+    /// What's out of sync, in a line: "3 commits to pull · 2 uncommitted files".
+    var summary: String {
+        func n(_ count: Int, _ what: String) -> String { "\(count) \(what)\(count == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if behind > 0 { parts.append(n(behind, "commit") + " to pull") }
+        if unapplied { parts.append("pulled, not applied") }
+        if ahead > 0 { parts.append(n(ahead, "commit") + " to push") }
+        if changed > 0 { parts.append(n(changed, "uncommitted file")) }
+        return parts.isEmpty ? "Config up to date" : "Config: " + parts.joined(separator: " · ")
+    }
+}
+
+/// A repo a machine is cloning (HostState.clones); once done it's in repos instead.
+struct Clone: Codable, Hashable {
+    let repo: String // owner/name
+    let path: String
+    var error: String? = nil
+}
+
+/// A GitHub repo the account can clone (GET /github-repos).
+struct GithubRepo: Codable, Hashable, Identifiable {
+    let name: String // owner/name
+    let description: String
+    let `private`: Bool
+    let pushed: Int
+    let path: String // where it clones to: ~/code/name for your own, else ~/code/owner/name
+    var id: String { name }
+    /// Its path under ~/code, the same on every machine.
+    var relative: String { codeRelative(path) }
+}
+
+/// A path under ~/code without the machine's home: "cedana/cedana".
+func codeRelative(_ path: String) -> String {
+    path.replacingOccurrences(of: #"^.*/code/"#, with: "", options: .regularExpression)
 }
 
 /// A machine being spawned or terminated, run by the agentd that reports it (HostState.ops).
@@ -376,6 +437,14 @@ struct API {
         let data = try await call("/update", ["Kind": kind], timeout: 30)
         return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
     }
+
+    /// Every repo the machine's gh can clone, newest push first.
+    func githubRepos() async throws -> [GithubRepo] {
+        try JSONDecoder().decode([GithubRepo].self, from: await call("/github-repos", timeout: 60))
+    }
+
+    /// Starts cloning owner/name into ~/code; progress is in the state's clones.
+    func clone(_ repo: String) async throws { _ = try await call("/clone", ["Repo": repo], timeout: 30) }
 
     func dismiss(op id: String) async throws { _ = try await call("/dismiss", ["ID": id]) }
 

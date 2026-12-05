@@ -1,11 +1,23 @@
 import SwiftUI
 
 /// New session: pick a project (any machine's repo under ~/code), see the sessions it already
-/// has to continue one, or start a new one there.
+/// has to continue one, or start a new one there. The pills show one machine's projects; any
+/// GitHub repo not on it yet clones into ~/code (yours at the top, others' under their owner)
+/// and opens once it's there.
 struct NewView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    /// The machine whose projects are shown (tap its pill); nil shows every machine's.
+    @State private var machine: String?
+    @State private var path: [Repo] = []
+    @State private var github: [GithubRepo] = []
+    /// A clone to open once it's done: machine name and path under ~/code
+    @State private var awaiting: (host: String, relative: String)?
+    @State private var error: String?
+
+    /// Starts on Home's machine, if one is picked there.
+    init(machine: String? = nil) { _machine = State(initialValue: machine) }
 
     struct Repo: Identifiable, Hashable {
         let host: Host
@@ -14,12 +26,17 @@ struct NewView: View {
         let sessions: Int  // running sessions
         var id: String { host.name + path }
         var name: String { (path as NSString).lastPathComponent }
-        var relative: String { path.replacingOccurrences(of: #"^.*/code/"#, with: "", options: .regularExpression) }
+        var relative: String { codeRelative(path) }
     }
 
-    private var repos: [Repo] {
+    private var online: [Host] { store.hostsByUse.filter(\.online) }
+    /// The machines shown: the picked one, or every online one.
+    private var shown: [Host] { online.filter { machine == nil || $0.name == machine } }
+
+    /// Every project on the shown machines.
+    private var all: [Repo] {
         var out: [Repo] = []
-        for host in store.hosts where host.online {
+        for host in shown {
             guard let s = store.states[host.name] else { continue }
             let open = Set(s.windows.map(\.path))
             for path in s.repos {
@@ -27,37 +44,181 @@ struct NewView: View {
                                 sessions: s.sessions.filter { $0.cwd == path }.count))
             }
         }
-        let q = search.lowercased()
         return out
+    }
+
+    private var repos: [Repo] {
+        let q = search.lowercased()
+        return all
             .filter { q.isEmpty || $0.relative.lowercased().contains(q) }
             .sorted { ($0.sessions, $0.open ? 1 : 0, $1.relative) > ($1.sessions, $1.open ? 1 : 0, $0.relative) }
     }
 
+    /// The shown machines that don't have a GitHub repo yet.
+    private func missing(_ repo: GithubRepo) -> [Host] {
+        shown.filter { h in !(store.states[h.name]?.repos ?? []).contains { codeRelative($0) == repo.relative } }
+    }
+
+    /// GitHub repos some shown machine doesn't have: the ten pushed last, or every match.
+    private var clonable: [GithubRepo] {
+        let q = search.lowercased()
+        let out = github.filter { r in
+            (q.isEmpty || r.name.lowercased().contains(q) || r.description.lowercased().contains(q)) && !missing(r).isEmpty
+        }
+        return Array(out.prefix(q.isEmpty ? 10 : 50))
+    }
+
     var body: some View {
-        NavigationStack {
-            List(repos) { repo in
-                NavigationLink(value: repo) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(repo.name)
-                            Text(repo.relative).font(.caption).foregroundStyle(.secondary)
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    ForEach(repos) { repo in
+                        NavigationLink(value: repo) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(repo.name)
+                                    Text(repo.relative).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if repo.sessions > 0 {
+                                    Text("\(repo.sessions) running").font(.caption).foregroundStyle(.tint)
+                                }
+                                if machine == nil && online.count > 1 { MachineChip(host: repo.host) }
+                            }
                         }
-                        Spacer()
-                        if repo.sessions > 0 {
-                            Text("\(repo.sessions) running").font(.caption).foregroundStyle(.tint)
-                        }
-                        if store.hosts.filter(\.online).count > 1 { MachineChip(host: repo.host) }
+                    }
+                } header: {
+                    // Glass in a header, not a row: a cell clips its shadow (see Home)
+                    if online.count > 1 {
+                        MachineStrip(hosts: online, selected: $machine)
+                            .font(.body).foregroundStyle(.primary).textCase(nil)
+                            .padding(.bottom, 4)
+                            .listRowInsets(EdgeInsets())
                     }
                 }
+                if !clonable.isEmpty {
+                    Section {
+                        ForEach(clonable) { repo in cloneRow(repo) }
+                    } header: {
+                        Text("Clone from GitHub")
+                    } footer: {
+                        if search.isEmpty && github.count > clonable.count {
+                            Text("Search to find any of your \(github.count) repos.")
+                        }
+                    }
+                }
+                if repos.isEmpty && clonable.isEmpty && !search.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                }
             }
-            .searchable(text: $search, prompt: "Projects")
+            .animation(motion, value: repos.map(\.id))
+            .animation(motion, value: clonable.map(\.id))
+            .searchable(text: $search, prompt: "Projects and GitHub repos")
             .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Repo.self) { ProjectView(repo: $0) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
             }
+            // A clone you started is done: on to its project
+            .onChange(of: all.map(\.id)) {
+                guard let a = awaiting, let repo = all.first(where: { $0.host.name == a.host && $0.relative == a.relative }) else { return }
+                awaiting = nil
+                if path.isEmpty { path = [repo] }
+            }
+            .alert("Couldn't clone", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
+                Text(error ?? "")
+            }
+            .task { await loadGithub() }
         }
+    }
+
+    /// A GitHub repo to clone: tap clones it to the shown machine that lacks it, or, with
+    /// several, to the one you pick.
+    @ViewBuilder private func cloneRow(_ repo: GithubRepo) -> some View {
+        let targets = missing(repo)
+        if targets.count == 1, let host = targets.first {
+            Button { clone(repo, on: host) } label: { CloneRow(repo: repo, targets: targets) }
+        } else {
+            Menu {
+                Section("Clone to") {
+                    ForEach(targets) { host in
+                        Button(host.name, systemImage: "desktopcomputer") { clone(repo, on: host) }
+                    }
+                }
+            } label: {
+                CloneRow(repo: repo, targets: targets)
+            }
+        }
+    }
+
+    private func clone(_ repo: GithubRepo, on host: Host) {
+        guard !store.isCloning(repo.name, on: host) else { return }
+        awaiting = (host.name, repo.relative)
+        Task {
+            do {
+                try await store.clone(repo.name, on: host)
+            } catch {
+                awaiting = nil
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// From the picked machine, else any online one: they all see the same account.
+    private func loadGithub() async {
+        if Demo.screen != nil { github = Demo.github; return }
+        for host in shown + online {
+            if let list = try? await API(host: host).githubRepos() {
+                withAnimation(motion) { github = list }
+                return
+            }
+        }
+    }
+}
+
+/// A GitHub repo in New session: its name, where it goes, and how its clone is going.
+private struct CloneRow: View {
+    @Environment(Store.self) private var store
+    let repo: GithubRepo
+    let targets: [Host]
+
+    private var cloning: [Host] { targets.filter { store.isCloning(repo.name, on: $0) } }
+    private var failed: String? { targets.lazy.compactMap { store.cloneError(repo.name, on: $0) }.first }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: repo.private ? "lock" : "book.closed")
+                .font(.subheadline).foregroundStyle(.secondary).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text((repo.name as NSString).lastPathComponent).foregroundStyle(.primary)
+                Group {
+                    if !cloning.isEmpty {
+                        Text("Cloning to ~/code/\(repo.relative) on \(cloning.map(\.name).joined(separator: ", "))…")
+                    } else if let failed {
+                        Text(failed).foregroundStyle(.red)
+                    } else {
+                        Text(repo.description.isEmpty ? repo.name : "\(repo.name) · \(repo.description)")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .contentTransition(.opacity)
+            }
+            Spacer()
+            ZStack {
+                if cloning.isEmpty {
+                    Image(systemName: failed == nil ? "arrow.down.circle" : "arrow.clockwise.circle")
+                        .foregroundStyle(.tint)
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    ProgressView().transition(.scale.combined(with: .opacity))
+                }
+            }
+            .frame(width: 24)
+        }
+        .contentShape(Rectangle())
+        .animation(motion, value: cloning.map(\.name))
+        .animation(motion, value: failed)
     }
 }
 

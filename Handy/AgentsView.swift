@@ -68,7 +68,7 @@ struct AgentsView: View {
         @Bindable var store = store
         // Here, not on the list: on iPad the list can be hidden (portrait), and ⌘N still opens
         navigation
-            .sheet(isPresented: $store.showNew) { NewView() }
+            .sheet(isPresented: $store.showNew) { NewView(machine: machine) }
             .sheet(isPresented: $store.showSettings) { SettingsView() }
             .sheet(isPresented: $showNewMachine) { NewMachineView() }
     }
@@ -150,7 +150,7 @@ struct AgentsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     UsageCard()
                     if !store.hosts.isEmpty {
-                        MachineStrip(selected: $machine) { showNewMachine = true }
+                        MachineStrip(hosts: store.hostsByUse, selected: $machine) { showNewMachine = true }
                     }
                 }
                 // A header's own type and colour don't apply here
@@ -282,13 +282,17 @@ struct MachineChip: View {
     }
 }
 
-/// Every machine at a glance: its name and a status dot (the colour says it all). Tap one to
-/// show only its sessions, again to show all; press one to terminate it. The last pill
-/// spawns a new machine.
+/// Every machine at a glance, most recently used first: its name, a status dot (the colour
+/// says it all), and a small glyph when its config is out of sync. Tap one to show only its
+/// things, again to show all. On Home (onNew set) a long press opens its menu (Update,
+/// Rebuild images, Terminate, and how its config stands), and the last pill spawns a new
+/// machine.
 struct MachineStrip: View {
     @Environment(Store.self) private var store
+    let hosts: [Host]
     @Binding var selected: String?
-    var onNew: () -> Void = {}
+    /// The + pill and the machines' menus: Home only
+    var onNew: (() -> Void)? = nil
     @State private var terminating: Instance? = nil
     @State private var rebuilding: Host? = nil
     @State private var error: String? = nil
@@ -296,51 +300,43 @@ struct MachineStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(store.hosts) { host in
+                ForEach(hosts) { host in
                     let on = selected == host.name
-                    // A Menu with a primary action: tap selects, long-press opens the menu. A
-                    // Button's .contextMenu never opened here (a long-press only grew the glass)
-                    Menu {
-                        if host.online {
-                            Button("Update", systemImage: "arrow.triangle.2.circlepath") { run(host, "machine") }
-                            Button("Rebuild images (./update)", systemImage: "shippingbox") { rebuilding = host }
-                        }
-                        if let inst = store.instance(host.name) {
-                            Section("\(inst.type) · \(inst.region)") {
-                                // A machine can't terminate itself: another one runs it
-                                if store.driver(except: host.name) != nil {
-                                    Button("Terminate…", systemImage: "trash", role: .destructive) { terminating = inst }
-                                }
+                    Group {
+                        if onNew != nil {
+                            // A Menu with a primary action: tap selects, long-press opens the menu. A
+                            // Button's .contextMenu never opened here (a long-press only grew the glass)
+                            Menu {
+                                menu(host)
+                            } label: {
+                                MachinePill(host: host, on: on)
+                            } primaryAction: {
+                                select(host)
                             }
+                            .menuStyle(.button)
+                        } else {
+                            Button { select(host) } label: { MachinePill(host: host, on: on) }
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "desktopcomputer").font(.caption)
-                            Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
-                            ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
-                        }
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Capsule())
-                    } primaryAction: {
-                        withAnimation(.snappy) { selected = on ? nil : host.name }
                     }
-                    .menuStyle(.button)
                     .buttonStyle(.plain)
                     .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Button(action: onNew) {
-                    Image(systemName: "plus").font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Capsule())
+                if let onNew {
+                    Button(action: onNew) {
+                        Image(systemName: "plus").font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(Glass.regular.interactive(), in: Capsule())
+                    .accessibilityLabel("New machine")
+                    .disabled(store.driver() == nil)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(Glass.regular.interactive(), in: Capsule())
-                .accessibilityLabel("New machine")
-                .disabled(store.driver() == nil)
             }
             .padding(.vertical, 4)
+            // The most recently used machine slides to the front
+            .animation(motion, value: hosts.map(\.name))
         }
         // Lined up with the cards below; pills scroll on past the edge instead of clipping
         .scrollClipDisabled()
@@ -363,6 +359,63 @@ struct MachineStrip: View {
         .alert("Couldn't start", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
             Text(error ?? "")
         }
+    }
+
+    private func select(_ host: Host) {
+        withAnimation(.snappy) { selected = selected == host.name ? nil : host.name }
+    }
+
+    @ViewBuilder private func menu(_ host: Host) -> some View {
+        if host.online {
+            // How its config stands, over what brings it up to date (an older agentd doesn't say)
+            if let config = store.states[host.name]?.config {
+                Section(config.summary) { updates(host) }
+            } else {
+                updates(host)
+            }
+        }
+        if let inst = store.instance(host.name) {
+            Section("\(inst.type) · \(inst.region)") {
+                // A machine can't terminate itself: another one runs it
+                if store.driver(except: host.name) != nil {
+                    Button("Terminate…", systemImage: "trash", role: .destructive) { terminating = inst }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func updates(_ host: Host) -> some View {
+        Button("Update", systemImage: "arrow.triangle.2.circlepath") { run(host, "machine") }
+        Button("Rebuild images (./update)", systemImage: "shippingbox") { rebuilding = host }
+    }
+}
+
+/// A machine's pill: its name, its dot, and (online, out of sync) its config glyph.
+struct MachinePill: View {
+    @Environment(Store.self) private var store
+    let host: Host
+    let on: Bool
+
+    private var config: String? { host.online ? store.states[host.name]?.config?.symbol : nil }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "desktopcomputer").font(.caption)
+            Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
+            ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
+            if let config {
+                Image(systemName: config)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(on ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+                    .contentTransition(.symbolEffect(.replace))
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel(store.states[host.name]?.config?.summary ?? "")
+            }
+        }
+        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .contentShape(Capsule())
+        .animation(motion, value: config)
     }
 }
 

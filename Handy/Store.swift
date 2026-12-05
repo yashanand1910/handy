@@ -34,6 +34,9 @@ enum Reach: Equatable {
 final class Store {
     private(set) var hosts: [Host] { didSet { registerLiveActivity() } }
     private(set) var states: [String: HostState]
+    /// When each machine last had session activity (unix seconds), from its sessions and its
+    /// history; the pills go most recently used first.
+    private(set) var used: [String: Int]
     /// Home's New session and Settings sheets, also opened from the menu bar (⌘N, ⌘,).
     var showNew = false
     var showSettings = false
@@ -110,6 +113,7 @@ final class Store {
     init() {
         hosts = Self.load("machines") ?? []
         states = Self.load("states") ?? [:]
+        used = Self.load("used") ?? [:]
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
         jumpReady = Self.load("jumpShortcut") ?? false
@@ -222,6 +226,7 @@ final class Store {
         stale = []
         connectedSince = [:]
         Self.save("states", states)
+        Self.save("used", used)
         Self.save("drafts", drafts)
     }
 
@@ -381,12 +386,44 @@ final class Store {
         for host in hosts where host.online && (only == nil || only == host) {
             if let list = try? await API(host: host).history(cwd: cwd, limit: limit) {
                 out += list.map { (host, $0) }
+                if let newest = list.map(\.updated).max() { markUsed(host.name, newest) }
             }
         }
         return out.sorted { $0.1.updated > $1.1.updated }
     }
 
     func host(named name: String) -> Host? { hosts.first { $0.name == name } }
+
+    /// The machines, most recently used first (then by name), for the pills.
+    var hostsByUse: [Host] {
+        hosts.sorted { (used[$0.name] ?? 0, $1.name) > (used[$1.name] ?? 0, $0.name) }
+    }
+
+    private func markUsed(_ name: String, _ at: Int) {
+        if at > used[name] ?? 0 { used[name] = at }
+    }
+
+    /// Clones being asked for, before the machine's state shows them (host name + owner/name).
+    private(set) var cloning: Set<String> = []
+
+    /// Starts cloning a GitHub repo on a machine. It's in the state's clones while it runs,
+    /// then in repos (agentd lists it before answering, so the state fetched next has it).
+    func clone(_ repo: String, on host: Host) async throws {
+        withAnimation(motion) { _ = cloning.insert(host.name + repo) }
+        defer { withAnimation(motion) { _ = cloning.remove(host.name + repo) } }
+        try await API(host: host).clone(repo)
+        if let s = try? await API(host: host).state() { withAnimation(motion) { update(host.name, s) } }
+    }
+
+    /// Whether a machine is cloning a repo: asked here, or running there.
+    func isCloning(_ repo: String, on host: Host) -> Bool {
+        cloning.contains(host.name + repo) || (states[host.name]?.clones ?? []).contains { $0.repo == repo && $0.error == nil }
+    }
+
+    /// Why a machine's last clone of a repo failed, if it did.
+    func cloneError(_ repo: String, on host: Host) -> String? {
+        cloning.contains(host.name + repo) ? nil : states[host.name]?.clones?.first { $0.repo == repo }?.error
+    }
 
     private func connect() {
         for host in hosts where host.online && streams[host.name] == nil {
@@ -477,6 +514,7 @@ final class Store {
         }) {
             Task { await discover(fresh: true) }
         }
+        if let newest = s.sessions.compactMap(\.updated).max() { markUsed(name, newest) }
         if states[name] != s { states[name] = s }
         let open = Set(states.values.flatMap { $0.sessions.map(\.id) })
         if !closing.isSubset(of: open) { closing.formIntersection(open) }
@@ -522,6 +560,13 @@ final class Store {
         infos = ["us-east-1": Demo.info]
         infoAt = ["us-east-1": Date()]
         network = NetPath(kind: "Wi‑Fi")
+        if screen == "new" {
+            hosts = [Demo.host, Demo.host2]
+            states["gpu-box"] = Demo.state2
+            states["us-east-1"]?.clones = [Clone(repo: "cedana/marshal", path: "/home/me/code/cedana/marshal")]
+            connected.insert("gpu-box")
+            used = ["us-east-1": Int(Date().timeIntervalSince1970) - 90, "gpu-box": Int(Date().timeIntervalSince1970) - 7200]
+        }
         if screen == "spawn" || screen == "opmotion" {
             states["us-east-1"]?.ops = Demo.ops
             instances = Demo.instances

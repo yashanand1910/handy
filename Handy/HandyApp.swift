@@ -26,6 +26,8 @@ struct HandyApp: App {
                     MachineActivityDemo()
                 case "newmachine":
                     NewMachineView()
+                case "new":
+                    NewView()
                 case "machineinfo", "machineinstance":
                     MachineInfoView(host: Demo.host)
                 case "settings":

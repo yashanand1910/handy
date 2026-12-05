@@ -1,8 +1,9 @@
 import Foundation
 import SwiftUI
 
-/// Sample data for CI screenshots: launch with `-demo list|chat|busy|background|first|reply`
-/// (first: a chat just started, only your prompt so far; reply: then a short reply you haven't seen). Never touches the network.
+/// Sample data for CI screenshots: launch with `-demo list|chat|busy|background|first|reply|new`
+/// (first: a chat just started, only your prompt so far; reply: then a short reply you haven't seen;
+/// new: New session on two machines, one cloning). Never touches the network.
 enum Demo {
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
     /// Which scripted motion a slow demo plays (`-demo slow -script fold`); none: a send.
@@ -50,8 +51,27 @@ enum Demo {
         waitingOnCI.background = ["Wait for CI build and screens job"]
         var lead = agent(busy: busy, last: last)
         if background { lead.background = ["Wait for CI build and screens job", "Watch the deploy"] }
-        return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking], windows: [], repos: [])
+        // Behind origin, with a change of its own: the pill's config glyph
+        return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking], windows: [],
+                         repos: ["/home/me/code/handy", "/home/me/code/dotfiles", "/home/me/code/cedana/cedana"],
+                         config: ConfigStatus(behind: 3, ahead: 0, changed: 2, unapplied: false))
     }
+
+    /// `-demo new`: a second machine, in sync, with a project of its own.
+    static let host2 = Host(name: "gpu-box", url: "https://demo2.invalid", online: true)
+    static let state2 = HostState(host: "gpu-box", sessions: [], windows: [],
+                                  repos: ["/home/me/code/dotfiles", "/home/me/code/cedana/cedana-gpu"],
+                                  config: ConfigStatus(behind: 0, ahead: 0, changed: 0, unapplied: false))
+
+    /// `-demo new`: GitHub repos to clone, newest push first.
+    static let github: [GithubRepo] = [
+        .init(name: "yashanand1910/handy", description: "Your Claude sessions on iPhone and iPad", private: true, pushed: 1_764_960_000, path: "/home/me/code/handy"),
+        .init(name: "cedana/cedana", description: "Checkpoint/restore for GPU workloads", private: false, pushed: 1_764_950_000, path: "/home/me/code/cedana/cedana"),
+        .init(name: "cedana/cedana-gpu", description: "GPU interception", private: true, pushed: 1_764_940_000, path: "/home/me/code/cedana/cedana-gpu"),
+        .init(name: "cedana/marshal", description: "Integration runs per ticket", private: true, pushed: 1_764_930_000, path: "/home/me/code/cedana/marshal"),
+        .init(name: "cedana/criu", description: "Fork of CRIU", private: false, pushed: 1_764_920_000, path: "/home/me/code/cedana/criu"),
+        .init(name: "AdventOfVim/GS1", description: "", private: false, pushed: 1_764_910_000, path: "/home/me/code/AdventOfVim/GS1"),
+    ]
 
     static let messages: [Message] = [
         Message(id: "m1", role: "user", text: "The **reconnect** test flakes about 1 in 5 runs. Can you find out why?\n\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-1.jpg\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-2.jpg"),
