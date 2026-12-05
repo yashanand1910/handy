@@ -1,1 +1,1 @@
-- **The Live Activity keeps what you haven't read:** a finished session stays on it until you open that chat, like its unread dot in the list, instead of every session leaving as soon as you open Handy
+- **The reply box moves with the keyboard:** when it folds away on a scroll or a tap on the chat, or opens again, it rides the keyboard down and up instead of jumping

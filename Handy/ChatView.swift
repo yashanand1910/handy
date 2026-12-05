@@ -355,7 +355,8 @@ struct ChatView: View {
         .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
         .task {
             if Demo.screen == "live" { await demoLive() }
-            if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
+            if Demo.script == "keys" { await demoKeys() }
+            else if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
@@ -422,8 +423,10 @@ struct ChatView: View {
 
     private func putInputAway() {
         guard !collapsed else { return }
-        typing = false
-        withAnimation(motion) { collapsed = true }
+        withAnimation(motion) {
+            typing = false
+            collapsed = true
+        }
     }
 
     /// To the end, when you ask (the pill, sending from up the chat), or at once when the chat
@@ -665,6 +668,23 @@ struct ChatView: View {
         withAnimation(motion) { stripOpen = true }
         await wait(3)
         withAnimation(motion) { stripOpen = false }
+    }
+
+    /// `-script keys`: the input put away with the keyboard up, as a tap or a drag on the chat
+    /// does, opened again (its chevron), and put away again. The keyboard and the box move as one.
+    private func demoKeys() async {
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        store.drafts[agentID] = "Also check the **reconnect** path\n- after a drop\n- after a restart"
+        typing = true
+        await wait(2.5)
+        putInputAway()
+        await wait(2.5)
+        withAnimation(motion) {
+            collapsed = false
+            typing = true
+        }
+        await wait(2.5)
+        putInputAway()
     }
 
     private func demoSlow() async {

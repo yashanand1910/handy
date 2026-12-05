@@ -38,7 +38,9 @@ struct MarkdownEditor: UIViewRepresentable {
             v.text = text
             MarkdownHighlighter.apply(to: v)
         }
-        if focused != v.isFirstResponder {
+        // Now, in the change's own transaction, so the keyboard and the box above it move as one
+        // (a turn later they jumped). Not in a window yet: on the next turn.
+        if focused != v.isFirstResponder, !(focused ? v.becomeFirstResponder() : v.resignFirstResponder()) {
             DispatchQueue.main.async { _ = focused ? v.becomeFirstResponder() : v.resignFirstResponder() }
         }
     }

@@ -115,6 +115,8 @@ jobs:
         run: |
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
           echo "device $udid"
+          # The software keyboard, for the keys demo (the hardware one hides it)
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
@@ -156,6 +158,13 @@ jobs:
             xcrun simctl io "$udid" screenshot "shots/fold-$i.png" >/dev/null 2>&1
             sleep 0.12
           done
+          # The input put away and opened with the keyboard up (-script keys), in slow motion: the
+          # keyboard and the box must move as one (keys-slow.mp4)
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo slow -script keys
+          xcrun simctl io "$udid" recordVideo --codec h264 --force shots/keys-slow.mp4 &
+          rec=$!
+          sleep 14
+          kill -INT $rec; wait $rec || true
           # A scripted chat (Demo.live): send, Claude works, stops, replies; then a reply while
           # scrolled up. Frames every ~0.5s, to check motion and layout between states.
           xcrun simctl ui "$udid" appearance light

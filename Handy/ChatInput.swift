@@ -191,8 +191,10 @@ struct ChatInput: View {
                         collapsed: collapsed,
                         expand: {
                             // In one motion with the chat above it, which gives up the room
-                            withAnimation(motion) { collapsed = false }
-                            typing = true
+                            withAnimation(motion) {
+                                collapsed = false
+                                typing = true
+                            }
                         },
                         action: {
                             // Read now, not when the box last drew: ⌘↩ can run an action from
