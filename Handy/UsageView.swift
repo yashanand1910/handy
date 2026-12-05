@@ -23,9 +23,9 @@ struct UsageCard: View {
                         Sparkline(values: s.days).frame(width: 64, height: 16)
                     }
                 }
-                .foregroundStyle(.primary)
                 .padding(.vertical, 4)
             }
+            .tint(.primary) // a list row's button tints its whole label otherwise
             // A list row like any other (its own cell, tap highlight, light and dark): glass is
             // for what floats over the content, and inside a cell its shadow was cut off square
             .sheet(isPresented: $open) { UsageView() }
@@ -164,7 +164,7 @@ struct Sparkline: View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(Array(values.enumerated()), id: \.offset) { i, v in
                 Capsule()
-                    .fill(i == values.count - 1 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary.opacity(0.4)))
+                    .fill(i == values.count - 1 ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary.opacity(0.4)))
                     .frame(height: max(2, 16 * CGFloat(v) / CGFloat(top)))
             }
         }

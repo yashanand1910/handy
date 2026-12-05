@@ -6,6 +6,14 @@ struct Route: Hashable {
     let host: Host
     let id: String
     var title: String?
+
+    // The same session is the same route, whatever its title says by now: the iPad sidebar
+    // highlights the open chat by this
+    static func == (a: Route, b: Route) -> Bool { a.host.name == b.host.name && a.id == b.id }
+    func hash(into h: inout Hasher) {
+        h.combine(host.name)
+        h.combine(id)
+    }
 }
 
 /// Home: running sessions grouped by project, each tagged with its machine; then recent
@@ -98,7 +106,7 @@ struct AgentsView: View {
     private func home(selection: Binding<Route?>?) -> some View {
         List(selection: selection) {
             // No title: Claude usage sits at the top instead
-            UsageCard()
+            Section { UsageCard() } // its own rounded cell
             if !store.hosts.isEmpty {
                 MachineStrip(selected: $machine) { showNewMachine = true }
                     .listRowInsets(EdgeInsets())
