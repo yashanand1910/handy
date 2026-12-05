@@ -16,6 +16,7 @@ struct MachineInfoView: View {
                 ScrollViewReader { proxy in
                     List {
                         connection(now: context.date)
+                        if let load = store.loads[host.name], store.link(host) == .online { usage(load) }
                         if let info {
                             machine(info, now: context.date)
                             if let ec2 = info.ec2 { instance(ec2, now: context.date).id("instance") }
@@ -36,6 +37,7 @@ struct MachineInfoView: View {
                 }
             }
             .animation(motion, value: info)
+            .animation(motion, value: store.loads[host.name])
         }
         .presentationDetents([.medium, .large])
     }
@@ -62,6 +64,21 @@ struct MachineInfoView: View {
                 LabeledContent("Last heard", value: duration(now.timeIntervalSince(heard)) + " ago")
             }
             LabeledContent("URL", value: host.url.replacingOccurrences(of: "https://", with: ""))
+        }
+    }
+
+    /// What it's using right now, each with its bar; with the totals once /info is in.
+    private func usage(_ load: Load) -> some View {
+        Section("Usage") {
+            UsageRow(label: "CPU", pct: load.cpu, detail: info.map { "\($0.cpus) cores" })
+            ForEach(Array(load.gpus.enumerated()), id: \.offset) { i, gpu in
+                let total = info?.gpus.indices.contains(i) == true ? info?.gpus[i].mem : nil
+                UsageRow(label: load.gpus.count > 1 ? "GPU \(i + 1)" : "GPU", pct: gpu.util, detail: nil)
+                UsageRow(label: load.gpus.count > 1 ? "GPU \(i + 1) memory" : "GPU memory", pct: gpu.mem,
+                         detail: total.map { "\(gb($0 * Double(gpu.mem) / 100)) of \(gb($0))" })
+            }
+            UsageRow(label: "Memory", pct: load.mem, detail: info.map { "\(gb($0.mem * Double(load.mem) / 100)) of \(gb($0.mem))" })
+            UsageRow(label: "Disk", pct: load.disk, detail: info.map { "\(gb($0.disk - $0.diskFree)) of \(gb($0.disk))" })
         }
     }
 
@@ -135,8 +152,9 @@ struct LatencyText: View {
     }
 }
 
-/// The subtle way into a machine's details.
+/// The subtle way into a machine's details, with its load at a glance beside it.
 struct MachineInfoButton: View {
+    @Environment(Store.self) private var store
     let host: Host
     @Binding var showing: Host?
 
@@ -144,9 +162,69 @@ struct MachineInfoButton: View {
         Button {
             showing = host
         } label: {
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let load = store.loads[host.name], store.link(host) == .online {
+                    LoadBars(load: load).transition(.opacity)
+                }
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(host.name) details")
+    }
+}
+
+/// The colour of a share in use: green, orange from 60%, red from 85%.
+func loadColor(_ pct: Int) -> Color { pct >= 85 ? .red : pct >= 60 ? .orange : .green }
+
+/// A machine's load in a glance: a letter and a short bar each for CPU, GPU (the busiest
+/// one), RAM and disk, filling from the bottom in its colour.
+struct LoadBars: View {
+    let load: Load
+
+    var body: some View {
+        HStack(spacing: 5) {
+            bar("C", load.cpu)
+            if let gpu = load.gpus.map(\.util).max() { bar("G", gpu) }
+            bar("R", load.mem)
+            bar("D", load.disk)
+        }
+        .animation(motion, value: load)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["CPU \(load.cpu)%", load.gpus.map(\.util).max().map { "GPU \($0)%" }, "memory \(load.mem)%", "disk \(load.disk)%"]
+            .compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func bar(_ letter: String, _ pct: Int) -> some View {
+        HStack(spacing: 1.5) {
+            Text(letter).font(.system(size: 8, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
+            Capsule().fill(.quaternary)
+                .frame(width: 3, height: 9)
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(loadColor(pct)).frame(height: max(1.5, 9 * CGFloat(pct) / 100))
+                }
+        }
+    }
+}
+
+/// One line of the details' Usage: its bar, then the share and what it comes to.
+struct UsageRow: View {
+    let label: String
+    let pct: Int
+    let detail: String?
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack(spacing: 8) {
+                if let detail { Text(detail).font(.footnote) }
+                Capsule().fill(.quaternary)
+                    .frame(width: 64, height: 6)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(loadColor(pct)).frame(width: max(6, 64 * CGFloat(pct) / 100))
+                    }
+                Text("\(pct)%").monospacedDigit().frame(minWidth: 36, alignment: .trailing)
+                    .contentTransition(.numericText(value: Double(pct)))
+            }
+        }
     }
 }

@@ -76,6 +76,8 @@ final class Store {
     /// Each machine's hardware (GET /info), and when it was fetched (uptime counts from then).
     private(set) var infos: [String: MachineInfo] { didSet { Self.save("infos", infos) } }
     private(set) var infoAt: [String: Date] = [:]
+    /// Each machine's CPU, GPU, memory and disk use right now, from its stream.
+    private(set) var loads: [String: Load] = [:]
     /// This phone's network: Wi‑Fi, Cellular, Wired; Low Data mode; metered.
     private(set) var network = NetPath()
 
@@ -453,6 +455,8 @@ final class Store {
                     stale.remove(host.name)
                     if event.name == "state", let s = try? JSONDecoder().decode(HostState.self, from: event.data) {
                         update(host.name, s)
+                    } else if event.name == "load", let l = try? JSONDecoder().decode(Load.self, from: event.data), loads[host.name] != l {
+                        withAnimation(motion) { loads[host.name] = l }
                     }
                 }
             } catch {}
@@ -559,6 +563,7 @@ final class Store {
         connectedSince = ["us-east-1": Date().addingTimeInterval(-3 * 3600 - 720)]
         infos = ["us-east-1": Demo.info]
         infoAt = ["us-east-1": Date()]
+        loads = ["us-east-1": Demo.load]
         network = NetPath(kind: "Wi‑Fi")
         if screen == "new" {
             hosts = [Demo.host, Demo.host2]
