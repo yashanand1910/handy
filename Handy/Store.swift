@@ -246,6 +246,14 @@ final class Store {
         if let s = try? await API(host: host).state() { update(host.name, s) }
     }
 
+    /// Updates a machine (kind "machine") or rebuilds the dev images on it (kind "image").
+    /// The machine runs it itself, so it must be online.
+    func update(_ host: Host, kind: String) async throws {
+        let id = try await API(host: host).update(kind: kind)
+        LiveActivity.start(op: id, kind: kind == "image" ? "image" : "update", name: host.name, on: host)
+        if let s = try? await API(host: host).state() { update(host.name, s) }
+    }
+
     func dismiss(_ item: HostOp) async {
         try? await API(host: item.host).dismiss(op: item.op.id)
         if let s = try? await API(host: item.host).state() { update(item.host.name, s) }

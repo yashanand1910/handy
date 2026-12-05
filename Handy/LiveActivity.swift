@@ -42,7 +42,7 @@ enum LiveActivity {
     /// it the activity's update token.
     @MainActor static func start(op id: String, kind: String, name: String, on host: Host) {
         let attributes = MachineAttributes(id: id, kind: kind, name: name, driver: host.name)
-        let state = MachineAttributes.ContentState(status: "running", steps: [kind == "spawn" ? "Launch" : "Nuke"], step: 0,
+        let state = MachineAttributes.ContentState(status: "running", steps: [["spawn": "Launch", "terminate": "Nuke", "update": "Pull", "image": "Commit"][kind] ?? "Start"], step: 0,
                                                    detail: "", started: Int(Date().timeIntervalSince1970), error: "")
         guard let activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil), pushType: .token) else { return }
         Task { await watchOp(activity, [host]) }

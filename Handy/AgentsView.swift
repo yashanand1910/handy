@@ -186,6 +186,7 @@ struct MachineStrip: View {
     @Binding var selected: String?
     var onNew: () -> Void = {}
     @State private var terminating: Instance? = nil
+    @State private var rebuilding: Host? = nil
     @State private var error: String? = nil
 
     var body: some View {
@@ -209,6 +210,10 @@ struct MachineStrip: View {
                     .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .contextMenu {
+                        if host.online {
+                            Button("Update", systemImage: "arrow.triangle.2.circlepath") { run(host, "machine") }
+                            Button("Rebuild images (./update)", systemImage: "shippingbox") { rebuilding = host }
+                        }
                         if let inst = store.instance(host.name) {
                             Section("\(inst.type) · \(inst.region)") {
                                 // A machine can't terminate itself: another one runs it
@@ -243,8 +248,22 @@ struct MachineStrip: View {
         } message: { inst in
             Text("\(inst.type) in \(inst.region). Nukes its keys and tooling, then terminates the instance and deletes its disk.")
         }
-        .alert("Couldn't terminate", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
+        .confirmationDialog("Rebuild images on \(rebuilding?.name ?? "")?", isPresented: Binding(get: { rebuilding != nil }, set: { if !$0 { rebuilding = nil } }),
+                            titleVisibility: .visible, presenting: rebuilding) { host in
+            Button("Rebuild and push") { run(host, "image") }
+        } message: { host in
+            Text("Runs ./update on \(host.name): commits and pushes its dotfiles changes, then builds and pushes the dev and dev-private images.")
+        }
+        .alert("Couldn't start", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
             Text(error ?? "")
+        }
+    }
+}
+
+extension MachineStrip {
+    private func run(_ host: Host, _ kind: String) {
+        Task {
+            do { try await store.update(host, kind: kind) } catch { self.error = error.localizedDescription }
         }
     }
 }

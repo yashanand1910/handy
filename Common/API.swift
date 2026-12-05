@@ -155,7 +155,7 @@ struct HostState: Codable, Hashable {
 /// A machine being spawned or terminated, run by the agentd that reports it (HostState.ops).
 struct Op: Codable, Hashable, Identifiable {
     let id: String
-    let kind: String // spawn | terminate
+    let kind: String // spawn | terminate | update | image
     let name: String
     let region: String
     let type: String
@@ -294,6 +294,13 @@ struct API {
     /// Starts terminating another machine (never the one called) and returns the op's id.
     func terminate(name: String) async throws -> String {
         let data = try await call("/terminate", ["Name": name], timeout: 30)
+        return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
+    }
+
+    /// Updates the machine called (kind "machine": pull dotfiles, reinstall, restart agentd) or
+    /// rebuilds and pushes the dev images from it (kind "image": ./update). Returns the op's id.
+    func update(kind: String) async throws -> String {
+        let data = try await call("/update", ["Kind": kind], timeout: 30)
         return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
     }
 

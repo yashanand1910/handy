@@ -15,9 +15,9 @@ struct MachineAttributes: ActivityAttributes {
     }
 
     var id: String // the op
-    var kind: String // spawn | terminate
-    var name: String // the machine spawned or terminated
-    var driver: String // the machine running it
+    var kind: String // spawn | terminate | update | image
+    var name: String // the machine spawned, terminated, updated or rebuilding images
+    var driver: String // the machine running it (the machine itself for update and image)
 }
 
 extension MachineAttributes.ContentState {
@@ -28,23 +28,41 @@ extension MachineAttributes.ContentState {
     func current(_ kind: String) -> String {
         if failed { return step < steps.count ? "Failed at \(steps[step])" : "Failed" }
         if step < steps.count { return steps[step] }
-        return kind == "spawn" ? "Ready" : "Terminated"
+        switch kind {
+        case "spawn": return "Ready"
+        case "terminate": return "Terminated"
+        case "image": return "Images pushed"
+        default: return "Up to date"
+        }
     }
 }
 
-/// What a spawn or termination is called: "Spawning gpu-box", then "gpu-box is ready".
+/// What an op is called: "Spawning gpu-box", then "gpu-box is ready".
 func machineOpTitle(kind: String, name: String, status: String) -> String {
     switch (kind, status) {
     case ("spawn", "done"): "\(name) is ready"
     case ("spawn", "failed"): "Couldn't spawn \(name)"
     case ("spawn", _): "Spawning \(name)"
+    case ("update", "done"): "\(name) is up to date"
+    case ("update", "failed"): "Couldn't update \(name)"
+    case ("update", _): "Updating \(name)"
+    case ("image", "done"): "Rebuilt images on \(name)"
+    case ("image", "failed"): "Couldn't rebuild images on \(name)"
+    case ("image", _): "Rebuilding images on \(name)"
     case (_, "done"): "\(name) terminated"
     case (_, "failed"): "Couldn't terminate \(name)"
     default: "Terminating \(name)"
     }
 }
 
-func machineOpSymbol(_ kind: String) -> String { kind == "spawn" ? "server.rack" : "trash" }
+func machineOpSymbol(_ kind: String) -> String {
+    switch kind {
+    case "spawn": "server.rack"
+    case "update": "arrow.triangle.2.circlepath"
+    case "image": "shippingbox"
+    default: "trash"
+    }
+}
 
 /// The lock screen view of a spawn or termination, shared with the app's demo mode.
 struct MachineActivityView: View {
