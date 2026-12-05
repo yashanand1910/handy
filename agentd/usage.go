@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,16 +73,8 @@ type fileUsage struct {
 
 func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	u := Usage{}
-	var account struct {
-		OAuth struct {
-			UUID  string `json:"accountUuid"`
-			Email string `json:"emailAddress"`
-		} `json:"oauthAccount"`
-	}
-	if b, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
-		json.Unmarshal(b, &account)
-	}
-	u.Account, u.Email = account.OAuth.UUID, account.OAuth.Email
+	a := claudeAccount()
+	u.Account, u.Email = a.UUID, a.Email
 
 	usageCache.Lock()
 	defer usageCache.Unlock()
@@ -112,20 +105,44 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, u)
 }
 
+// Account is the Claude account a machine uses: Claude Code's own record after /login, else
+// accountFile, which a spawn copies from the spawning machine for a machine that only has
+// CLAUDE_CODE_OAUTH_TOKEN (the token can't read its own account).
+type Account struct {
+	UUID  string `json:"accountUuid"`
+	Email string `json:"emailAddress"`
+}
+
+var accountFile = filepath.Join(home, ".config/agentd/account.json")
+
+func claudeAccount() Account {
+	var c struct {
+		OAuth Account `json:"oauthAccount"`
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
+		json.Unmarshal(b, &c)
+	}
+	if c.OAuth.UUID == "" {
+		if b, err := os.ReadFile(accountFile); err == nil {
+			json.Unmarshal(b, &c.OAuth)
+		}
+	}
+	return c.OAuth
+}
+
 // fetchLimits asks Anthropic for the plan's limits with this machine's Claude Code login,
-// the same read-only request Claude Code's /usage makes.
+// the same read-only request Claude Code's /usage makes. Without a /login (only a
+// `claude setup-token` token, which can't read them: 403) they come from the rate-limit
+// headers of a one-token reply instead, which lack the per-model limits.
 func fetchLimits() ([]UsageLimit, error) {
 	var creds struct {
 		OAuth struct {
 			Token string `json:"accessToken"`
 		} `json:"claudeAiOauth"`
 	}
-	b, err := os.ReadFile(filepath.Join(home, ".claude/.credentials.json"))
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &creds); err != nil || creds.OAuth.Token == "" {
-		return nil, err
+	b, _ := os.ReadFile(filepath.Join(home, ".claude/.credentials.json"))
+	if json.Unmarshal(b, &creds); creds.OAuth.Token == "" {
+		return tokenLimits()
 	}
 	req, _ := http.NewRequest("GET", "https://api.anthropic.com/api/oauth/usage", nil)
 	req.Header.Set("Authorization", "Bearer "+creds.OAuth.Token)
@@ -135,6 +152,9 @@ func fetchLimits() ([]UsageLimit, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return tokenLimits()
+	}
 	if resp.StatusCode != http.StatusOK { // e.g. 429: its error body would decode as no limits
 		return nil, fmt.Errorf("usage: %s", resp.Status)
 	}
@@ -164,6 +184,49 @@ func fetchLimits() ([]UsageLimit, error) {
 			label = strings.ReplaceAll(l.Kind, "_", " ")
 		}
 		limits = append(limits, UsageLimit{label, l.Percent, l.Severity, l.ResetsAt})
+	}
+	return limits, nil
+}
+
+// tokenLimits reads the 5-hour and weekly limits from the headers Anthropic sends with every
+// reply, asking for one token from the smallest model with CLAUDE_CODE_OAUTH_TOKEN.
+func tokenLimits() ([]UsageLimit, error) {
+	var token string
+	for _, kv := range zshEnv("CLAUDE_CODE_OAUTH_TOKEN") {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN="); ok {
+			token = v
+		}
+	}
+	if token == "" {
+		return nil, fmt.Errorf("no Claude login")
+	}
+	body := `{"model":"claude-haiku-5-5","max_tokens":1,"system":"You are Claude Code, Anthropic's official CLI for Claude.","messages":[{"role":"user","content":"hi"}]}`
+	req, _ := http.NewRequest("POST", "https://api.anthropic.com/v1/messages", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	req.Header.Set("content-type", "application/json")
+	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	limits := []UsageLimit{}
+	for _, l := range []struct{ key, label string }{{"5h", "5-hour"}, {"7d", "Week"}} {
+		h := func(k string) string { return resp.Header.Get("anthropic-ratelimit-unified-" + l.key + "-" + k) }
+		used, err := strconv.ParseFloat(h("utilization"), 64)
+		if err != nil {
+			continue
+		}
+		reset, _ := strconv.ParseInt(h("reset"), 10, 64)
+		severity := map[string]string{"allowed_warning": "warning", "rejected": "critical"}[h("status")]
+		if severity == "" {
+			severity = "normal"
+		}
+		limits = append(limits, UsageLimit{l.label, used * 100, severity, time.Unix(reset, 0).UTC()})
+	}
+	if len(limits) == 0 { // e.g. a 401: no headers
+		return nil, fmt.Errorf("limits: %s", resp.Status)
 	}
 	return limits, nil
 }

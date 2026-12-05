@@ -457,6 +457,15 @@ func (op *Op) spawn() error {
 	if err := sendFiles(op.IP, ".oh-my-zsh/custom/env.zsh"); err != nil {
 		return err
 	}
+	// The token's account, so the app counts the new machine's limits as this account's
+	if a := claudeAccount(); a.UUID != "" {
+		b, _ := json.Marshal(a)
+		cmd := ssh(op.IP, "install -d -m 700 ~/.config/agentd && umask 077 && cat > ~/.config/agentd/account.json")
+		cmd.Stdin = strings.NewReader(string(b))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("copying the account: %v: %s", err, out)
+		}
+	}
 
 	op.at("Online", "Waiting for handy-"+op.Name+" to answer")
 	deadline = time.Now().Add(5 * time.Minute)
