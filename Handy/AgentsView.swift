@@ -286,11 +286,13 @@ struct AgentRow: View {
                 }
                 Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
-                StatusText(status: agent.status)
+                StatusText(status: agent.needsYou ? "waiting" : agent.status)
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
                     Text(activity).lineLimit(1)
+                } else if let asks = agent.asks {
+                    Text(asks).lineLimit(1) // what it asks you
                 } else if let updated = agent.updated {
                     Text(Date(timeIntervalSince1970: TimeInterval(updated)), format: .relative(presentation: .named))
                 }

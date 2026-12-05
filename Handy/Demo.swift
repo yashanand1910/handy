@@ -27,7 +27,13 @@ enum Demo {
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
                           done: 0, total: 0, queued: nil, failed: nil, last: "x9", todos: nil,
                           updated: Int(Date().timeIntervalSince1970) - 600, frontend: "terminal")
-        return HostState(host: "us-east-1", sessions: [agent(busy: busy, last: last), other], windows: [], repos: [])
+        // Its turn ended on a question for you
+        var asking = Agent(id: "s3", cwd: "/home/me/code/handy", target: "main:2.0", title: "Usage chart style",
+                           attach: nil, status: "idle", prompt: nil, activity: nil,
+                           done: 0, total: 0, queued: nil, failed: nil, last: "y2", todos: nil,
+                           updated: Int(Date().timeIntervalSince1970) - 1200, frontend: "nvim")
+        asking.asks = "Bars or lines for daily usage?"
+        return HostState(host: "us-east-1", sessions: [agent(busy: busy, last: last), other, asking], windows: [], repos: [])
     }
 
     static let messages: [Message] = [
@@ -104,6 +110,12 @@ enum Demo {
 }
 
 extension Demo {
+    /// One session alone that needs you, for `-demo needsyou`: what it asks shows.
+    static let activityNeedsYou = AgentsAttributes.ContentState(
+        working: 0, waiting: 1, finished: 0, title: "Usage chart style", step: "Bars or lines for daily usage?",
+        done: 0, total: 0, queued: 0,
+        sessions: [.init(title: "Usage chart style", status: "waiting", step: "Bars or lines for daily usage?", done: 0, total: 0, queued: 0, steps: nil)])
+
     /// One session alone, for `-demo solo`: its steps show.
     static let activitySolo = AgentsAttributes.ContentState(
         working: 1, waiting: 0, finished: 0, title: "Fix flaky reconnect test", step: "Running the test suite",

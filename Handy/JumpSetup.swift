@@ -15,15 +15,14 @@ struct JumpSetupCard: View {
                         .frame(width: 36, height: 36)
                         .glassEffect(.regular.tint(.accentColor.opacity(0.2)), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Set up Jump in for \(host.name)").font(.subheadline.weight(.semibold))
+                        Text("Set up Jump in for \(host.name)").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                         Text("Open any session straight in Rootshell").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                 }
-                .contentShape(Rectangle()) // the whole card, not only its text and chevron
             }
-            .buttonStyle(.plain)
+            // A list button, not .plain: the whole row is the button, its padding too
             .swipeActions { Button("Done") { store.markJumpReady(host) }.tint(.green) }
         }
     }
