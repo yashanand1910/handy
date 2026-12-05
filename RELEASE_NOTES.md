@@ -1,1 +1,4 @@
 - **iPad opens on your sessions:** the list is always shown at launch, even in portrait, with a quiet blank beside it until you pick a session (What's new no longer fills that space)
+- **Closed sessions show up in Recent right away,** no refresh needed
+- **Smoother machine cards:** a spawn, termination or update card's Steps open and close in place, and Dismiss sends the card away at once
+- **Progress that moves:** step counts, log lines and progress bars on those cards animate instead of jumping
