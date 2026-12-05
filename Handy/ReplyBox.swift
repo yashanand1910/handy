@@ -39,9 +39,11 @@ struct ReplyBox<Icon: View>: View {
                 }
                 .allowsHitTesting(!collapsed)
                 // One line tall when collapsed, from the top: the rest is cut off, never drawn
-                // outside the box while it shrinks or grows
-                .frame(height: collapsed ? line : nil, alignment: .top)
+                // outside the box while it shrinks or grows. Cut where the first line ends (the
+                // editor's 8pt inset below it would show the top of the second)
+                .frame(height: collapsed ? line - 8 : nil, alignment: .top)
                 .clipped()
+                .padding(.bottom, collapsed ? 8 : 0)
                 .overlay(alignment: .trailing) {
                     if collapsed {
                         Image(systemName: "chevron.up").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
