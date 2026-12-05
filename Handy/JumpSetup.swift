@@ -1,21 +1,20 @@
 import SwiftUI
 
-/// A card on Home until each machine's Jump in Shortcut works.
+/// A card on Home until the Jump in Shortcut works.
 struct JumpSetupCard: View {
     @Environment(Store.self) private var store
-    let host: Host
 
     var body: some View {
         Section {
             Button {
-                store.jumpSetup = host
+                store.jumpSetup = true
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "terminal").font(.title3).foregroundStyle(.tint)
                         .frame(width: 36, height: 36)
                         .glassEffect(.regular.tint(.accentColor.opacity(0.2)), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Set up Jump in for \(host.name)").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text("Set up Jump in").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                         Text("Open any session straight in Rootshell").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -23,24 +22,23 @@ struct JumpSetupCard: View {
                 }
             }
             // A list button, not .plain: the whole row is the button, its padding too
-            .swipeActions { Button("Done") { store.markJumpReady(host) }.tint(.green) }
+            .swipeActions { Button("Done") { store.jumpReady = true }.tint(.green) }
         }
     }
 }
 
-/// The steps to make the "Handy <name>" Shortcut, with what to copy and a test. Pushed from
+/// The steps to make the "Handy" Shortcut, with what to copy and a test. Pushed from
 /// Settings, or a sheet (in its own NavigationStack) from Home and Shortcuts.
 struct JumpSetupView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let host: Host
 
-    private var name: String { "Handy \(host.name)" }
+    private let name = "Handy"
 
     var body: some View {
         List {
             Section {
-                Text("Jump in opens a session's tmux pane in Rootshell. iOS only lets Shortcuts do that, so it needs one Shortcut per machine, made once.")
+                Text("Jump in opens a session's tmux pane in Rootshell, over `ssh <machine>`. iOS only lets Shortcuts do that, so it needs one Shortcut, made once.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("In Shortcuts") {
@@ -52,7 +50,7 @@ struct JumpSetupView: View {
                             .buttonStyle(.glass).controlSize(.small)
                     }
                 }
-                Step(n: 2) { Text("Add Rootshell's **Open Connection Profile**, and pick your profile for **\(host.name)**") }
+                Step(n: 2) { Text("Add Rootshell's **Run Local Shell**") }
                 Step(n: 3) { Text("Set its **Command** to **Shortcut Input**") }
                 Button {
                     UIApplication.shared.open(URL(string: "shortcuts://create-shortcut")!)
@@ -62,12 +60,12 @@ struct JumpSetupView: View {
             }
             Section {
                 Button {
-                    store.runJump("echo 'Jump in works'", on: host)
+                    store.runJump("echo 'Jump in works'")
                 } label: {
                     Label("Test it", systemImage: "play")
                 }
                 Button {
-                    store.markJumpReady(host)
+                    store.jumpReady = true
                     dismiss()
                 } label: {
                     Label("It works", systemImage: "checkmark.circle")
@@ -76,7 +74,7 @@ struct JumpSetupView: View {
                 Text("Test runs the Shortcut with a harmless command. If it's missing, you'll come back here.")
             }
         }
-        .navigationTitle("Jump in on \(host.name)")
+        .navigationTitle("Jump in")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

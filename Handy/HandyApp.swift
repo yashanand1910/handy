@@ -40,10 +40,10 @@ struct HandyApp: App {
             .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
             .onAppear { delegate.store = store }
             .onOpenURL { store.handle($0) }
-            .sheet(item: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) { host in
+            .sheet(isPresented: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) {
                 NavigationStack {
-                    JumpSetupView(host: host)
-                        .toolbar { Button("Done", systemImage: "xmark") { store.jumpSetup = nil } }
+                    JumpSetupView()
+                        .toolbar { Button("Done", systemImage: "xmark") { store.jumpSetup = false } }
                 }
                 .environment(store)
             }

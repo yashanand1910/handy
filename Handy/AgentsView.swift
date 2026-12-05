@@ -169,8 +169,8 @@ struct AgentsView: View {
                     }
                 }
             }
-            if let host = store.jumpSetupNeeded {
-                JumpSetupCard(host: host)
+            if !store.jumpReady && !store.hosts.isEmpty {
+                JumpSetupCard()
             }
             if store.hosts.isEmpty {
                 ContentUnavailableView {

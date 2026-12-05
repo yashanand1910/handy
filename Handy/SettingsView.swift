@@ -39,18 +39,16 @@ struct SettingsView: View {
                     Text("New machines show up by themselves once scripts/bootstrap sets them up.")
                 }
                 Section("Jump in") {
-                    ForEach(store.hosts.filter(\.online)) { host in
-                        // Pushed, not a second sheet: one over Settings waits for Settings to go
-                        NavigationLink {
-                            JumpSetupView(host: host)
-                        } label: {
-                            HStack {
-                                Text("Handy \(host.name)").foregroundStyle(.primary)
-                                Spacer()
-                                Text(store.jumpReady.contains(host.name) ? "Set up" : "Not set up")
-                                    .foregroundStyle(store.jumpReady.contains(host.name) ? .green : .secondary)
-                                    .font(.callout)
-                            }
+                    // Pushed, not a second sheet: one over Settings waits for Settings to go
+                    NavigationLink {
+                        JumpSetupView()
+                    } label: {
+                        HStack {
+                            Text("Handy Shortcut").foregroundStyle(.primary)
+                            Spacer()
+                            Text(store.jumpReady ? "Set up" : "Not set up")
+                                .foregroundStyle(store.jumpReady ? .green : .secondary)
+                                .font(.callout)
                         }
                     }
                 }
