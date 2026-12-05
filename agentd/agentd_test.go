@@ -52,13 +52,35 @@ func TestAPNsJWT(t *testing.T) {
 }
 
 func TestFinishedUntilSeen(t *testing.T) {
+	stateFile = filepath.Join(t.TempDir(), "push.json")
 	d := newDaemon("t")
-	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "working"}, {ID: "b", Status: "idle"}})
-	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "idle"}, {ID: "b", Status: "idle"}})
-	if s := summarize([]Agent{{ID: "a", Status: "idle"}}, d.unseen); s.Finished != 1 || s.Title != "Fix flake" {
+	seen := func(body string) {
+		d.handleSeen(httptest.NewRecorder(), httptest.NewRequest("POST", "/seen", strings.NewReader(body)))
+	}
+	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "working"}, {ID: "b", Status: "working"}})
+	d.track([]Agent{{ID: "a", Title: "Fix flake", Status: "idle", Last: "m1"}, {ID: "b", Status: "idle", Last: "m2"}})
+	if s := summarize([]Agent{{ID: "a", Status: "idle"}}, d.unseen); s.Finished != 2 || s.Title != "Fix flake" {
 		t.Fatalf("after finishing: %+v", s)
 	}
-	d.handleSeen(nil, nil)
+	// Reading one chat clears only it, and it stays cleared across a restart
+	seen(`{"Session":"a","Message":"m1"}`)
+	if d = newDaemon("t"); len(d.unseen) != 1 || d.unseen["b"] == "" || d.read["a"] != "m1" {
+		t.Fatalf("after reading a, restarted: unseen %v read %v", d.unseen, d.read)
+	}
+	// Read before agentd noticed it finished: it doesn't come back
+	d.track([]Agent{{ID: "a", Status: "working"}, {ID: "b", Status: "idle", Last: "m2"}})
+	seen(`{"Session":"a","Message":"m3"}`)
+	d.track([]Agent{{ID: "a", Status: "idle", Last: "m3"}, {ID: "b", Status: "idle", Last: "m2"}})
+	if _, ok := d.unseen["a"]; ok {
+		t.Fatalf("a came back: %v", d.unseen)
+	}
+	// A closed session leaves the list; an older app on opening clears them all
+	d.track([]Agent{{ID: "a", Status: "idle", Last: "m3"}})
+	if len(d.unseen) != 0 || len(d.read) != 1 {
+		t.Fatalf("closed b: unseen %v read %v", d.unseen, d.read)
+	}
+	d.unseen["a"] = "x"
+	seen("")
 	if len(d.unseen) != 0 {
 		t.Fatalf("after seen: %v", d.unseen)
 	}

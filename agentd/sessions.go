@@ -87,11 +87,12 @@ type daemon struct {
 	hooks      map[string]*hookState // session id -> what its hooks said last
 	status     map[string]string     // session id -> status at the last push tick
 	lastMsg    map[string]string     // session id -> newest message at the last push tick
-	unseen     map[string]string     // sessions finished since the app was opened: id -> name
+	unseen     map[string]string     // sessions finished that you haven't read yet: id -> name
+	read       map[string]string     // session id -> the newest message you've read in the app
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, hooks: map[string]*hookState{}}
+	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, read: map[string]string{}, hooks: map[string]*hookState{}}
 	d.loadPush()
 	d.loadQueue()
 	d.apns = loadAPNs()

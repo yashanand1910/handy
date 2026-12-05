@@ -114,15 +114,25 @@ type pushState struct {
 	Devices []string          `json:"devices"`       // the app's tokens for ordinary notifications
 	URL     string            `json:"url"`           // how the app reaches this agentd, for replies from a notification
 	Ops     map[string]string `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
+	// Kept across restarts, so the Live Activity still lists what you haven't read
+	Unseen map[string]string `json:"unseen,omitempty"` // daemon.unseen
+	Read   map[string]string `json:"read,omitempty"`   // daemon.read
 }
 
 var stateFile = filepath.Join(home, ".local/state/agentd/push.json")
 
 func (d *daemon) loadPush() {
 	json.Unmarshal([]byte(readFile(stateFile)), &d.push)
+	if d.push.Unseen != nil {
+		d.unseen = d.push.Unseen
+	}
+	if d.push.Read != nil {
+		d.read = d.push.Read
+	}
 }
 
 func (d *daemon) savePush() {
+	d.push.Unseen, d.push.Read = d.unseen, d.read
 	os.MkdirAll(filepath.Dir(stateFile), 0o700)
 	b, _ := json.Marshal(d.push)
 	os.WriteFile(stateFile, b, 0o600)
@@ -177,10 +187,11 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 }
 
 // track notes sessions that finish (busy, then idle) so the Live Activity keeps showing them
-// until the app is opened (POST /seen).
+// until you read them in the app (POST /seen), like the app's unread dot.
 func (d *daemon) track(agents []Agent) (notices []notice) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	changed := false
 	now := map[string]string{}
 	for _, a := range agents {
 		now[a.ID] = a.Status
@@ -191,17 +202,34 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 		d.lastMsg[a.ID] = a.Last
 		quick := before == "idle" && known && a.Last != last && a.lastRole == "assistant"
 		if a.Status == "idle" && ((before != "" && before != "idle") || quick) {
-			d.unseen[a.ID] = a.name()
+			// Not if you've read its reply already (the app can get it before this look)
+			if d.read[a.ID] != a.Last {
+				d.unseen[a.ID] = a.name()
+				changed = true
+			}
 			notices = append(notices, notice{a, "finished"})
 		}
 		if a.Status == "waiting" && before != "waiting" {
 			notices = append(notices, notice{a, "waiting"})
 		}
-		if a.Status != "idle" {
+		if _, ok := d.unseen[a.ID]; ok && a.Status != "idle" {
 			delete(d.unseen, a.ID)
+			changed = true
+		}
+	}
+	// Closed sessions leave the list
+	for _, m := range []map[string]string{d.unseen, d.read} {
+		for id := range m {
+			if _, ok := now[id]; !ok {
+				delete(m, id)
+				changed = true
+			}
 		}
 	}
 	d.status = now
+	if changed {
+		d.savePush()
+	}
 	return notices
 }
 
@@ -265,10 +293,20 @@ func lastReply(id string) string {
 	return ""
 }
 
+// handleSeen: you read a session in the app up to a message ({"Session", "Message"}): it
+// leaves the Live Activity. Without a session (an older app, on opening): all of them.
 func (d *daemon) handleSeen(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.unseen = map[string]string{}
+	if id := body["Session"]; id != "" {
+		delete(d.unseen, id)
+		d.read[id] = body["Message"]
+	} else {
+		d.unseen = map[string]string{}
+	}
+	d.savePush()
 }
 
 func summarize(agents []Agent, unseen map[string]string) Summary {
