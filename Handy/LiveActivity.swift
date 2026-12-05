@@ -14,12 +14,7 @@ enum LiveActivity {
                     }
                 }
             }
-            // A machine whose activity is gone (dismissed, or ended by iOS) starts a new one
-            // on its next change, instead of updating one nobody can see
-            let showing = Set(Activity<AgentsAttributes>.activities.map(\.attributes.host))
-            for host in hosts where !showing.contains(host.name) {
-                group.addTask { try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name) }
-            }
+            group.addTask { await reportGone(hosts) }
             for activity in Activity<AgentsAttributes>.activities {
                 group.addTask { await watch(activity, hosts) }
             }
@@ -35,6 +30,19 @@ enum LiveActivity {
                     }
                 }
             }
+        }
+    }
+
+    /// A machine whose activity is gone (dismissed, or ended by iOS) starts a new one on its
+    /// next change, instead of updating one nobody can see. Runs whenever the app comes to the
+    /// front: a card dismissed while the app wasn't running never reports itself. A dismissed
+    /// card can still be listed, so only active (or stale) ones count as showing.
+    static func reportGone(_ hosts: [Host]) async {
+        let showing = Set(Activity<AgentsAttributes>.activities
+            .filter { $0.activityState == .active || $0.activityState == .stale }
+            .map(\.attributes.host))
+        for host in hosts where !showing.contains(host.name) {
+            try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name)
         }
     }
 

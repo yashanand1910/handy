@@ -166,6 +166,7 @@ final class Store {
     /// The app came to the front: find machines, connect, and watch for silence.
     func activate() {
         deactivate()
+        if Demo.screen == nil { let online = hosts.filter(\.online); Task { await LiveActivity.reportGone(online) } }
         let now = Date()
         for host in hosts { lastEvent[host.name] = now }
         loops = [
