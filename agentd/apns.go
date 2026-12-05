@@ -45,13 +45,37 @@ type Line struct {
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
 	Queued int    `json:"queued"`
-	// Steps: the latest tool steps of this turn, oldest first. Only when it's the only session
-	// shown, which leaves room for them.
+	// Steps: the latest tool steps of this turn, oldest first (not when it needs you: then
+	// Step, what it asks, is its line). The app shows the ones there's room for.
 	Steps []string `json:"steps,omitempty"`
 }
 
-// activitySteps is how many steps a lone session shows on the Live Activity.
-const activitySteps = 4
+// activitySteps is the most steps the Live Activity gets, across all its sessions: more
+// than it ever has room for, and few enough to keep the payload small.
+const activitySteps = 6
+
+// shareSteps trims each session's steps (oldest first) to n in all, round robin from the
+// newest: every session keeps its latest step before any keeps a second.
+func shareSteps(steps [][]string, n int) [][]string {
+	keep := make([]int, len(steps))
+	for more := true; more && n > 0; {
+		more = false
+		for i := range steps {
+			if n > 0 && keep[i] < len(steps[i]) {
+				keep[i]++
+				n--
+				more = true
+			}
+		}
+	}
+	out := make([][]string, len(steps))
+	for i, st := range steps {
+		if keep[i] > 0 {
+			out[i] = st[len(st)-keep[i]:]
+		}
+	}
+	return out
+}
 
 // turnSteps is the last few tool steps since your latest message (the turn in progress, or
 // the one that just finished).
@@ -76,8 +100,9 @@ func shorten(s string, n int) string {
 	return s
 }
 
-// activityLines is how many sessions the Live Activity lists (the payload must stay under 4KB).
-const activityLines = 4
+// activityLines is how many sessions the Live Activity gets (the payload must stay under
+// 4KB); it lists as many as fit.
+const activityLines = 6
 
 // pushState is what the app registered via /push, kept across restarts.
 type pushState struct {
@@ -307,10 +332,15 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	for _, a := range agents {
 		s.Queued += len(a.Queued)
 	}
-	// Alone on the activity: room for what it's doing, step by step (not when it needs you:
-	// then what it asks is the line to show)
-	if len(ids) == 1 && s.Sessions[0].Status != "waiting" {
-		s.Sessions[0].Steps = turnSteps(readTranscript(ids[0]).messages)
+	// What each is doing, step by step (not when it needs you: then what it asks is the line)
+	steps := make([][]string, len(ids))
+	for i, id := range ids {
+		if s.Sessions[i].Status != "waiting" {
+			steps[i] = turnSteps(readTranscript(id).messages)
+		}
+	}
+	for i, st := range shareSteps(steps, activitySteps) {
+		s.Sessions[i].Steps = st
 	}
 	if lead == nil {
 		for _, a := range agents { // newest finished session leads

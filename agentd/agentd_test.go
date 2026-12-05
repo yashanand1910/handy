@@ -181,6 +181,13 @@ func TestTurnSteps(t *testing.T) {
 	}
 }
 
+func TestShareSteps(t *testing.T) {
+	got := shareSteps([][]string{{"a1", "a2", "a3", "a4"}, nil, {"c1", "c2"}, {"d1"}}, 5)
+	if fmt.Sprint(got) != "[[a3 a4] [] [c1 c2] [d1]]" {
+		t.Fatalf("steps %v", got)
+	}
+}
+
 // A turn that ended on a question needs you: on the activity as waiting, with the question,
 // and counted once (not also as finished).
 func TestAskingNeedsYou(t *testing.T) {
