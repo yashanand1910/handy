@@ -1,2 +1,3 @@
-- **Swipe a session all the way left to close it.** It leaves the list at once and shows up under Recent; closing from a chat's menu is just as quick
-- **The end of a turn is one smooth change:** the Working strip now stays until Claude's reply arrives, then leaves as the reply appears, instead of the strip vanishing and the reply popping in a moment later
+- **iPad: sessions in a sidebar beside the chat.** With no chat open, What's new sits on the right. In portrait the sidebar hides; its button (top left) brings it back
+- **Keyboard shortcuts:** ⌘↩ sends, ⌘. stops Claude, ⌘N starts a new session, ⌘, opens Settings
+- **The Jump in setup card is tappable across its whole width,** not just its text
