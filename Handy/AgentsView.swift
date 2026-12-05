@@ -143,20 +143,21 @@ struct AgentsView: View {
     private var home: some View {
         List {
             // No title: Claude usage sits at the top instead
-            // Glass over the list's background, not in cells: no cell behind them, no separator
-            // between them, and room in each row for the glass's edge and shadow (a row cuts
-            // off whatever it doesn't have room for, square)
+            // Glass over the list's background, as a header: a list cell cuts off the glass's
+            // shadow square at its bounds (grey blocks in light mode); a header doesn't
             Section {
-                UsageCard()
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                if !store.hosts.isEmpty {
-                    MachineStrip(selected: $machine) { showNewMachine = true }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            } header: {
+                VStack(alignment: .leading, spacing: 12) {
+                    UsageCard()
+                    if !store.hosts.isEmpty {
+                        MachineStrip(selected: $machine) { showNewMachine = true }
+                    }
                 }
+                // A header's own type and colour don't apply here
+                .font(.body).foregroundStyle(.primary).textCase(nil)
+                .padding(.bottom, 4)
+                .listRowInsets(EdgeInsets())
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listSectionSeparator(.hidden)
             if !store.ops.isEmpty {
                 Section {
                     ForEach(store.ops) { item in
