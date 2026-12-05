@@ -58,6 +58,8 @@ struct ChatView: View {
     @State private var jumping = false
     /// An animated scroll to the end is already on its way (see toBottom)
     @State private var scrollPending = false
+    /// When the scroll to the end that's moving now lands: until then, no other one starts
+    @State private var scrollLands = Date.distantPast
     /// Just after you send or a message arrives at the end, the input is still changing
     /// height (the strip coming or going, the card leaving): keep following until it settles.
     @State private var settleUntil = Date.distantPast
@@ -444,15 +446,22 @@ struct ChatView: View {
     /// strip leaving and the input resizing often land together, and three overlapping
     /// scrolls fought each other.
     private func toBottom(animated: Bool, _ why: String = "") {
-        if Demo.screen != nil { layoutLog.notice("toBottom \(why) animated \(animated) pending \(scrollPending)") }
+        let flying = Date() < scrollLands
+        if Demo.screen != nil { layoutLog.notice("toBottom \(why) animated \(animated) pending \(scrollPending) flying \(flying)") }
         guard animated else {
             proxy?.scrollTo("end", anchor: .bottom)
             return
         }
-        guard !scrollPending else { return }
+        // One scroll at a time. While one is moving, the scroll edges flick between "at the
+        // end" and not on every frame, and each new scroll restarted the motion from wherever
+        // the chat was: the chat moved, then moved again. The one in flight goes to the end
+        // (the bottom anchor holds it there as sizes change); anything still off when it lands
+        // asks again then.
+        guard !scrollPending, !flying else { return }
         scrollPending = true
         DispatchQueue.main.async {
             scrollPending = false
+            scrollLands = Date().addingTimeInterval(Demo.screen == "slow" ? 2.1 : 0.35) // motion's length
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
         }
     }
