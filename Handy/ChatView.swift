@@ -29,6 +29,10 @@ struct Queued: Identifiable, Equatable {
     let sending: Bool // not yet confirmed by agentd
     var id: String { text }
 }
+/// How far the chat's end is below the input, in points (demo log only; a box, so writing it
+/// never redraws the chat).
+final class GapBox { var points = 0 }
+
 struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool // near enough that you're "at the bottom"
@@ -60,6 +64,7 @@ struct ChatView: View {
     @State private var scrollPending = false
     /// When the scroll to the end that's moving now lands: until then, no other one starts
     @State private var scrollLands = Date.distantPast
+    @State private var gap = GapBox()
     /// Just after you send or a message arrives at the end, the input is still changing
     /// height (the strip coming or going, the card leaving): keep following until it settles.
     @State private var settleUntil = Date.distantPast
@@ -202,6 +207,9 @@ struct ChatView: View {
                 if atBottom && !userScrolling && (old.flush || settling) && !edges.flush { toBottom(animated: positioned, "edges") }
                 if edges.top && positioned { showOlder(settled, from: start) }
             }
+            .onScrollGeometryChange(for: Int.self) { g in
+                Int(g.contentSize.height - (g.visibleRect.maxY - g.contentInsets.bottom))
+            } action: { _, points in gap.points = points }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
                 dragging = phase == .interacting
@@ -468,6 +476,7 @@ struct ChatView: View {
             scrollLands = Date().addingTimeInterval(flight)
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
             DispatchQueue.main.asyncAfter(deadline: .now() + flight + 0.05) {
+                if Demo.screen != nil { layoutLog.notice("landed: gap \(gap.points) flush \(flush)") }
                 if atBottom && !flush && !userScrolling { toBottom(animated: true, "landed short") }
             }
         }
