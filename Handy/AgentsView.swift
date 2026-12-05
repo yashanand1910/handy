@@ -6,6 +6,14 @@ struct Route: Hashable {
     let host: Host
     let id: String
     var title: String?
+
+    // The same session is the same route, whatever its title says by now: the iPad sidebar
+    // highlights the open chat by this
+    static func == (a: Route, b: Route) -> Bool { a.host.name == b.host.name && a.id == b.id }
+    func hash(into h: inout Hasher) {
+        h.combine(host.name)
+        h.combine(id)
+    }
 }
 
 /// Home: running sessions grouped by project, each tagged with its machine; then recent
@@ -96,18 +104,11 @@ struct AgentsView: View {
         }
     }
 
-    /// The chat open beside the list (iPad) stands out in it; nil keeps the usual row.
-    private func openBackground(_ id: String) -> Color? {
-        sizeClass == .regular && selected?.id == id ? Color(.systemGray4) : nil
-    }
-
     /// The list of sessions; on iPad, tapping one opens it beside the list (selection).
     private func home(selection: Binding<Route?>?) -> some View {
         List(selection: selection) {
             // No title: Claude usage sits at the top instead
-            UsageCard()
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+            Section { UsageCard() } // its own rounded cell
             if !store.hosts.isEmpty {
                 MachineStrip(selected: $machine) { showNewMachine = true }
                     .listRowInsets(EdgeInsets())
@@ -143,7 +144,6 @@ struct AgentsView: View {
                         NavigationLink(value: Route(host: project.host, id: agent.id, title: agent.name)) {
                             AgentRow(agent: agent, unread: store.unread(agent))
                         }
-                        .listRowBackground(openBackground(agent.id))
                         // Swipe right to jump in, left (all the way) to close: the row goes
                         // at once and shows up under Recent, while agentd closes it
                         .swipeActions(edge: .leading) {
@@ -168,7 +168,6 @@ struct AgentsView: View {
                         NavigationLink(value: Route(host: host, id: past.id, title: past.title)) {
                             PastRow(past: past, host: host)
                         }
-                        .listRowBackground(openBackground(past.id))
                     }
                 }
             }
@@ -257,12 +256,8 @@ struct MachineStrip: View {
                             Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
                             ReachBadge(link: store.link(host), word: false)
                         }
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+                    .pill(on)
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .contextMenu {
                         if host.online {
@@ -281,11 +276,8 @@ struct MachineStrip: View {
                 }
                 Button(action: onNew) {
                     Image(systemName: "plus").font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .glassEffect(Glass.regular.interactive(), in: Capsule())
+                .pill(false)
                 .accessibilityLabel("New machine")
                 .disabled(store.driver() == nil)
             }
@@ -410,6 +402,18 @@ struct StatusText: View {
                 .symbolEffect(.variableColor.iterative)
         default:
             EmptyView()
+        }
+    }
+}
+
+extension View {
+    /// A capsule button in the content (not floating over it): the system's bordered style,
+    /// filled when it's the one picked.
+    @ViewBuilder func pill(_ on: Bool) -> some View {
+        if on {
+            buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        } else {
+            buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
         }
     }
 }
