@@ -60,7 +60,8 @@ struct MachineInfoView: View {
 
     private func machine(_ info: MachineInfo, now: Date) -> some View {
         Section("Machine") {
-            LabeledContent("CPU", value: "\(info.cpus) × \(info.cpuModel.isEmpty ? info.arch : info.cpuModel)")
+            let model = info.cpuModel.replacingOccurrences(of: "(R)", with: "").replacingOccurrences(of: "(TM)", with: "")
+            LabeledContent("CPU", value: "\(info.cpus) × \(model.isEmpty ? info.arch : model)")
             ForEach(Array(info.gpus.enumerated()), id: \.offset) { _, gpu in
                 LabeledContent("GPU", value: "\(MachineInfo.short(gpu.name)) · \(gb(gpu.mem))")
             }
