@@ -8,6 +8,8 @@ struct MarkdownEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
     var maxLines: CGFloat = 6
+    /// Takes images pasted into the box; nil pastes text only
+    var pasteImages: (([UIImage]) -> Void)? = nil
 
     /// One line's height: the input's button matches it.
     static var lineHeight: CGFloat { ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight + 16) }
@@ -34,6 +36,7 @@ struct MarkdownEditor: UIViewRepresentable {
 
     func updateUIView(_ v: UITextView, context: Context) {
         context.coordinator.parent = self
+        (v as? MarkdownTextView)?.pasteImages = pasteImages
         if v.text != text {
             v.text = text
             MarkdownHighlighter.apply(to: v)
@@ -214,9 +217,24 @@ enum MarkdownFormat: CaseIterable {
     }
 }
 
-/// The text view, with ⌘B, ⌘I, ⌘E and ⌘K on a hardware keyboard.
+/// The text view, with ⌘B, ⌘I, ⌘E and ⌘K on a hardware keyboard, and images pasted in (the
+/// Paste menu or ⌘V) handed to pasteImages instead of the text.
 final class MarkdownTextView: UITextView {
     var format: ((MarkdownFormat) -> Void)?
+    var pasteImages: (([UIImage]) -> Void)?
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), pasteImages != nil, UIPasteboard.general.hasImages { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        if let pasteImages, UIPasteboard.general.hasImages, let images = UIPasteboard.general.images, !images.isEmpty {
+            pasteImages(images)
+        } else {
+            super.paste(sender)
+        }
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         [("b", MarkdownFormat.bold), ("i", .italic), ("e", .code), ("k", .link)].map { key, f in

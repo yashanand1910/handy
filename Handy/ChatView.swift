@@ -374,7 +374,14 @@ struct ChatView: View {
         }
         .onAppear {
             store.visible = agentID
-            if Demo.screen == "busy" { store.drafts[agentID] = "Can you **also** add a `test` for:\n- the drop\n- the reconnect" }
+            if Demo.screen == "busy" {
+                store.drafts[agentID] = "Can you **also** add a `test` for:\n- the drop\n- the reconnect"
+                // Three pasted photos, the newest still uploading
+                store.photos[agentID] = [UIColor.systemTeal, .systemOrange, .systemPurple].enumerated().map { i, color in
+                    let thumb = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 120)).image { color.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 160, height: 120)) }
+                    return Photo(thumb: thumb, path: i < 2 ? "/demo/photo-\(i).jpg" : nil)
+                }
+            }
         }
         .onDisappear {
             if atBottom { markSeen() }

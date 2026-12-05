@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 /// The gap between the chat's floating pieces: the current task, the reply box, its button.
@@ -23,41 +22,17 @@ struct ReplyBox<Icon: View>: View {
     let label: String
     var collapsed = false
     var expand: () -> Void = {}
-    /// The machine a photo goes to; nil hides the photo button
+    /// Photos pasted into the box, and the machine they upload to; nil takes no photos
+    var photos: Binding<[Photo]>? = nil
     var host: Host? = nil
     let action: () -> Void
     @ViewBuilder let icon: Icon
-    @State private var photo: PhotosPickerItem?
-    @State private var uploading = false
-    @State private var failed = false
 
     var body: some View {
         let line = MarkdownEditor.lineHeight
         let shape = RoundedRectangle(cornerRadius: line / 2, style: .continuous)
         HStack(alignment: .bottom, spacing: gutter) {
-            if let host, !collapsed {
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Group {
-                        if uploading { ProgressView() } else { Image(systemName: failed ? "exclamationmark.triangle" : "photo") }
-                    }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: line, height: line)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .disabled(uploading)
-                .accessibilityLabel(failed ? "Photo didn't upload; try again" : "Add a photo")
-                .transition(.opacity.combined(with: .scale(0.5)))
-                .onChange(of: photo) { _, item in
-                    guard let item else { return }
-                    photo = nil
-                    Task { await attach(item, to: host) }
-                }
-            }
-            MarkdownEditor(text: $text, focused: $focused)
+            MarkdownEditor(text: $text, focused: $focused, pasteImages: photos == nil || host == nil ? nil : paste)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
                         Text(placeholder).foregroundStyle(.tertiary).lineLimit(1)
@@ -95,44 +70,123 @@ struct ReplyBox<Icon: View>: View {
                 }
                 .glassEffect(.regular.interactive(), in: shape)
             if !collapsed {
-                // Sized by hand (not .glassProminent, which pads the label) so it's exactly one line tall
-                Button(action: action) {
-                    icon
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(enabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                        .frame(width: line, height: line)
-                        .contentShape(Circle())
+                VStack(spacing: gutter) {
+                    if let photos, !photos.wrappedValue.isEmpty {
+                        PhotoStack(photos: photos)
+                            .transition(.opacity.combined(with: .scale(0.5, anchor: .bottom)))
+                    }
+                    sendButton(line)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(enabled ? Glass.regular.tint(.accentColor).interactive() : Glass.regular, in: Circle())
-                .disabled(!enabled)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel(label)
                 .transition(.opacity.combined(with: .scale(0.5)))
             }
         }
+        .animation(motion, value: photos?.wrappedValue)
     }
 
-    /// Uploads the photo as a JPEG no wider than 2048 px (what Claude reads at full detail),
-    /// then adds its path on a line of its own, so it's in the message Claude gets.
-    private func attach(_ item: PhotosPickerItem, to host: Host) async {
-        withAnimation(motion) { uploading = true; failed = false }
-        defer { withAnimation(motion) { uploading = false } }
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-                throw APIError(errorDescription: "Couldn't read the photo")
-            }
+    private func sendButton(_ line: CGFloat) -> some View {
+        // Sized by hand (not .glassProminent, which pads the label) so it's exactly one line tall
+        Button(action: action) {
+            icon
+                .font(.body.weight(.semibold))
+                .foregroundStyle(enabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .frame(width: line, height: line)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(enabled ? Glass.regular.tint(.accentColor).interactive() : Glass.regular, in: Circle())
+        .disabled(!enabled)
+        .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityLabel(label)
+    }
+
+    /// Pasted images join the stack at once and upload side by side, each a JPEG no wider than
+    /// 2048 px (what Claude reads at full detail). Their paths go in the message on sending.
+    private func paste(_ images: [UIImage]) {
+        guard let photos, let host else { return }
+        for image in images {
             let scale = min(1, 2048 / max(image.size.width, image.size.height))
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in
-                image.draw(in: CGRect(origin: .zero, size: size))
+            let renderer = UIGraphicsImageRenderer(size: size, format: format)
+            let jpeg = renderer.jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            let photo = Photo(thumb: image.preparingThumbnail(of: CGSize(width: 160, height: 160 * image.size.height / max(image.size.width, 1))) ?? image)
+            photos.wrappedValue.append(photo)
+            Task {
+                let path = try? await API(host: host).upload(jpeg)
+                guard let i = photos.wrappedValue.firstIndex(where: { $0.id == photo.id }) else { return } // removed meanwhile
+                photos.wrappedValue[i].path = path
+                photos.wrappedValue[i].failed = path == nil
             }
-            let path = try await API(host: host).upload(jpeg)
-            text += (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + path + "\n"
-        } catch {
-            withAnimation(motion) { failed = true }
         }
+    }
+}
+
+/// A photo pasted into the reply box: uploading until it has a path on the machine.
+struct Photo: Identifiable, Equatable {
+    let id = UUID()
+    let thumb: UIImage
+    var path: String?
+    var failed = false
+}
+
+extension [Photo] {
+    /// Every photo is on the machine (none still uploading or failed)
+    var uploaded: Bool { allSatisfy { $0.path != nil } }
+    /// Their paths, a line each, for the message
+    var paths: String { compactMap(\.path).joined(separator: "\n") }
+}
+
+/// The pasted photos, piled up above the send button with their count on the corner. A tap
+/// opens a menu to take the last one or all of them out.
+struct PhotoStack: View {
+    @Binding var photos: [Photo]
+
+    var body: some View {
+        let side = MarkdownEditor.lineHeight
+        Menu {
+            Button("Remove last photo", systemImage: "minus.circle") { photos.removeLast() }
+            if photos.count > 1 {
+                Button("Remove all photos", systemImage: "trash", role: .destructive) { photos.removeAll() }
+            }
+        } label: {
+            ZStack {
+                // The newest on top; up to two more peek out behind it, turned a little
+                ForEach(Array(photos.suffix(3).reversed().enumerated()), id: \.element.id) { depth, photo in
+                    Image(uiImage: photo.thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.background, lineWidth: 1.5)
+                        }
+                        .overlay {
+                            if depth == 0, photo.failed {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.white, .red)
+                            } else if depth == 0, photo.path == nil {
+                                ProgressView().tint(.white)
+                            }
+                        }
+                        .rotationEffect(.degrees(Double(depth) * -7))
+                        .offset(x: CGFloat(depth) * -3)
+                        .zIndex(Double(-depth))
+                        .transition(.opacity.combined(with: .scale(0.6)))
+                }
+            }
+            .frame(width: side, height: side)
+            .overlay(alignment: .topTrailing) {
+                Text("\(photos.count)")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background(photos.contains(where: \.failed) ? Color.red : Color.accentColor, in: Capsule())
+                    .offset(x: 6, y: -6)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(photos.count) photo\(photos.count == 1 ? "" : "s")" + (photos.contains(where: \.failed) ? ", one didn't upload" : ""))
     }
 }

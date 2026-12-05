@@ -45,6 +45,10 @@ struct ChatInput: View {
         Binding(get: { store.drafts[agentID] ?? "" },
                 set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
     }
+    private var photos: Binding<[Photo]> {
+        Binding(get: { store.photos[agentID] ?? [] },
+                set: { store.photos[agentID] = $0.isEmpty ? nil : $0 })
+    }
     private var placeholder: String {
         if agent == nil { return "Reply to resume" }
         return agent?.busy == true ? "Queue a reply" : "Reply"
@@ -176,17 +180,18 @@ struct ChatInput: View {
         return asks
     }
 
-    /// Your picks first, then whatever you typed: the reply as it stands right now.
+    /// Your picks first, then whatever you typed, then the photos' paths: the reply as it
+    /// stands right now.
     private var reply: String {
         let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = shownAsks?.reply(picks) ?? ""
-        return [picked, typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return [picked, typed, photos.wrappedValue.paths].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private var replyRow: some View {
         let picked = shownAsks?.reply(picks) ?? ""
         return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
-                        enabled: canSend && !reply.isEmpty,
+                        enabled: canSend && !reply.isEmpty && photos.wrappedValue.uploaded,
                         label: agent?.busy == true ? "Queue" : "Send",
                         collapsed: collapsed,
                         expand: {
@@ -196,16 +201,18 @@ struct ChatInput: View {
                                 typing = true
                             }
                         },
+                        photos: photos,
                         host: host,
                         action: {
                             // Read now, not when the box last drew: ⌘↩ can run an action from
                             // a few keystrokes back, which sent half the message
                             let text = reply
-                            guard !text.isEmpty else { return }
+                            guard !text.isEmpty, photos.wrappedValue.uploaded else { return }
                             // Everything that changes the input's height goes now, together
                             // with the new bubble: the text, the card (and the strip, in send)
                             hidden = asks?.message
                             draft.wrappedValue = ""
+                            photos.wrappedValue = []
                             picks = [:]
                             send(text)
                         },

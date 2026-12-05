@@ -45,6 +45,8 @@ final class Store {
     private(set) var seen: [String: String]
     /// Unsent replies per session, kept across leaving the chat and relaunching.
     var drafts: [String: String] // saved on leaving the app, not per keystroke
+    /// Photos pasted into a session's reply, until it's sent (not saved: they're images)
+    var photos: [String: [Photo]] = [:]
     /// Each machine's Claude usage (limits are the account's, tokens the machine's).
     var usage: [String: Usage] = [:]
     /// Published builds, newest first (any machine's /releases).

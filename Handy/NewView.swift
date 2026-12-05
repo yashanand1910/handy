@@ -69,6 +69,7 @@ struct ProjectView: View {
     @State private var past: [Past] = []
     @State private var typing = false
     @State private var starting = false
+    @State private var photos: [Photo] = []
     @State private var error: String?
     @State private var models: [Model] = []
     /// The model new sessions start on; remembered across sessions
@@ -113,8 +114,8 @@ struct ProjectView: View {
             VStack(alignment: .leading, spacing: gutter) {
                 modelMenu
                 ReplyBox(text: prompt, focused: $typing, placeholder: "New session in \(repo.name)",
-                         enabled: online && !prompt.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !starting,
-                         label: "Start", host: repo.host, action: { Task { await start() } }) {
+                         enabled: online && !message.isEmpty && photos.uploaded && !starting,
+                         label: "Start", photos: $photos, host: repo.host, action: { Task { await start() } }) {
                     if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
                 }
             }
@@ -162,13 +163,19 @@ struct ProjectView: View {
         dismiss()
     }
 
+    /// What you typed, then the photos' paths
+    private var message: String {
+        [prompt.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines), photos.paths].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
     private func start() async {
         starting = true
         defer { starting = false }
         do {
-            let title = prompt.wrappedValue
+            let title = message
             let id = try await API(host: repo.host).start(repo: repo.path, prompt: title, model: model)
             prompt.wrappedValue = ""
+            photos = []
             await store.refresh()
             // Without an id, guessing would open some other busy session: show the list instead.
             if let id {
