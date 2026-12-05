@@ -31,3 +31,10 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]string{"path": path})
 }
+
+// handleUploaded serves a photo /upload saved, for the app's thumbnails in the chat.
+func handleUploaded(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.PathValue("name")) // no way out of the uploads
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeFile(w, r, filepath.Join(uploadsDir, name))
+}

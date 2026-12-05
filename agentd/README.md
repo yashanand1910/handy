@@ -73,6 +73,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
+| `GET /uploads/{name}` | A photo `/upload` saved (the app's thumbnails in the chat) |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
 | `POST /stop {"ID"}` | Interrupt the session's turn |
 | `POST /close {"ID"}` | End a running session; replying later resumes it |
