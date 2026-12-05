@@ -54,7 +54,8 @@ func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, machines.list)
 }
 
-// handleEvents streams server-sent events: "state" whenever this machine's state changes and,
+// handleEvents streams server-sent events: "state" whenever this machine's state changes,
+// "load" whenever its CPU, GPU, memory or disk use does and,
 // with ?session=<id>, "messages" whenever that session's transcript grows. Messages go as
 // {reset, messages}: only the ones after the last sent (or after ?after=<id>, what the app
 // already has); reset with the newest page when that id is unknown. A comment every 15s
@@ -70,7 +71,7 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	session, after := r.URL.Query().Get("session"), r.URL.Query().Get("after")
 
-	var lastKey []byte
+	var lastKey, lastLoad []byte
 	opened := false // the session's first page has gone out
 	beat := time.Now()
 	tick := time.NewTicker(700 * time.Millisecond)
@@ -93,6 +94,11 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(st)
 			fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
 			lastKey, sent = k, true
+		}
+		// The machine's load, for the app's usage bars, whenever it changes (sampled every 3s)
+		if l, _ := json.Marshal(currentLoad()); session == "" && !bytes.Equal(l, lastLoad) {
+			fmt.Fprintf(w, "event: load\ndata: %s\n\n", l)
+			lastLoad, sent = l, true
 		}
 		if session != "" {
 			msgs := readTranscript(session).messages

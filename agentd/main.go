@@ -50,6 +50,7 @@ func main() {
 
 	d := newDaemon(name)
 	go d.pushLoop()
+	go loadLoop()
 	go d.queueLoop()
 	go d.opPushLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
