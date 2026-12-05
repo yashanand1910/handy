@@ -354,6 +354,7 @@ struct ChatView: View {
         }
         .task(id: link == .online) { if link == .online && Demo.screen == nil { await follow() } }
         .task {
+            if Demo.screen == "slow" && Demo.script == nil { Task { await logMotion() } }
             if Demo.screen == "live" { await demoLive() }
             if Demo.script == "keys" { await demoKeys() }
             else if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
@@ -695,6 +696,23 @@ struct ChatView: View {
         putInputAway()
     }
 
+    /// `-demo slow`: the chat's offset as drawn, every frame, for layout.log. A jump shows
+    /// as one big step between frames where the rest move a little each.
+    private func logMotion() async {
+        let start = Date()
+        var last: CGFloat?
+        while !Task.isCancelled && Date().timeIntervalSince(start) < 25 {
+            if let s = flinger {
+                let y = s.layer.presentation()?.bounds.origin.y ?? s.contentOffset.y
+                if y != last {
+                    layoutLog.notice("motion t \(String(format: "%.3f", Date().timeIntervalSince(start))) y \(String(format: "%.1f", y)) model \(String(format: "%.1f", s.contentOffset.y)) inset \(String(format: "%.1f", s.adjustedContentInset.bottom)) h \(String(format: "%.1f", s.contentSize.height))")
+                    last = y
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     private func demoSlow() async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         let text = "Run it again, **twice**"
@@ -702,16 +720,22 @@ struct ChatView: View {
         store.drafts[agentID] = text
         await wait(1)
         store.drafts[agentID] = nil
+        layoutLog.notice("motion mark send")
         send(text)
         await wait(3)
+        layoutLog.notice("motion mark landed")
         append([Message(id: "d1", role: "user", text: text)])
         await wait(3)
+        layoutLog.notice("motion mark busy")
         store.demoBusy(true)
         await wait(3)
+        layoutLog.notice("motion mark step")
         append([Message(id: "d2", role: "tool", text: "Bash: Run the test twice")])
         await wait(3)
+        layoutLog.notice("motion mark idle")
         store.demoBusy(false, last: "d4") // the turn ends before its reply streams in
         await wait(1)
+        layoutLog.notice("motion mark reply")
         append([Message(id: "d4", role: "assistant", text: "Both runs passed. The race is gone.")])
     }
 
