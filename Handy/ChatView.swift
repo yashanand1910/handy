@@ -454,6 +454,16 @@ struct ChatView: View {
     /// strip leaving and the input resizing often land together, and three overlapping
     /// scrolls fought each other.
     private func toBottom(animated: Bool, _ why: String = "") {
+        // Experiment: following the end is the bottom anchor's job alone; log where it settles
+        if animated && !why.isEmpty {
+            if Demo.screen != nil {
+                layoutLog.notice("follow \(why): anchor only")
+                DispatchQueue.main.asyncAfter(deadline: .now() + (Demo.screen == "slow" ? 2.3 : 0.5)) {
+                    layoutLog.notice("settled after \(why): gap \(gap.points) flush \(flush)")
+                }
+            }
+            return
+        }
         let flying = Date() < scrollLands
         if Demo.screen != nil { layoutLog.notice("toBottom \(why) animated \(animated) pending \(scrollPending) flying \(flying)") }
         guard animated else {
