@@ -225,13 +225,14 @@ final class Store {
     }
 
     /// Asks the machines we know, then the built-in seeds, for the full list.
-    func discover() async {
+    func discover(fresh: Bool = false) async {
         var urls = hosts.map(\.url)
         for seed in Config.seeds where !urls.contains(seed) { urls.append(seed) }
         for url in urls {
-            if let list = try? await API(url: url).machines(), !list.isEmpty {
+            if let list = try? await API(url: url).machines(fresh: fresh), !list.isEmpty {
                 if list != hosts {
-                    hosts = list.sorted { $0.name < $1.name }
+                    // A spawned machine's pill slides in, a terminated one's out
+                    withAnimation(motion) { hosts = list.sorted { $0.name < $1.name } }
                     Self.save("machines", hosts)
                     registerDevice()
                 }
@@ -464,6 +465,14 @@ final class Store {
             if let last = a.last { seen[a.id] = last; first = true }
         }
         if first { Self.save("seen", seen) }
+        // A spawn or termination just finished: the machine list changed, ask now rather than
+        // at the next minute's discover
+        let before = states[name]?.ops ?? []
+        if (s.ops ?? []).contains(where: { op in
+            ["spawn", "terminate"].contains(op.kind) && !op.running && before.contains { $0.id == op.id && $0.running }
+        }) {
+            Task { await discover(fresh: true) }
+        }
         if states[name] != s { states[name] = s }
         let open = Set(states.values.flatMap { $0.sessions.map(\.id) })
         if !closing.isSubset(of: open) { closing.formIntersection(open) }

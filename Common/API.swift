@@ -275,7 +275,10 @@ struct API {
     init(host: Host) { url = host.url }
     init(url: String) { self.url = url }
 
-    func machines() async throws -> [Host] { try JSONDecoder().decode([Host].self, from: await call("/machines", timeout: 10)) }
+    /// fresh: skip agentd's 30 s cache of the list (after a spawn or termination).
+    func machines(fresh: Bool = false) async throws -> [Host] {
+        try JSONDecoder().decode([Host].self, from: await call(fresh ? "/machines?fresh" : "/machines", timeout: 10))
+    }
 
     func state() async throws -> HostState { try JSONDecoder().decode(HostState.self, from: await call("/state", timeout: 15)) }
 

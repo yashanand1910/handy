@@ -2,3 +2,4 @@
 - **Plan limits from every machine:** machines that sign in to Claude with a token (the ones you spawn from Handy) now report your 5-hour and weekly limits too, under the same account as your other machines
 - **A dismissed Live Activity comes back:** swipe the card away and the next change starts a fresh one, even if Handy wasn't running when you dismissed it
 - **Spawn and update cards keep their size:** the line under the current step always takes two lines, so the card no longer grows and shrinks as the step's output changes
+- **New machines show up right away:** a spawned machine's pill slides in as soon as its card says ready, and a terminated one's slides out when it's gone, instead of up to a minute and a half later
