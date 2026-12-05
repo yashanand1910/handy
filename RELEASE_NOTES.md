@@ -1,4 +1,4 @@
-- **Spawn machines:** the + after your machines opens New machine: name, region, CPU or GPU type (with its specs and $/hr) and disk. It launches the instance on EC2, bootstraps it and shows up like your other machines once it's ready
-- **Terminate machines:** press a machine for Terminate. Another machine nukes it first, then terminates the instance
-- **Update and rebuild images:** press a machine for Update (latest dotfiles, tools and agentd) or Rebuild images (./update)
-- **Watch it happen:** each spawn, termination or update gets a card on Home and its own Live Activity, step by step
+- **iPad: the open chat is highlighted the system way,** in blue like Settings, instead of a grey fill
+- **No more square outlines:** the usage card is a normal list row and the machine buttons are standard iOS buttons, in light and dark
+- **⌘↩ sends your whole message,** not the part typed before the last few keystrokes
+- **No more piles of Live Activities:** a machine starts a new one only once the last is gone
