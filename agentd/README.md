@@ -89,7 +89,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |
 | `POST /spawn {"Name", "Region", "Type", "Disk"}` | Start spawning a machine; returns `{"id"}` of the op. Progress is in `/state`'s `ops` |
 | `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
-| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` pulls dotfiles, reruns the install steps and rebuilds agentd; `image` runs `./update` (commit, push, rebuild both images). Returns `{"id"}` |
+| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` pulls dotfiles and runs `scripts/upgrade` (install steps, then agentd); `image` runs `./update` (the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |
 | `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ec2}`; `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
 | `GET /ping` | 204, for the app's latency |

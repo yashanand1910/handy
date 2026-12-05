@@ -286,7 +286,7 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, d.name+" is already busy with an op", http.StatusBadRequest)
 		return
 	case op.Kind == "image":
-		op.Steps = imageSteps
+		op.Steps = append(updateSteps(), "Check", "Build dev", "Push dev", "Build dev-private", "Push dev-private")
 	default:
 		op.Steps = updateSteps()
 	}
@@ -298,13 +298,11 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"id": op.ID})
 }
 
-// updateSteps: the root install steps need passwordless sudo and Ubuntu (beam has neither).
+// updateSteps: what scripts/upgrade will run here (Ubuntu: every install step; beam: the user
+// ones), after the pull. Rebuild images (./update) runs the same, then builds.
 func updateSteps() []string {
-	steps := []string{"Pull"}
-	if strings.Contains(readFile("/etc/os-release"), "ID=ubuntu") && exec.Command("sudo", "-n", "true").Run() == nil {
-		steps = append(steps, rootSteps...)
-	}
-	return append(steps, "zsh", "tmux", "rust", "claude", "link", "agentd")
+	out, _ := exec.Command(filepath.Join(home, "code/dotfiles/scripts/upgrade"), "--steps").Output()
+	return append([]string{"Pull"}, strings.Fields(string(out))...)
 }
 
 // The steps, as the app shows them. Bootstrap's are install.sh's ("==> <step>"); docker-engine
@@ -313,7 +311,6 @@ var (
 	rootSteps      = []string{"packages", "nvim", "node", "go", "tools", "gh", "k8s", "cloudflared"}
 	spawnSteps     = slices.Concat([]string{"Launch", "Boot"}, rootSteps, []string{"zsh", "tmux", "rust", "claude", "link", "agentd", "Online"})
 	terminateSteps = []string{"Nuke", "Terminate", "Clean up"}
-	imageSteps     = []string{"Commit", "Build dev", "Push dev", "Build dev-private", "Push dev-private"}
 )
 
 // runOp is `agentd op <id>`: the op's own process.
@@ -491,59 +488,31 @@ func (op *Op) installLine(line string) {
 	}
 }
 
-// update brings this machine up to date: the latest dotfiles, its tools (the steps bootstrap
-// ran, minus copying credentials, which would overwrite newer local ones), and agentd, which
-// restarts last (this process outlives that).
+// update brings this machine up to date: the latest dotfiles, then scripts/upgrade (the steps
+// bootstrap ran, minus copying credentials, which would overwrite newer local ones), which
+// restarts agentd last (this process outlives that).
 func (op *Op) update() error {
 	dotfiles := filepath.Join(home, "code/dotfiles")
 	op.at("Pull", "git pull")
 	if err := op.stream(exec.Command("git", "-C", dotfiles, "pull", "--ff-only"), op.note); err != nil {
 		return fmt.Errorf("git pull: %v (%s)", err, op.Detail)
 	}
-	install := filepath.Join(dotfiles, "scripts/install.sh")
-	var root, user []string
-	for _, s := range op.Steps[1:] {
-		if slices.Contains(rootSteps, s) {
-			root = append(root, s)
-		} else {
-			user = append(user, s)
-		}
-	}
-	if len(root) > 0 {
-		if err := op.stream(exec.Command("sudo", append([]string{"-n", install}, root...)...), op.installLine); err != nil {
-			return fmt.Errorf("install: %v (%s)", err, op.Detail)
-		}
-	}
-	cmd := exec.Command(install, user...)
-	cmd.Env = append(os.Environ(), "DOTFILES="+dotfiles, "AGENTD_NAME="+op.Name)
+	cmd := exec.Command(filepath.Join(dotfiles, "scripts/upgrade"))
+	cmd.Env = append(os.Environ(), "AGENTD_NAME="+op.Name)
 	if err := op.stream(cmd, op.installLine); err != nil {
-		return fmt.Errorf("install: %v (%s)", err, op.Detail)
+		return fmt.Errorf("upgrade: %v (%s)", err, op.Detail)
 	}
 	op.note(op.Name + " is up to date")
 	return nil
 }
 
-// image runs ./update: commits and pushes this machine's config, then rebuilds and pushes the
-// dev and dev-private images that new machines are bootstrapped from.
+// image runs ./update: pulls (stopping on uncommitted changes), upgrades this machine like
+// update, then builds and pushes the dev and dev-private images new machines start from.
 func (op *Op) image() error {
 	cmd := exec.Command("zsh", "-c", "source ~/.oh-my-zsh/custom/env.zsh && ./update")
 	cmd.Dir = filepath.Join(home, "code/dotfiles")
-	op.at("Commit", "git pull, commit and push")
-	err := op.stream(cmd, func(line string) {
-		switch {
-		case strings.HasPrefix(line, "+ docker buildx build") && strings.Contains(line, "dev-private"):
-			op.at("Build dev-private", line)
-		case strings.HasPrefix(line, "+ docker buildx build"):
-			op.at("Build dev", line)
-		case strings.HasPrefix(line, "+ docker push yashanand1910/dev-private"):
-			op.at("Push dev-private", line)
-		case strings.HasPrefix(line, "+ docker push"):
-			op.at("Push dev", line)
-		default:
-			op.note(line)
-		}
-	})
-	if err != nil {
+	cmd.Env = append(os.Environ(), "AGENTD_NAME="+op.Name)
+	if err := op.stream(cmd, op.installLine); err != nil {
 		return fmt.Errorf("./update: %v (%s)", err, op.Detail)
 	}
 	op.note("Images pushed")
