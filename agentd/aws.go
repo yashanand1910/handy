@@ -22,13 +22,14 @@ import (
 // with the credentials from env.zsh (copied out of the private image on every machine), so
 // the services don't need them in their environment.
 
-// awsEnv is this process's environment plus the AWS_* exports from env.zsh.
-func awsEnv() []string {
+// zshEnv is this process's environment plus env.zsh's exports whose names start with prefix
+// (the services don't run zsh, so they lack them).
+func zshEnv(prefix string) []string {
 	env := os.Environ()
 	for _, line := range strings.Split(readFile(filepath.Join(home, ".oh-my-zsh/custom/env.zsh")), "\n") {
-		kv, ok := strings.CutPrefix(strings.TrimSpace(line), "export AWS_")
+		kv, ok := strings.CutPrefix(strings.TrimSpace(line), "export "+prefix)
 		if k, v, ok2 := strings.Cut(kv, "="); ok && ok2 {
-			env = append(env, "AWS_"+k+"="+strings.Trim(v, `"'`))
+			env = append(env, prefix+k+"="+strings.Trim(v, `"'`))
 		}
 	}
 	return env
@@ -37,7 +38,7 @@ func awsEnv() []string {
 // aws runs the CLI in a region and decodes its JSON output into out (nil: ignore it).
 func aws(region string, out any, args ...string) error {
 	cmd := exec.Command("aws", append(args, "--region", region, "--output", "json")...)
-	cmd.Env = awsEnv()
+	cmd.Env = zshEnv("AWS_")
 	b, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError

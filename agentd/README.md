@@ -23,7 +23,8 @@ nvim, in tmux.
   is open in it or a file has unsaved changes.
 - **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
   and runs `scripts/bootstrap` on them over SSH until their agentd answers; terminates them
-  after running `scripts/nuke` on them. Only instances tagged `handy=<name>` can be
+  after running `scripts/nuke` on them. Each machine can also update itself (dotfiles, tools,
+  agentd) or run `./update`. Only instances tagged `handy=<name>` can be
   terminated, never the machine doing it. Each spawn or terminate is its own process
   (`agentd op <id>`, it outlives agentd restarts) with its own Live Activity. AWS
   credentials come from `env.zsh`; new machines get the `yash-master` key pair
@@ -88,4 +89,5 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |
 | `POST /spawn {"Name", "Region", "Type", "Disk"}` | Start spawning a machine; returns `{"id"}` of the op. Progress is in `/state`'s `ops` |
 | `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
+| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` pulls dotfiles, reruns the install steps and rebuilds agentd; `image` runs `./update` (commit, push, rebuild both images). Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |

@@ -119,6 +119,7 @@ func extractAsks(text string) []Question {
 	cmd := exec.CommandContext(ctx, claudeBin(), "-p", "--model", "haiku", "--tools", "", "--setting-sources", "",
 		"--no-session-persistence", "--system-prompt", asksPrompt, "--json-schema", asksSchema, "--output-format", "json")
 	cmd.Dir = os.TempDir()
+	cmd.Env = zshEnv("CLAUDE_CODE_OAUTH_TOKEN") // the long-lived login, where there's no other
 	cmd.Stdin = strings.NewReader(text)
 	out, err := cmd.Output()
 	if err != nil {

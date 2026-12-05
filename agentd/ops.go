@@ -2,11 +2,13 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,7 +30,7 @@ import (
 // Op is one spawn or terminate, as the app and the op's Live Activity see it.
 type Op struct {
 	ID       string   `json:"id"`
-	Kind     string   `json:"kind"` // spawn | terminate
+	Kind     string   `json:"kind"` // spawn | terminate | update (this machine) | image (./update here)
 	Name     string   `json:"name"` // the machine
 	Region   string   `json:"region"`
 	Type     string   `json:"type"`
@@ -246,7 +248,8 @@ func (d *daemon) opPushLoop() {
 				aps["event"] = "end"
 				aps["dismissal-date"] = time.Now().Add(30 * time.Minute).Unix()
 				if ok {
-					title := map[string]string{"spawn": op.Name + " is ready", "terminate": op.Name + " is terminated"}[op.Kind]
+					title := map[string]string{"spawn": op.Name + " is ready", "terminate": op.Name + " is terminated",
+						"update": op.Name + " is up to date", "image": "Images rebuilt on " + op.Name}[op.Kind]
 					if op.Status == "failed" {
 						title = op.Kind + " " + op.Name + " failed"
 					}
@@ -270,11 +273,46 @@ func (d *daemon) opPushLoop() {
 	}
 }
 
+func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	kind := body["Kind"]
+	op := &Op{Kind: map[string]string{"machine": "update", "image": "image"}[kind], Name: d.name}
+	switch {
+	case op.Kind == "":
+		http.Error(w, "Kind is machine or image", http.StatusBadRequest)
+		return
+	case busy(d.name):
+		http.Error(w, d.name+" is already busy with an op", http.StatusBadRequest)
+		return
+	case op.Kind == "image":
+		op.Steps = imageSteps
+	default:
+		op.Steps = updateSteps()
+	}
+	if err := startOp(op); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	log.Printf("op %s: %s update", op.ID, kind)
+	writeJSON(w, map[string]string{"id": op.ID})
+}
+
+// updateSteps: the root install steps need passwordless sudo and Ubuntu (beam has neither).
+func updateSteps() []string {
+	steps := []string{"Pull"}
+	if strings.Contains(readFile("/etc/os-release"), "ID=ubuntu") && exec.Command("sudo", "-n", "true").Run() == nil {
+		steps = append(steps, rootSteps...)
+	}
+	return append(steps, "zsh", "tmux", "rust", "claude", "link", "agentd")
+}
+
 // The steps, as the app shows them. Bootstrap's are install.sh's ("==> <step>"); docker-engine
 // and nvidia only run where the image lacks them, so they're added when they show up.
 var (
-	spawnSteps     = []string{"Launch", "Boot", "packages", "nvim", "node", "go", "tools", "gh", "k8s", "cloudflared", "zsh", "tmux", "rust", "claude", "link", "agentd", "Online"}
+	rootSteps      = []string{"packages", "nvim", "node", "go", "tools", "gh", "k8s", "cloudflared"}
+	spawnSteps     = slices.Concat([]string{"Launch", "Boot"}, rootSteps, []string{"zsh", "tmux", "rust", "claude", "link", "agentd", "Online"})
 	terminateSteps = []string{"Nuke", "Terminate", "Clean up"}
+	imageSteps     = []string{"Commit", "Build dev", "Push dev", "Build dev-private", "Push dev-private"}
 )
 
 // runOp is `agentd op <id>`: the op's own process.
@@ -285,10 +323,15 @@ func runOp(id string) {
 	}
 	op.PID = os.Getpid()
 	op.save()
-	if op.Kind == "spawn" {
+	switch op.Kind {
+	case "spawn":
 		err = op.spawn()
-	} else {
+	case "terminate":
 		err = op.terminate()
+	case "update":
+		err = op.update()
+	case "image":
+		err = op.image()
 	}
 	op.Ended = time.Now().Unix()
 	if err != nil {
@@ -397,19 +440,21 @@ func (op *Op) spawn() error {
 		return fmt.Errorf("docker login: %v: %s", err, out)
 	}
 
+	// Handy's secrets from this machine, not the image (which may predate them): bootstrap's
+	// copy only overwrites what the image has
+	op.note("Copying Handy's token, APNs key and Cloudflare login")
+	if err := sendFiles(op.IP, ".config/agentd/token", ".config/agentd/apns.p8", ".config/agentd/apns.env", ".cloudflared/cert.pem"); err != nil {
+		return err
+	}
+
 	op.at("packages", "Bootstrapping")
-	err = op.stream(ssh(op.IP, "curl -fsSL https://raw.githubusercontent.com/yashanand1910/dotfiles/stable/scripts/bootstrap -o /tmp/bootstrap && bash /tmp/bootstrap "+op.Name), func(line string) {
-		if step, ok := strings.CutPrefix(line, "==> "); ok {
-			if !slices.Contains(op.Steps, step) {
-				op.Steps = slices.Insert(op.Steps, op.Step+1, step)
-			}
-			op.at(step, line)
-		} else {
-			op.note(line)
-		}
-	})
+	err = op.stream(ssh(op.IP, "curl -fsSL https://raw.githubusercontent.com/yashanand1910/dotfiles/stable/scripts/bootstrap -o /tmp/bootstrap && bash /tmp/bootstrap "+op.Name), op.installLine)
 	if err != nil {
 		return fmt.Errorf("bootstrap: %v (last: %s)", err, op.Detail)
+	}
+	// This machine's env.zsh is newer than the image's (e.g. the Claude Code login token)
+	if err := sendFiles(op.IP, ".oh-my-zsh/custom/env.zsh"); err != nil {
+		return err
 	}
 
 	op.at("Online", "Waiting for handy-"+op.Name+" to answer")
@@ -421,6 +466,77 @@ func (op *Op) spawn() error {
 		time.Sleep(5 * time.Second)
 	}
 	op.note(op.Name + " is ready")
+	return nil
+}
+
+// installLine follows install.sh's output: "==> <step>" starts a step (added if unexpected).
+func (op *Op) installLine(line string) {
+	if step, ok := strings.CutPrefix(line, "==> "); ok {
+		if !slices.Contains(op.Steps, step) {
+			op.Steps = slices.Insert(op.Steps, op.Step+1, step)
+		}
+		op.at(step, line)
+	} else {
+		op.note(line)
+	}
+}
+
+// update brings this machine up to date: the latest dotfiles, its tools (the steps bootstrap
+// ran, minus copying credentials, which would overwrite newer local ones), and agentd, which
+// restarts last (this process outlives that).
+func (op *Op) update() error {
+	dotfiles := filepath.Join(home, "code/dotfiles")
+	op.at("Pull", "git pull")
+	if err := op.stream(exec.Command("git", "-C", dotfiles, "pull", "--ff-only"), op.note); err != nil {
+		return fmt.Errorf("git pull: %v (%s)", err, op.Detail)
+	}
+	install := filepath.Join(dotfiles, "scripts/install.sh")
+	var root, user []string
+	for _, s := range op.Steps[1:] {
+		if slices.Contains(rootSteps, s) {
+			root = append(root, s)
+		} else {
+			user = append(user, s)
+		}
+	}
+	if len(root) > 0 {
+		if err := op.stream(exec.Command("sudo", append([]string{"-n", install}, root...)...), op.installLine); err != nil {
+			return fmt.Errorf("install: %v (%s)", err, op.Detail)
+		}
+	}
+	cmd := exec.Command(install, user...)
+	cmd.Env = append(os.Environ(), "DOTFILES="+dotfiles, "AGENTD_NAME="+op.Name)
+	if err := op.stream(cmd, op.installLine); err != nil {
+		return fmt.Errorf("install: %v (%s)", err, op.Detail)
+	}
+	op.note(op.Name + " is up to date")
+	return nil
+}
+
+// image runs ./update: commits and pushes this machine's config, then rebuilds and pushes the
+// dev and dev-private images that new machines are bootstrapped from.
+func (op *Op) image() error {
+	cmd := exec.Command("zsh", "-c", "source ~/.oh-my-zsh/custom/env.zsh && ./update")
+	cmd.Dir = filepath.Join(home, "code/dotfiles")
+	op.at("Commit", "git pull, commit and push")
+	err := op.stream(cmd, func(line string) {
+		switch {
+		case strings.HasPrefix(line, "+ docker buildx build") && strings.Contains(line, "dev-private"):
+			op.at("Build dev-private", line)
+		case strings.HasPrefix(line, "+ docker buildx build"):
+			op.at("Build dev", line)
+		case strings.HasPrefix(line, "+ docker push yashanand1910/dev-private"):
+			op.at("Push dev-private", line)
+		case strings.HasPrefix(line, "+ docker push"):
+			op.at("Push dev", line)
+		default:
+			op.note(line)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("./update: %v (%s)", err, op.Detail)
+	}
+	op.note("Images pushed")
 	return nil
 }
 
@@ -476,7 +592,7 @@ func (op *Op) stream(cmd *exec.Cmd, each func(string)) error {
 			line = line[i+1:]
 		}
 		line = strings.TrimSpace(ansi.ReplaceAllString(line, ""))
-		if line != "" && !strings.HasPrefix(line, "+") { // not nuke's set -x trace
+		if line != "" {
 			each(line)
 		}
 	}
@@ -494,18 +610,46 @@ func ssh(ip, command string) *exec.Cmd {
 		"-o", "ServerAliveInterval=30", "ubuntu@"+ip, command)
 }
 
+// sendFiles copies files under ~ to the same paths on a machine, private (0600 in 0700 dirs).
+func sendFiles(ip string, paths ...string) error {
+	for _, p := range paths {
+		f, err := os.Open(filepath.Join(home, p))
+		if os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		cmd := ssh(ip, fmt.Sprintf("install -d -m 700 ~/%s && umask 077 && cat > ~/%s", filepath.Dir(p), p))
+		cmd.Stdin = f
+		out, err := cmd.CombinedOutput()
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("copying %s: %v: %s", p, err, out)
+		}
+	}
+	return nil
+}
+
 func tunnelExists(name string) bool {
 	out, _ := exec.Command("cloudflared", "tunnel", "list", "--name", "handy-"+name, "--output", "json").Output()
 	var list []any
 	return json.Unmarshal(out, &list) == nil && len(list) > 0
 }
 
+// publicDNSClient resolves through Cloudflare's DNS: this machine's resolver may still cache
+// "no such host" from before the tunnel's record existed (for the zone's 30 minutes).
+var publicDNSClient = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+	DialContext: (&net.Dialer{Timeout: 10 * time.Second, Resolver: &net.Resolver{PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, "1.1.1.1:53")
+		}}}).DialContext,
+}}
+
 // answers reports whether the machine's agentd is reachable through its tunnel.
 func answers(name string) bool {
 	req, _ := http.NewRequest("GET", "https://handy-"+name+".yashanand.dev/state", nil)
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(readFile(filepath.Join(confDir, "token"))))
-	c := http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Do(req)
+	resp, err := publicDNSClient.Do(req)
 	if err != nil {
 		return false
 	}
