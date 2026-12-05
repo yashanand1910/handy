@@ -97,8 +97,7 @@ struct UserBubble: View {
                 }
             }
             if !words.isEmpty {
-                RichText(text: keepingLineBreaks(words), links: false)
-                    .foregroundStyle(failed ? Color.white : Color.primary)
+                RichText(text: keepingLineBreaks(words), links: false, color: failed ? .white : .label)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(failed ? Color.red : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))

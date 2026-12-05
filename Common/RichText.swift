@@ -6,11 +6,12 @@ import SwiftUI
 struct RichText: View {
     let text: String
     var links = true
+    var color: UIColor = .label
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in
-                BlockView(block: block)
+                BlockView(block: block, color: color)
             }
             if links {
                 ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
@@ -160,14 +161,15 @@ enum MarkdownBlocks {
 
 struct BlockView: View {
     let block: Block
+    var color: UIColor = .label
 
     var body: some View {
         switch block {
         case .text(let s, .paragraph):
-            Text(s).fixedSize(horizontal: false, vertical: true)
+            SelectableText(text: s, color: color)
         case .text(let s, .heading(let level)):
-            Text(s)
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : level == 3 ? .headline : .subheadline.bold())
+            SelectableText(text: s, style: level == 1 ? .title2 : level == 2 ? .title3 : level == 3 ? .headline : .subheadline,
+                           bold: level != 3, color: color)
                 .padding(.top, level <= 2 ? 6 : 2)
         case .item(let s, let marker, let depth):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -175,13 +177,13 @@ struct BlockView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .frame(minWidth: 14, alignment: .trailing)
-                Text(s).fixedSize(horizontal: false, vertical: true)
+                SelectableText(text: s, color: color)
             }
             .padding(.leading, CGFloat(depth - 1) * 20)
         case .quote(let s):
             HStack(spacing: 10) {
                 Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
-                Text(s).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                SelectableText(text: s, color: .secondaryLabel)
             }
         case .code(let code, let lang):
             CodeCard(code: code, language: lang)
@@ -192,6 +194,67 @@ struct BlockView: View {
         case .rule:
             Divider().padding(.vertical, 4)
         }
+    }
+}
+
+/// Text you can select part of to copy (SwiftUI's Text only copies all of it): a read-only
+/// UITextView. Long-pressing it selects; long-pressing around it is left to the row's menu.
+struct SelectableText: UIViewRepresentable {
+    let text: AttributedString
+    var style: UIFont.TextStyle = .body
+    var bold = false
+    var color: UIColor = .label
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let s = attributed
+        if view.attributedText != s { view.attributedText = s }
+    }
+
+    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? .greatestFiniteMagnitude
+        let used = attributed.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        let w = min(ceil(used.width), width)
+        return CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
+    }
+
+    /// The parsed Markdown's inline styles (bold, italic, strikethrough, code, links) in UIKit terms.
+    private var attributed: NSAttributedString {
+        var base = UIFont.preferredFont(forTextStyle: style)
+        if bold, let d = base.fontDescriptor.withSymbolicTraits(.traitBold) { base = UIFont(descriptor: d, size: 0) }
+        let out = NSMutableAttributedString()
+        for run in text.runs {
+            var font = base
+            var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
+            if let i = run.inlinePresentationIntent {
+                var traits = base.fontDescriptor.symbolicTraits
+                if i.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
+                if i.contains(.emphasized) { traits.insert(.traitItalic) }
+                if let d = base.fontDescriptor.withSymbolicTraits(traits) { font = UIFont(descriptor: d, size: 0) }
+                if i.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+                if i.contains(.code) {
+                    font = .monospacedSystemFont(ofSize: base.pointSize, weight: .medium)
+                    attrs[.foregroundColor] = UIColor.systemPink
+                    attrs[.backgroundColor] = UIColor.tertiarySystemFill
+                }
+            }
+            if let url = run.link { attrs[.link] = url }
+            attrs[.font] = font
+            out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attrs))
+        }
+        return out
     }
 }
 
