@@ -183,7 +183,7 @@ func TestAskingNeedsYou(t *testing.T) {
 	if s.Waiting != 1 || s.asking != 1 || s.Finished != 1 || s.Title != "Ship it" || s.Step != "Push to main?" {
 		t.Fatalf("summary: %+v", s)
 	}
-	if l := s.Sessions[0]; l.Status != "waiting" || l.Step != "Push to main?" {
+	if l := s.Sessions[0]; l.Status != "waiting" || l.Step != "Push to main?" || l.Steps != nil {
 		t.Fatalf("row: %+v", l)
 	}
 	if agents[0].Status != "idle" {

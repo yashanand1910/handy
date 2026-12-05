@@ -306,8 +306,9 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	for _, a := range agents {
 		s.Queued += len(a.Queued)
 	}
-	// Alone on the activity: room for what it's doing, step by step
-	if len(ids) == 1 {
+	// Alone on the activity: room for what it's doing, step by step (not when it needs you:
+	// then what it asks is the line to show)
+	if len(ids) == 1 && s.Sessions[0].Status != "waiting" {
 		s.Sessions[0].Steps = turnSteps(readTranscript(ids[0]).messages)
 	}
 	if lead == nil {
