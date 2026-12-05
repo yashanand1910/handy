@@ -298,22 +298,9 @@ struct MachineStrip: View {
             HStack(spacing: 8) {
                 ForEach(store.hosts) { host in
                     let on = selected == host.name
-                    Button {
-                        withAnimation(.snappy) { selected = on ? nil : host.name }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "desktopcomputer").font(.caption)
-                            Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
-                            ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
-                        }
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .contextMenu {
+                    // A Menu with a primary action: tap selects, long-press opens the menu. A
+                    // Button's .contextMenu never opened here (a long-press only grew the glass)
+                    Menu {
                         if host.online {
                             Button("Update", systemImage: "arrow.triangle.2.circlepath") { run(host, "machine") }
                             Button("Rebuild images (./update)", systemImage: "shippingbox") { rebuilding = host }
@@ -326,7 +313,22 @@ struct MachineStrip: View {
                                 }
                             }
                         }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "desktopcomputer").font(.caption)
+                            Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
+                            ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .contentShape(Capsule())
+                    } primaryAction: {
+                        withAnimation(.snappy) { selected = on ? nil : host.name }
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Button(action: onNew) {
                     Image(systemName: "plus").font(.subheadline.weight(.medium))
@@ -356,7 +358,7 @@ struct MachineStrip: View {
                             titleVisibility: .visible, presenting: rebuilding) { host in
             Button("Rebuild and push") { run(host, "image") }
         } message: { host in
-            Text("Runs ./update on \(host.name): commits and pushes its dotfiles changes, then builds and pushes the dev and dev-private images.")
+            Text("Runs ./update on \(host.name): brings it up to date, then builds and pushes the dev and dev-private images. Stops if it has uncommitted changes.")
         }
         .alert("Couldn't start", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
             Text(error ?? "")
