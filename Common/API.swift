@@ -128,6 +128,54 @@ struct Usage: Codable, Hashable {
     }
 }
 
+/// A machine's hardware (GET /info); ec2 when it's an EC2 instance.
+struct MachineInfo: Codable, Hashable {
+    struct GPU: Codable, Hashable {
+        let name: String
+        let mem: Double // GiB
+    }
+
+    struct EC2: Codable, Hashable {
+        let id, type, region, zone: String
+        let price: Double // USD/hour on demand; 0 if unknown
+        let launched: String
+    }
+
+    let cpus: Int
+    let cpuModel: String
+    let mem: Double // GiB
+    let gpus: [GPU]
+    let disk: Double // GiB
+    let diskFree: Double
+    let os: String
+    let kernel: String
+    let arch: String
+    let uptime: Int // seconds, when fetched
+    let ec2: EC2?
+
+    /// "32 CPU · 121 GB · 1× RTX PRO 4500"
+    var summary: String {
+        var parts = ["\(cpus) CPU", "\(Int(mem.rounded())) GB"]
+        var counts: [(String, Int)] = []
+        for g in gpus.map({ Self.short($0.name) }) {
+            if let i = counts.firstIndex(where: { $0.0 == g }) { counts[i].1 += 1 } else { counts.append((g, 1)) }
+        }
+        parts += counts.map { "\($0.1)× \($0.0)" }
+        return parts.joined(separator: " · ")
+    }
+
+    /// A GPU's model without the vendor and the marketing: "NVIDIA RTX PRO 4500 Blackwell
+    /// Server Edition" is "RTX PRO 4500", "NVIDIA H100 80GB HBM3" is "H100".
+    static func short(_ name: String) -> String {
+        let noise: Set<String> = ["NVIDIA", "Tesla", "Blackwell", "Hopper", "Ada", "Ampere", "Server", "Edition",
+                                  "Generation", "Tensor", "Core", "GPU", "PCIe", "SXM", "SXM4", "SXM5", "NVL"]
+        let words = name.split(separator: " ").map(String.init).filter { w in
+            !noise.contains(w) && w.range(of: #"^(\d+GB|HBM\d*e?|-.*)$"#, options: .regularExpression) == nil
+        }
+        return words.isEmpty ? name : words.joined(separator: " ")
+    }
+}
+
 /// A published build (GET /releases): tag v1.0.<build>, notes in Markdown.
 struct Release: Codable, Hashable, Identifiable {
     let tag: String
@@ -308,6 +356,20 @@ struct API {
     }
 
     func dismiss(op id: String) async throws { _ = try await call("/dismiss", ["ID": id]) }
+
+    func info() async throws -> MachineInfo { try JSONDecoder().decode(MachineInfo.self, from: await call("/info", timeout: 20)) }
+
+    /// Times a GET /ping: the round trip in milliseconds, and the Cloudflare edge it went
+    /// through (the end of cf-ray, e.g. "IAD").
+    func ping() async throws -> (ms: Double, edge: String?) {
+        let req = try request("/ping", timeout: 10)
+        let start = ContinuousClock.now
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        let elapsed = ContinuousClock.now - start
+        guard let http = resp as? HTTPURLResponse, http.statusCode == 204 else { throw APIError(errorDescription: "no ping") }
+        let edge = (http.value(forHTTPHeaderField: "cf-ray")?.split(separator: "-").last).map(String.init)
+        return (Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000, edge)
+    }
 
     /// The app was opened: finished sessions no longer need the Live Activity.
     func seen() async throws { _ = try await call("/seen", [:]) }

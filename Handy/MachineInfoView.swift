@@ -1,0 +1,144 @@
+import SwiftUI
+
+/// A machine in full: how the connection is doing, its hardware and, on EC2, the instance and
+/// what it has cost so far. Opened from the subtle info button next to a machine's status.
+struct MachineInfoView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let host: Host
+
+    private var info: MachineInfo? { store.infos[host.name] }
+
+    var body: some View {
+        NavigationStack {
+            // Once a second: connected for, uptime and cost so far tick along
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                List {
+                    connection(now: context.date)
+                    if let info {
+                        machine(info, now: context.date)
+                        if let ec2 = info.ec2 { instance(ec2, now: context.date) }
+                    }
+                }
+            }
+            .navigationTitle(host.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
+            }
+            .animation(motion, value: info)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func connection(now: Date) -> some View {
+        let link = store.link(host)
+        return Section("Connection") {
+            LabeledContent("Status") {
+                HStack(spacing: 5) {
+                    Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(store.dot(host))
+                    Text(link.label).contentTransition(.interpolate)
+                }
+            }
+            if let ms = store.latency(host), link == .online {
+                LabeledContent("Latency") { LatencyText(ms: ms, slow: store.slow(host)) }
+            }
+            LabeledContent("Network", value: networkText)
+            if let edge = store.edges[host.name] {
+                LabeledContent("Cloudflare edge", value: edge)
+            }
+            if let since = store.connectedSince[host.name], link == .online {
+                LabeledContent("Connected for", value: duration(now.timeIntervalSince(since)))
+            } else if let heard = store.lastHeard(host) {
+                LabeledContent("Last heard", value: duration(now.timeIntervalSince(heard)) + " ago")
+            }
+            LabeledContent("URL", value: host.url.replacingOccurrences(of: "https://", with: ""))
+        }
+    }
+
+    private func machine(_ info: MachineInfo, now: Date) -> some View {
+        Section("Machine") {
+            LabeledContent("CPU", value: "\(info.cpus) × \(info.cpuModel.isEmpty ? info.arch : info.cpuModel)")
+            ForEach(Array(info.gpus.enumerated()), id: \.offset) { _, gpu in
+                LabeledContent("GPU", value: "\(MachineInfo.short(gpu.name)) · \(gb(gpu.mem))")
+            }
+            LabeledContent("Memory", value: gb(info.mem))
+            LabeledContent("Disk", value: "\(gb(info.diskFree)) free of \(gb(info.disk))")
+            LabeledContent("OS", value: info.os.isEmpty ? info.kernel : "\(info.os) · \(info.kernel)")
+            let fetched = store.infoAt[host.name] ?? now
+            LabeledContent("Up for", value: duration(Double(info.uptime) + now.timeIntervalSince(fetched)))
+        }
+    }
+
+    private func instance(_ ec2: MachineInfo.EC2, now: Date) -> some View {
+        let running = Usage.date(ec2.launched).map { now.timeIntervalSince($0) }
+        return Section("Instance") {
+            LabeledContent("Type", value: ec2.type)
+            LabeledContent("Region", value: "\(ec2.region) · \(ec2.zone)")
+            LabeledContent("Instance", value: ec2.id)
+            if ec2.price > 0 {
+                LabeledContent("Price", value: String(format: "$%.2f/hr", ec2.price))
+            }
+            if let running {
+                LabeledContent("Running for", value: duration(running))
+                if ec2.price > 0 {
+                    LabeledContent("Cost so far") {
+                        Text(String(format: "$%.2f", ec2.price * running / 3600))
+                            .contentTransition(.numericText())
+                    }
+                }
+            }
+        }
+    }
+
+    private var networkText: String {
+        var parts = [store.network.kind]
+        if store.network.lowData { parts.append("Low Data") }
+        if store.network.expensive && store.network.kind != "Cellular" { parts.append("metered") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func gb(_ v: Double) -> String { v >= 100 ? "\(Int(v.rounded())) GB" : String(format: "%.1f GB", v) }
+
+    /// "3d 4h", "2h 12m", "5m 3s", "12s"
+    private func duration(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t))
+        let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60)
+        if d > 0 { return "\(d)d \(h)h" }
+        if h > 0 { return "\(h)h \(m)m" }
+        if m > 0 { return "\(m)m \(s % 60)s" }
+        return "\(s)s"
+    }
+}
+
+/// "42 ms", counting smoothly as it changes; orange when slow.
+struct LatencyText: View {
+    let ms: Int
+    var slow = false
+
+    var body: some View {
+        Text("\(ms) ms")
+            .monospacedDigit()
+            .foregroundStyle(slow ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            .contentTransition(.numericText(value: Double(ms)))
+            .animation(motion, value: ms)
+    }
+}
+
+/// The subtle way into a machine's details.
+struct MachineInfoButton: View {
+    let host: Host
+    @Binding var showing: Host?
+
+    var body: some View {
+        Button {
+            showing = host
+        } label: {
+            Image(systemName: "info.circle").foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(host.name) details")
+    }
+}

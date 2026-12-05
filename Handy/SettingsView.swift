@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "auto"
+    @State private var infoHost: Host?
 
     var body: some View {
         NavigationStack {
@@ -14,11 +15,23 @@ struct SettingsView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(host.name)
-                                Text(host.url.replacingOccurrences(of: "https://", with: "")).font(.caption).foregroundStyle(.secondary)
+                                // What it is, once it has said; until then, where it is
+                                Text(store.infos[host.name]?.summary ?? host.url.replacingOccurrences(of: "https://", with: ""))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .contentTransition(.interpolate)
                             }
                             Spacer()
-                            ReachBadge(link: store.link(host))
+                            HStack(spacing: 6) {
+                                ReachBadge(link: store.link(host), slow: store.slow(host))
+                                if store.link(host) == .online, let ms = store.latency(host) {
+                                    LatencyText(ms: ms, slow: store.slow(host)).font(.caption)
+                                        .transition(.opacity)
+                                }
+                                MachineInfoButton(host: host, showing: $infoHost)
+                            }
+                            .animation(motion, value: store.latency(host) == nil)
                         }
+                        .animation(motion, value: store.infos[host.name])
                     }
                 } header: {
                     Text("Machines")
@@ -57,6 +70,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .sheet(item: $infoHost) { MachineInfoView(host: $0) }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done", systemImage: "checkmark") { dismiss() } }

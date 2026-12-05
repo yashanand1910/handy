@@ -101,6 +101,8 @@ struct ChatView: View {
     private var agentID: String { route.id }
     private var agent: Agent? { store.states[host.name]?.sessions.first { $0.id == agentID } }
     private var messages: [Message] { store.messages[agentID] ?? [] }
+    /// The machine whose details are open (the info button by its status).
+    @State private var infoHost: Host?
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
@@ -318,6 +320,7 @@ struct ChatView: View {
             }
         }
         // Native title and floating glass buttons; the chat blurs away under them
+        .sheet(item: $infoHost) { MachineInfoView(host: $0) }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -329,16 +332,23 @@ struct ChatView: View {
                     Text(title).font(.headline).lineLimit(1)
                     HStack(spacing: 4) {
                         Text(host.name)
-                        Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(link.color)
+                        Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(store.dot(host))
                             .symbolEffect(.pulse, isActive: link == .connecting)
                         Text(link.label).foregroundStyle(link == .online ? AnyShapeStyle(.secondary) : AnyShapeStyle(link.color))
                             .contentTransition(.interpolate)
+                        if link == .online, let ms = store.latency(host) {
+                            Text("·")
+                            LatencyText(ms: ms, slow: store.slow(host))
+                                .transition(.opacity)
+                        }
                         if let model = agent?.model, !model.isEmpty { Text("· \(model)") }
                         if agent == nil && positioned { Text("· closed") }
+                        MachineInfoButton(host: host, showing: $infoHost)
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .animation(motion, value: link)
+                    .animation(motion, value: store.latency(host) == nil)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

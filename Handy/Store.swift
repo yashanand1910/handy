@@ -67,6 +67,38 @@ final class Store {
     static let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
     var update: Release? { releases.first.flatMap { $0.build > Self.build ? $0 : nil } }
 
+    /// How each machine's connection is doing, while the app is in front: the last few
+    /// round trips (ms), the Cloudflare edge, and since when its stream has been up.
+    private(set) var pings: [String: [Double]] = [:]
+    private(set) var edges: [String: String] = [:]
+    private(set) var connectedSince: [String: Date] = [:]
+    /// Each machine's hardware (GET /info), and when it was fetched (uptime counts from then).
+    private(set) var infos: [String: MachineInfo] { didSet { Self.save("infos", infos) } }
+    private(set) var infoAt: [String: Date] = [:]
+    /// This phone's network: Wi‑Fi, Cellular, Wired; Low Data mode; metered.
+    private(set) var network = NetPath()
+
+    struct NetPath: Equatable {
+        var kind = "Unknown"
+        var lowData = false
+        var expensive = false
+    }
+
+    /// The round trip to a machine: the median of the last three pings.
+    func latency(_ host: Host) -> Int? {
+        guard let p = pings[host.name], !p.isEmpty else { return nil }
+        return Int(p.sorted()[p.count / 2].rounded())
+    }
+
+    /// Online but slow: its dot turns orange.
+    func slow(_ host: Host) -> Bool { link(host) == .online && (latency(host) ?? 0) > 300 }
+
+    /// The colour of a machine's dot, everywhere it's shown.
+    func dot(_ host: Host) -> Color { slow(host) ? .orange : link(host).color }
+
+    /// When the machine was last heard from (any event, or the drop of its stream).
+    func lastHeard(_ host: Host) -> Date? { lastEvent[host.name] }
+
     private var connected: Set<String> = []
     /// Machines whose stream has been down longer than the grace period.
     private var stale: Set<String> = []
@@ -84,9 +116,16 @@ final class Store {
         drafts = Self.load("drafts") ?? [:]
         jumpReady = Self.load("jumpReady") ?? []
         releases = Self.distinct(Self.load("releases") ?? [])
+        infos = Self.load("infos") ?? [:]
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
-            Task { @MainActor in self?.internet = up }
+            var n = NetPath(lowData: path.isConstrained, expensive: path.isExpensive)
+            n.kind = path.usesInterfaceType(.wifi) ? "Wi‑Fi" : path.usesInterfaceType(.cellular) ? "Cellular"
+                : path.usesInterfaceType(.wiredEthernet) ? "Wired" : up ? "Other" : "None"
+            Task { @MainActor in
+                self?.internet = up
+                if self?.network != n { withAnimation(motion) { self?.network = n } }
+            }
         }
         monitor.start(queue: .main)
         registerLiveActivity()
@@ -151,6 +190,18 @@ final class Store {
             },
             Task { [weak self] in
                 while !Task.isCancelled {
+                    await self?.pingAll()
+                    try? await Task.sleep(for: .seconds(10))
+                }
+            },
+            Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.loadInfos()
+                    try? await Task.sleep(for: .seconds(5 * 60))
+                }
+            },
+            Task { [weak self] in
+                while !Task.isCancelled {
                     await self?.loadReleases()
                     try? await Task.sleep(for: .seconds(15 * 60))
                 }
@@ -167,6 +218,7 @@ final class Store {
         streams = [:]
         connected = []
         stale = []
+        connectedSince = [:]
         Self.save("states", states)
         Self.save("drafts", drafts)
     }
@@ -341,16 +393,57 @@ final class Store {
                 for try await event in API(host: host).events() {
                     backoff = 0.5
                     lastEvent[host.name] = Date()
-                    connected.insert(host.name)
+                    if connected.insert(host.name).inserted {
+                        connectedSince[host.name] = Date()
+                        if infos[host.name] == nil || Date().timeIntervalSince(infoAt[host.name] ?? .distantPast) > 300 {
+                            Task { await loadInfo(host) }
+                        }
+                    }
                     stale.remove(host.name)
                     if event.name == "state", let s = try? JSONDecoder().decode(HostState.self, from: event.data) {
                         update(host.name, s)
                     }
                 }
             } catch {}
-            if connected.remove(host.name) != nil { lastEvent[host.name] = Date() } // grace runs from the drop
+            if connected.remove(host.name) != nil { // grace runs from the drop
+                lastEvent[host.name] = Date()
+                connectedSince[host.name] = nil
+            }
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 8)
+        }
+    }
+
+    /// Times a ping to every online machine; the dot and the numbers move smoothly.
+    private func pingAll() async {
+        await withTaskGroup(of: (String, Double, String?)?.self) { group in
+            for host in hosts where host.online {
+                group.addTask {
+                    guard let r = try? await API(host: host).ping() else { return nil }
+                    return (host.name, r.ms, r.edge)
+                }
+            }
+            for await r in group {
+                guard let r else { continue }
+                let (name, ms, edge) = r
+                withAnimation(motion) {
+                    pings[name] = Array(((pings[name] ?? []) + [ms]).suffix(3))
+                    if let edge, edges[name] != edge { edges[name] = edge }
+                }
+            }
+        }
+    }
+
+    private func loadInfos() async {
+        for host in hosts where host.online { await loadInfo(host) }
+    }
+
+    /// An agentd that predates /info has none: nothing is shown for it.
+    private func loadInfo(_ host: Host) async {
+        guard let i = try? await API(host: host).info() else { return }
+        withAnimation(motion) {
+            if infos[host.name] != i { infos[host.name] = i }
+            infoAt[host.name] = Date()
         }
     }
 
@@ -399,6 +492,12 @@ final class Store {
         jumpReady = ["us-east-1"]
         connected = ["us-east-1"]
         usage = ["us-east-1": Demo.usage]
+        pings = ["us-east-1": [42, 38, 45]]
+        edges = ["us-east-1": "IAD"]
+        connectedSince = ["us-east-1": Date().addingTimeInterval(-3 * 3600 - 720)]
+        infos = ["us-east-1": Demo.info]
+        infoAt = ["us-east-1": Date()]
+        network = NetPath(kind: "Wi‑Fi")
         if screen == "spawn" {
             states["us-east-1"]?.ops = Demo.ops
             instances = Demo.instances

@@ -214,7 +214,7 @@ struct MachineChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(store.link(host).color)
+            Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(store.dot(host))
             Text(host.name)
         }
         .font(.caption2.weight(.medium))
@@ -246,7 +246,7 @@ struct MachineStrip: View {
                         HStack(spacing: 6) {
                             Image(systemName: "desktopcomputer").font(.caption)
                             Text(host.name).font(.subheadline.weight(on ? .semibold : .medium))
-                            ReachBadge(link: store.link(host), word: false)
+                            ReachBadge(link: store.link(host), word: false, slow: store.slow(host))
                         }
                     }
                     .pill(on)
@@ -312,10 +312,12 @@ extension MachineStrip {
 struct ReachBadge: View {
     let link: Reach
     var word = true
+    /// Online but slow (high latency): the dot turns orange.
+    var slow = false
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(link.color)
+            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(slow && link == .online ? .orange : link.color)
                 .symbolEffect(.pulse, isActive: link == .connecting)
             if word && link != .online {
                 Text(link.label).foregroundStyle(link.color)
@@ -325,6 +327,7 @@ struct ReachBadge: View {
         .font(.caption2.weight(.medium))
         .textCase(nil)
         .animation(.easeInOut(duration: 0.25), value: link)
+        .animation(.easeInOut(duration: 0.25), value: slow)
     }
 }
 

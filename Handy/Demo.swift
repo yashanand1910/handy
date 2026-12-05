@@ -8,6 +8,13 @@ enum Demo {
 
     static let host = Host(name: "us-east-1", url: "https://demo.invalid", online: true)
 
+    static let info = MachineInfo(cpus: 32, cpuModel: "Intel(R) Xeon(R) 6975P-C", mem: 120.8,
+                                  gpus: [.init(name: "NVIDIA RTX PRO 4500 Blackwell Server Edition", mem: 31.86)],
+                                  disk: 1982.8, diskFree: 1817.6, os: "Ubuntu 24.04.5 LTS", kernel: "7.0.0-1014-aws",
+                                  arch: "amd64", uptime: 129_795,
+                                  ec2: .init(id: "i-0f0d1533c3f74048c", type: "g7.8xlarge", region: "us-east-1", zone: "us-east-1c",
+                                             price: 4.08624, launched: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-37 * 3600))))
+
     static func agent(busy: Bool, last: String = "m6") -> Agent {
         Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
               attach: "tmux attach -t %1", status: busy ? "working" : "idle", prompt: nil,
