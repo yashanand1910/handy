@@ -132,8 +132,11 @@ private struct MessageMenu<Content: View, Back: View, Items: View>: View {
             .background {
                 back.contextMenu(menuItems: items) {
                     // Its text as plain SwiftUI (BlockView), in case a text view doesn't draw there
+                    // At its own height (plain text sets a little tighter than the text view), up
+                    // to what a preview can show
                     content.environment(\.lifted, true).background { back }
-                        .frame(width: size.width, height: min(size.height, 480), alignment: .top)
+                        .frame(width: size.width)
+                        .frame(maxHeight: 480, alignment: .top)
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }

@@ -1,4 +1,1 @@
-- **Elapsed time, everywhere:** a session shows how long it has been working, waiting in the background or waiting for you: on Home, in the chat's strip, on the Lock Screen card and in the expanded Dynamic Island, ticking by itself
-- **Steps show their time too:** the running step counts up, finished ones say what they took (tool steps in a chat, and each step of a spawn, update or other machine op)
-- **Public IP:** in a machine's details, under Connection; long-press to copy
-- **Expanded Dynamic Island:** more room at the edges, so the round corners no longer cut into the content
+- **Message menu shows the message:** long-pressing beside a message's words lifted an empty bubble (it had since messages became selectable); the lifted copy now has its text
