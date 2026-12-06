@@ -53,6 +53,7 @@ func main() {
 	go d.queueLoop()
 	go d.opPushLoop()
 	go fetchLoop()
+	go reapLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()

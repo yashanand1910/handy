@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"strings"
 	"time"
 
 	"github.com/neovim/go-client/nvim"
@@ -118,6 +120,52 @@ for _, s in pairs(require("avante").sidebars) do
 end
 return "this chat is no longer open in nvim"
 `
+
+// Closes the chats whose Claude is gone for good (its process died, e.g. "session/prompt
+// timed out", and avante gave up reconnecting), and returns their ids. A sidebar you opened
+// yourself has no client until you send, so it's left alone.
+const reapLua = `
+local ok, avante = pcall(require, "avante")
+if not ok then return "" end
+local closed = {}
+for _, s in pairs(avante.sidebars) do
+  local id, c = s.chat_history and s.chat_history.acp_session_id, s.acp_client
+  if id and id ~= "" and c and c.connection_state == "disconnected" and not c.reconnect_pending then
+    s:stop_acp_client()
+    pcall(function() s:close() end)
+    closed[#closed + 1] = id
+  end
+end
+return table.concat(closed, " ")
+`
+
+// reapLoop cleans up after chats that ended on their own: the app no longer lists them (no
+// Claude process), so it can't close them, and their nvim would sit there showing the error.
+// Like closing one from the app, the nvim goes too unless it still has work in it.
+func reapLoop() {
+	for range time.Tick(30 * time.Second) {
+		for pid, p := range readProcs() {
+			socket := ""
+			if p.comm == "nvim" {
+				socket = nvimSocket(pid)
+			}
+			if socket == "" {
+				continue
+			}
+			var ids string
+			if withNvim(socket, func(v *nvim.Nvim) error { return v.ExecLua(reapLua, &ids) }) != nil || ids == "" {
+				continue
+			}
+			for _, id := range strings.Fields(ids) {
+				log.Printf("reap %s: its Claude is gone, closed its chat", short(id))
+			}
+			if why := runLua(socket, quitLua); why != nil {
+				log.Printf("reap: kept nvim open: %v", why)
+			}
+			scanCache.expire()
+		}
+	}
+}
 
 // Quits nvim (from closing its last chat) unless another chat is still open in it or a file
 // has unsaved changes. Scheduled, so the RPC call returns before nvim exits.
