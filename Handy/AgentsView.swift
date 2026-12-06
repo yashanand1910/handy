@@ -219,6 +219,8 @@ struct AgentsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Like the chat: the list blurs away under the bar (the iPad sidebar too)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Sessions") // the back button's label; not shown here
         .navigationBarTitleDisplayMode(.inline) // no large title...
         .toolbar(removing: .title)              // ...and no small one

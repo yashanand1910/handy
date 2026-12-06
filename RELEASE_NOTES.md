@@ -1,1 +1,1 @@
-- **No empty menu on closed chats:** the top-right button only shows while the session is live, since Jump in and Close session need one
+- **Sidebar blurs under the bar:** the session list (the iPad sidebar too) now fades away under the top buttons like the chat does
