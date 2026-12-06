@@ -1,1 +1,1 @@
-- **Live Activity keeps up with the work:** its updates went at low priority, which iOS holds back and batches, so the card could show a step from minutes ago; they now go at once
+- **Machine menu greys out what can't run:** Update when the machine is already up to date, Publish images when it has uncommitted files, and both while one is running there

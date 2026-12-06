@@ -389,9 +389,15 @@ struct MachineStrip: View {
     }
 
     @ViewBuilder private func updates(_ host: Host) -> some View {
-        // Update: its ./update (pull the config, apply it). Publish images: its ./publish
+        // Update: its ./update (pull the config, apply it). Publish images: its ./publish.
+        // Off while either runs there; Update when nothing would come in, Publish when
+        // uncommitted files would stop its ./push. An older agentd doesn't say: both stay on
+        let state = store.states[host.name]
+        let busy = (state?.ops ?? []).contains { $0.running && ($0.kind == "update" || $0.kind == "image") }
         Button("Update", systemImage: "arrow.down.circle") { run(host, "machine") }
+            .disabled(busy || state?.config?.incoming == false)
         Button("Publish images…", systemImage: "shippingbox") { publishing = host }
+            .disabled(busy || (state?.config?.changed ?? 0) > 0)
     }
 }
 
