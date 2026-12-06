@@ -1,2 +1,3 @@
 - **What's new on Home:** a sparkles button next to Settings opens the release notes any time
 - **Shorter time left:** the Claude limits (bars) widget shows time left as 3d, 2h or <1h
+- **Select part of a message:** long-press the text of any message to select just the words you want and copy them; long-press around the text (the bubble, the gaps) for the usual menu
