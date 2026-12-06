@@ -45,13 +45,28 @@ struct RichText: View {
 }
 
 enum Block {
-    /// Paragraphs, headings and list items in a row, as one text: a selection runs across them
-    case prose(NSAttributedString)
-    case quote(NSAttributedString)
+    /// Paragraphs, headings and list items in a row, as one text: a selection runs across them.
+    /// And each on its own, for where a text view draws nothing (see Paragraph)
+    case prose(NSAttributedString, [Paragraph])
+    case quote(NSAttributedString, AttributedString)
     case code(String, language: String?, shown: NSAttributedString)
     case table(header: [AttributedString], rows: [[AttributedString]])
     case image(URL)
     case rule
+}
+
+/// One paragraph of a prose run as plain SwiftUI draws it, for the message menu's lifted copy
+/// of a message: a UITextView (SelectableText) comes out empty in a context menu's preview.
+struct Paragraph {
+    let text: AttributedString
+    var heading = 0 // its level; 0: not a heading
+    var marker: String? = nil // a list item's, on its first paragraph
+    var depth = 0 // a list item's nesting; 0: not a list item
+}
+
+extension EnvironmentValues {
+    /// Drawn as the message menu's lifted copy: text as plain SwiftUI, not text views
+    @Entry var lifted = false
 }
 
 enum MarkdownBlocks {
@@ -73,24 +88,27 @@ enum MarkdownBlocks {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let doc = try? AttributedString(markdown: text, options: options) else {
-            return [.prose(paragraph(AttributedString(text), above: 0))]
+            return [.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]
         }
         var blocks: [Block] = []
         var prose: NSMutableAttributedString? // the run of paragraphs, headings and list items so far
+        var plain: [Paragraph] = [] // the same run, one by one
         var bulleted = Set<Int>() // list items that already got their marker
         var table: (id: Int, header: [AttributedString], rows: [Int: [AttributedString]])?
 
         /// Ends the run of text and the table, before a block of another kind.
         func flush() {
-            if let p = prose, p.length > 0 { blocks.append(.prose(p)) }
+            if let p = prose, p.length > 0 { blocks.append(.prose(p, plain)) }
             prose = nil
+            plain = []
             guard let t = table else { return }
             blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
             table = nil
         }
 
         /// Adds a paragraph to the run: `make` gets the space above it (none when it starts the run).
-        func add(_ make: (CGFloat) -> NSAttributedString) {
+        func add(_ one: Paragraph, _ make: (CGFloat) -> NSAttributedString) {
+            plain.append(one)
             guard let p = prose, p.length > 0 else {
                 prose = NSMutableAttributedString(attributedString: make(0))
                 return
@@ -146,7 +164,7 @@ enum MarkdownBlocks {
                 blocks.append(.rule)
             case .header(let level):
                 let style: UIFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : level == 3 ? .headline : .subheadline
-                add { paragraph(content, style: style, bold: level != 3, above: $0 == 0 ? 0 : $0 + (level <= 2 ? 6 : 2)) }
+                add(Paragraph(text: content, heading: level)) { paragraph(content, style: style, bold: level != 3, above: $0 == 0 ? 0 : $0 + (level <= 2 ? 6 : 2)) }
             default:
                 let items = comps.filter { if case .listItem = $0.kind { return true }; return false }
                 if let item = items.first {
@@ -160,12 +178,12 @@ enum MarkdownBlocks {
                             marker = ["•", "◦", "▪︎"][min(items.count - 1, 2)]
                         }
                     }
-                    add { paragraph(content, above: $0, item: (marker, items.count)) }
+                    add(Paragraph(text: content, marker: marker, depth: items.count)) { paragraph(content, above: $0, item: (marker, items.count)) }
                 } else if comps.contains(where: { $0.kind == .blockQuote }) {
                     flush()
-                    blocks.append(.quote(paragraph(content, color: .secondaryLabel, above: 0)))
+                    blocks.append(.quote(paragraph(content, color: .secondaryLabel, above: 0), content))
                 } else {
-                    add { paragraph(content, above: $0) }
+                    add(Paragraph(text: content)) { paragraph(content, above: $0) }
                 }
             }
         }
@@ -232,15 +250,23 @@ enum MarkdownBlocks {
 struct BlockView: View {
     let block: Block
     var color: UIColor? = nil
+    @Environment(\.lifted) private var lifted
 
     var body: some View {
         switch block {
-        case .prose(let s):
-            SelectableText(text: s, color: color)
-        case .quote(let s):
+        case .prose(let s, let paragraphs):
+            if lifted {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in plain(p) }
+                }
+                .foregroundStyle(Color(color ?? .label))
+            } else {
+                SelectableText(text: s, color: color)
+            }
+        case .quote(let s, let text):
             HStack(spacing: 10) {
                 Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
-                SelectableText(text: s)
+                if lifted { Text(text).foregroundStyle(.secondary) } else { SelectableText(text: s) }
             }
         case .code(let code, let lang, let shown):
             CodeCard(code: code, language: lang, shown: shown)
@@ -250,6 +276,26 @@ struct BlockView: View {
             RemoteImage(url: url)
         case .rule:
             Divider().padding(.vertical, 4)
+        }
+    }
+}
+
+extension BlockView {
+    /// A paragraph, heading or list item as plain SwiftUI, laid out like the text view's.
+    @ViewBuilder fileprivate func plain(_ p: Paragraph) -> some View {
+        if p.heading > 0 {
+            Text(p.text)
+                .font(p.heading == 1 ? .title2 : p.heading == 2 ? .title3 : p.heading == 3 ? .headline : .subheadline)
+                .fontWeight(p.heading == 3 ? nil : .bold)
+                .padding(.top, p.heading <= 2 ? 6 : 2)
+        } else if p.depth > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(p.marker ?? " ").foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 14, alignment: .trailing)
+                Text(p.text)
+            }
+            .padding(.leading, CGFloat(p.depth - 1) * 20)
+        } else {
+            Text(p.text)
         }
     }
 }
@@ -341,6 +387,7 @@ struct CodeCard: View {
     let code: String
     let language: String?
     let shown: NSAttributedString // highlighted
+    @Environment(\.lifted) private var lifted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -353,7 +400,13 @@ struct CodeCard: View {
             .padding(.vertical, 6)
             Divider().opacity(0.5)
             ScrollView(.horizontal, showsIndicators: false) {
-                SelectableText(text: shown)
+                Group {
+                    if lifted {
+                        Text(code).font(.system(.callout, design: .monospaced)).lineSpacing(3)
+                    } else {
+                        SelectableText(text: shown)
+                    }
+                }
                     .padding(12)
                     .fixedSize()
             }

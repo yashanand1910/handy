@@ -64,6 +64,9 @@ struct MachineInfoView: View {
                 LabeledContent("Last heard", value: duration(now.timeIntervalSince(heard)) + " ago")
             }
             LabeledContent("URL", value: host.url.replacingOccurrences(of: "https://", with: ""))
+            if let ip = info?.ip, !ip.isEmpty {
+                LabeledContent("Public IP") { Text(ip).monospacedDigit().textSelection(.enabled) }
+            }
         }
     }
 

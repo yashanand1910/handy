@@ -127,7 +127,8 @@ private struct MessageMenu<Back: View, Items: View>: ViewModifier {
         content
             .background {
                 back.contextMenu(menuItems: items) {
-                    content.background { back }
+                    // Its text as plain SwiftUI: a text view draws nothing in a menu's preview
+                    content.environment(\.lifted, true).background { back }
                         .frame(width: size.width, height: min(size.height, 480), alignment: .top)
                 }
             }
@@ -231,11 +232,17 @@ struct TimelineItem: Identifiable {
     let id: String
     let text: String
     let state: TaskState
+    /// How long it took, in seconds, once done; and since when it has been running (unix seconds)
+    var took: Int? = nil
+    var since: Int? = nil
 
-    /// Tool steps: all done, but the last while it runs.
+    /// Tool steps: all done, but the last while it runs. A step took until the next one began.
     static func steps(_ tools: [Message], running: Bool) -> [TimelineItem] {
         tools.enumerated().map { i, t in
-            TimelineItem(id: t.id, text: t.text, state: running && i == tools.count - 1 ? .active : .done)
+            let active = running && i == tools.count - 1
+            var took: Int? = nil
+            if !active, i + 1 < tools.count, let a = t.at, let b = tools[i + 1].at { took = b - a }
+            return TimelineItem(id: t.id, text: t.text, state: active ? .active : .done, took: took, since: active ? t.at : nil)
         }
     }
 
@@ -271,6 +278,14 @@ struct Timeline: View {
                         .foregroundStyle(item.state == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(item.state.color))
                         .fontWeight(item.state == .active ? .semibold : .regular)
                         .lineLimit(2)
+                    // How long: ticking while it runs, then what it took (not the instant ones)
+                    if item.state == .active, let since = item.since {
+                        Spacer(minLength: 6)
+                        Elapsed(since: since)
+                    } else if let took = item.took, took > 0 {
+                        Spacer(minLength: 6)
+                        Text(spanText(took)).monospacedDigit().foregroundStyle(.tertiary)
+                    }
                 }
                 .font(.caption)
                 .opacity(revealed ? 1 : 0)

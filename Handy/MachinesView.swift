@@ -194,7 +194,9 @@ struct OpSteps: View {
     var body: some View {
         Timeline(items: op.steps.enumerated().map { i, step in
             TimelineItem(id: "\(i)", text: step, state: i < op.step ? .done : i == op.step && op.running ? .active
-                         : i == op.step && op.status == "failed" ? .attention : .pending)
+                         : i == op.step && op.status == "failed" ? .attention : .pending,
+                         took: i < op.step ? op.took(i) : nil,
+                         since: i == op.step && op.running ? op.times.flatMap { i < $0.count && $0[i] > 0 ? $0[i] : nil } : nil)
         }, spacing: 6)
         .font(.caption)
         .frame(maxWidth: .infinity, alignment: .leading)

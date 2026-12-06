@@ -25,6 +25,7 @@ struct AgentsAttributes: ActivityAttributes {
         var total: Int
         var queued: Int
         var steps: [String]? // its latest tool steps, or the background tasks it waits on
+        var since: Int? // when that status began, unix seconds, for its timer (newer agentd)
     }
 
     var host: String

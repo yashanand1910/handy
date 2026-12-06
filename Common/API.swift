@@ -48,6 +48,9 @@ struct Agent: Codable, Identifiable, Hashable {
     var permit: [Choice]? = nil // answers to its open permission prompt
     var asks: String? = nil // its turn ended on a question for you: it, in a few words
     var background: [String]? = nil // tasks it left running in the background, oldest first
+    /// When what it's doing now began (unix seconds): the turn while working, its last message
+    /// while it waits on background tasks or on you. For the elapsed time; nil when idle.
+    var since: Int? = nil
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
@@ -170,6 +173,7 @@ struct MachineInfo: Codable, Hashable {
     let arch: String
     let uptime: Int // seconds, when fetched
     let ec2: EC2?
+    var ip: String? = nil // its public address (newer agentd)
 
     /// "32 CPU · 121 GB · 1× RTX PRO 4500"
     var summary: String {
@@ -302,8 +306,16 @@ struct Op: Codable, Hashable, Identifiable {
     let ended: Int
     let instance: String
     let ip: String
+    var times: [Int]? = nil // when each step began, unix seconds; 0 if it hasn't (newer agentd)
 
     var running: Bool { status == "running" }
+
+    /// How long a finished step took: until the next step that began, or the op's end.
+    func took(_ i: Int) -> Int? {
+        guard let times, i < times.count, times[i] > 0 else { return nil }
+        let end = times[(i + 1)...].first { $0 > 0 } ?? (ended > 0 ? ended : nil)
+        return end.map { $0 - times[i] }
+    }
 }
 
 /// An EC2 instance type a machine can be spawned on (GET /instance-types).
@@ -334,6 +346,7 @@ struct Message: Codable, Hashable, Identifiable {
     let id: String
     let role: String // user | assistant | tool
     let text: String
+    var at: Int? = nil // when it was written, unix seconds; a tool step: when it started (newer agentd)
 }
 
 struct APIError: LocalizedError {

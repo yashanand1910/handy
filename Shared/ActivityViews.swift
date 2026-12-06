@@ -67,6 +67,8 @@ private struct ActivityRow: View {
             Text(line.title).font(.footnote.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 4)
             if line.queued > 0 { QueuedTag(count: line.queued) }
+            // How long it's been working, in the background or waiting for you
+            if let since = line.since, line.status != "done" { Elapsed(since: since).font(.caption2.weight(.medium)) }
             if line.total > 0 {
                 Segments(done: line.done, total: line.total, active: line.status == "working").frame(width: 44)
             }

@@ -144,7 +144,11 @@ struct AgentsLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if let lead = s.sessions?.first {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(lead.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(lead.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Spacer(minLength: 0)
+                                if let since = lead.since, lead.status != "done" { Elapsed(since: since).font(.caption) }
+                            }
                             if !lead.step.isEmpty {
                                 Text(lead.step).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -171,6 +175,8 @@ struct AgentsLiveActivity: Widget {
                     Image(systemName: "smallcircle.filled.circle").foregroundStyle(.secondary)
                 }
             }
+            // Clear of the island's round corners, which cut into what sat in them
+            .contentMargins(.all, 18, for: .expanded)
         }
     }
 }
@@ -209,6 +215,7 @@ struct MachineLiveActivity: Widget {
             } minimal: {
                 OpRing(state: s)
             }
+            .contentMargins(.all, 18, for: .expanded)
         }
     }
 }

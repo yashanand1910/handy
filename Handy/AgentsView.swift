@@ -472,7 +472,7 @@ struct AgentRow: View {
                 }
                 Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
-                StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status)
+                StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status, since: agent.since)
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
@@ -516,6 +516,8 @@ struct PastRow: View {
 
 struct StatusText: View {
     let status: String
+    /// Since when (unix seconds), for the elapsed time beside it
+    var since: Int? = nil
 
     var body: some View {
         // Icon and text, not a Label: a List starts a row's separator at a Label's text
@@ -539,6 +541,7 @@ struct StatusText: View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
             Text(text)
+            if let since { Elapsed(since: since) }
         }
     }
 }

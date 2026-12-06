@@ -346,6 +346,10 @@ struct ActivityStrip: View {
                         }
                         Spacer(minLength: 0)
                         HStack(spacing: 4) {
+                            // How long the turn (or the wait on its background tasks) has been going
+                            if let since = agent.since, agent.busy || background {
+                                Elapsed(since: since).font(.caption.weight(.semibold))
+                            }
                             if agent.total > 0 {
                                 Text("\(agent.done)/\(agent.total)").font(.caption.monospacedDigit().weight(.semibold))
                             }

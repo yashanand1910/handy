@@ -43,3 +43,27 @@ enum TaskState {
         }
     }
 }
+
+/// How long something has been going, ticking by itself: "0:42", "12:05", "1:02:05". The
+/// system draws it (no timer of ours), so it also runs on the Lock Screen between pushes. One
+/// look everywhere: sessions, steps, machine ops, the Live Activities.
+struct Elapsed: View {
+    let since: Int // unix seconds
+
+    var body: some View {
+        Text(Date(timeIntervalSince1970: TimeInterval(since)), style: .timer)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            // A timer takes all the width it's offered: only what an hour-long one needs
+            .frame(maxWidth: 56, alignment: .trailing)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// How long something took, in a word: "42s", "3m", "1h 5m".
+func spanText(_ seconds: Int) -> String {
+    let s = max(0, seconds)
+    if s < 60 { return "\(s)s" }
+    if s < 3600 { return "\(s / 60)m" }
+    return "\(s / 3600)h \(s % 3600 / 60)m"
+}

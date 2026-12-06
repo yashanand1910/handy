@@ -101,11 +101,7 @@ struct OpElapsed: View {
     let state: MachineAttributes.ContentState
 
     var body: some View {
-        if state.running {
-            Text(Date(timeIntervalSince1970: TimeInterval(state.started)), style: .timer)
-                .monospacedDigit().multilineTextAlignment(.trailing).frame(maxWidth: 64, alignment: .trailing)
-                .foregroundStyle(.secondary)
-        }
+        if state.running { Elapsed(since: state.started) }
     }
 }
 

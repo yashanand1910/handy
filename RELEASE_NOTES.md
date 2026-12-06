@@ -1,3 +1,4 @@
-- **Message menu shows the message again:** long-pressing beside a message's words lifted an empty bubble; the text is back in it
-- **Fable in usage:** machines signed in with a token now report the Fable weekly limit too, so it's back on the usage card and the lock-screen widgets
-- **Gone machines drop out of usage:** a machine that no longer exists stops contributing its last, frozen limits
+- **Elapsed time, everywhere:** a session shows how long it has been working, waiting in the background or waiting for you: on Home, in the chat's strip, on the Lock Screen card and in the expanded Dynamic Island, ticking by itself
+- **Steps show their time too:** the running step counts up, finished ones say what they took (tool steps in a chat, and each step of a spawn, update or other machine op)
+- **Public IP:** in a machine's details, under Connection; long-press to copy
+- **Expanded Dynamic Island:** more room at the edges, so the round corners no longer cut into the content
