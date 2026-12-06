@@ -492,9 +492,10 @@ func (d *daemon) pushLoop() {
 		}
 
 		// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
-		// requires it), silently.
-		urgent := event == "start" || (last != nil && s.Waiting > last.Waiting)
-		err := d.apns.send(token, d.payload(event, s, event == "start"), urgent)
+		// requires it), silently. Every push goes at priority 10: iOS holds priority 5 ones back
+		// and batches them, so the card fell minutes behind the work (the app asks for frequent
+		// updates, and the throttle above keeps within that budget).
+		err := d.apns.send(token, d.payload(event, s, event == "start"), true)
 		if event != "update" {
 			log.Printf("live activity %s: %v", event, err)
 		}
