@@ -278,14 +278,13 @@ struct QueueList: View {
                         .accessibilityLabel("Cancel")
                     }
                     // The same bubble as a sent message
-                    UserBubble(text: q.text)
-                        .lineLimit(4)
-                        .contextMenu {
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }
-                            if !q.sending {
-                                Button("Cancel", systemImage: "xmark.circle", role: .destructive) { cancel(q) }
-                            }
+                    UserBubble(text: q.text) {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = q.text }
+                        if !q.sending {
+                            Button("Cancel", systemImage: "xmark.circle", role: .destructive) { cancel(q) }
                         }
+                    }
+                        .lineLimit(4)
                 }
                 // Quick and slight: in from the right, out the same way (cancelled or sent)
                 .transition(.scale(0.85, anchor: .trailing).combined(with: .opacity))

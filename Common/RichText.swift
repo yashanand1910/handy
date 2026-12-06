@@ -198,12 +198,13 @@ struct BlockView: View {
 }
 
 /// Text you can select part of to copy (SwiftUI's Text only copies all of it): a read-only
-/// UITextView. Long-pressing it selects; long-pressing around it is left to the row's menu.
+/// UITextView. Long-pressing it selects; around it, the message's menu (messageMenu).
 struct SelectableText: UIViewRepresentable {
     let text: AttributedString
     var style: UIFont.TextStyle = .body
     var bold = false
     var color: UIColor = .label
+    @Environment(\.lineLimit) private var lineLimit
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -212,21 +213,25 @@ struct SelectableText: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
+        view.textContainer.lineBreakMode = .byTruncatingTail
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        view.textContainer.maximumNumberOfLines = lineLimit ?? 0
         let s = attributed
         if view.attributedText != s { view.attributedText = s }
     }
 
-    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines.
+    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines (up to
+    /// the line limit).
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         let width = proposal.width ?? .greatestFiniteMagnitude
         let used = attributed.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         let w = min(ceil(used.width), width)
+        uiView.textContainer.maximumNumberOfLines = lineLimit ?? 0
         return CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
     }
 

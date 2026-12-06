@@ -16,13 +16,15 @@ final class ChatSelectionTests: XCTestCase {
         sleep(1)
         save(app.screenshot().pngRepresentation, "select-text.png")
         save(app.debugDescription, "select-tree-text.txt")
-        let menuOnText = app.buttons["Copy"].exists && !app.menuItems["Copy"].exists
+        // The message menu's Copy (the code card's own Copy button has no identifier)
+        let menuOnText = app.buttons["doc.on.doc"].exists
 
         app.navigationBars.firstMatch.tap()
         sleep(1)
-        // In the bubble's padding, up and left of the text
-        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -8, dy: -6)).press(forDuration: 1.2)
-        let menu = app.buttons["Copy"].waitForExistence(timeout: 3)
+        // In the bubble's left padding, beside the first line (clear of the rounded corner)
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -7, dy: 11)).press(forDuration: 1.2)
+        let menu = app.buttons["doc.on.doc"].waitForExistence(timeout: 3)
+        sleep(1)
         save(app.screenshot().pngRepresentation, "select-bubble.png")
         save(app.debugDescription, "select-tree-bubble.txt")
 

@@ -23,7 +23,10 @@ struct OutgoingView: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
                 Spacer(minLength: 48)
-                UserBubble(text: item.text, failed: failed)
+                UserBubble(text: item.text, failed: failed) {
+                    if case .failed(let why) = item.phase { Text(why) }
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+                }
                     .opacity(item.phase == .sending ? 0.6 : 1)
                     .animation(motion, value: item.phase)
             }
@@ -38,10 +41,6 @@ struct OutgoingView: View {
                 .foregroundStyle(.secondary)
                 .buttonStyle(.borderless)
             }
-        }
-        .contextMenu {
-            if case .failed(let why) = item.phase { Text(why) }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
         }
     }
 
@@ -59,16 +58,15 @@ struct RowView: View {
         case "user":
             HStack {
                 Spacer(minLength: 48)
-                UserBubble(text: row.messages[0].text)
-                    .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
-                    }
+                UserBubble(text: row.messages[0].text) {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+                }
             }
         case "tools":
             ToolsView(tools: row.messages)
         default:
             RichText(text: row.messages[0].text)
-                .contextMenu {
+                .messageMenu(behind: Color.clear.contentShape(.rect)) {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
                 }
         }
@@ -77,10 +75,12 @@ struct RowView: View {
 
 /// Your message, formatted like Claude's: light grey (dark grey in dark mode), red when it
 /// couldn't be sent. Pasted photos (their paths on lines of their own) show as thumbnails
-/// above it, not as text.
-struct UserBubble: View {
+/// above it, not as text. `menu` opens on a long-press of the photos or the bubble around
+/// the text (pressing the text selects it).
+struct UserBubble<Menu: View>: View {
     let text: String
     var failed = false
+    @ViewBuilder let menu: () -> Menu
 
     var body: some View {
         let (words, photos) = PhotoThumb.split(text)
@@ -95,14 +95,42 @@ struct UserBubble: View {
                         }
                     }
                 }
+                .contextMenu(menuItems: menu)
             }
             if !words.isEmpty {
                 RichText(text: keepingLineBreaks(words), links: false, color: failed ? .white : .label)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(failed ? Color.red : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .messageMenu(behind: RoundedRectangle(cornerRadius: 20, style: .continuous).fill(failed ? Color.red : Color(.systemGray5)),
+                                 items: menu)
             }
         }
+    }
+}
+
+extension View {
+    /// A message's long-press menu, from the layer behind it (`behind`, drawn there too). Its
+    /// text sits on top and takes its own long-press to select (a .contextMenu on the whole
+    /// message took it instead). What lifts is the message as drawn, at its size.
+    func messageMenu<Back: View, Items: View>(behind back: Back, @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(MessageMenu(back: back, items: items))
+    }
+}
+
+private struct MessageMenu<Back: View, Items: View>: ViewModifier {
+    let back: Back
+    let items: () -> Items
+    @State private var size = CGSize.zero
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                back.contextMenu(menuItems: items) {
+                    content.background { back }
+                        .frame(width: size.width, height: min(size.height, 480), alignment: .top)
+                }
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
     }
 }
 
