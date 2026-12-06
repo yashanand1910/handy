@@ -1,6 +1,6 @@
 import XCTest
 
-extension XCTestCase {
+@nonobjc extension XCTestCase { // Swift overloads: Objective-C would see one selector twice
     /// Into CI's shots folder (TEST_RUNNER_SHOTS): screenshots and accessibility trees.
     func save(_ data: Data, _ name: String) {
         guard let dir = ProcessInfo.processInfo.environment["SHOTS"] else { return }
