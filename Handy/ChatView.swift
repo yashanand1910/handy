@@ -355,19 +355,20 @@ struct ChatView: View {
                     .animation(motion, value: store.latency(host) == nil)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if let agent, agent.attach != nil {
-                        Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
-                    }
-                    if agent != nil {
+            // Both actions need a live session: a closed chat has no menu at all
+            if let agent {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if agent.attach != nil {
+                            Button("Jump in", systemImage: "terminal") { store.jump(agent, on: host) }
+                        }
                         Button("Close session", systemImage: "xmark.circle", role: .destructive) {
                             store.close(agentID, on: host)
                             dismiss()
                         }
+                    } label: {
+                        Image(systemName: "ellipsis")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
                 }
             }
         }

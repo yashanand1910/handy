@@ -1,1 +1,1 @@
-- **Machine menu greys out what can't run:** Update when the machine is already up to date, Publish images when it has uncommitted files, and both while one is running there
+- **No empty menu on closed chats:** the top-right button only shows while the session is live, since Jump in and Close session need one
