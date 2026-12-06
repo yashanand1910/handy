@@ -63,9 +63,10 @@ struct UsageEntry: TimelineEntry {
     let today: Int?
 }
 
-/// Asks the built-in machines for usage (limits are the account's, so any one will do;
-/// tokens add up). iOS decides how often: about every 15 minutes at best. Each machine's last
-/// report is kept, so an unreachable machine shows what it said last instead of nothing.
+/// Asks every machine for usage (limits are the account's, so any one will do; tokens add
+/// up). The built-in seeds only say which machines there are. iOS decides how often: about
+/// every 15 minutes at best. Each machine's last report is kept, so an unreachable machine
+/// shows what it said last instead of nothing.
 struct UsageProvider: TimelineProvider {
     func placeholder(in context: Context) -> UsageEntry {
         UsageEntry(date: .now, limits: ["5-hour", "Week"].map { .init(label: $0, percent: 40, severity: "normal", resetsAt: "") }, today: 1_200_000)
@@ -81,19 +82,30 @@ struct UsageProvider: TimelineProvider {
     }
 
     private func load() async -> UsageEntry {
-        var usage: [String: Usage] = [:]
-        await withTaskGroup(of: (String, Usage?).self) { group in
-            for seed in Config.seeds {
-                group.addTask { (seed, try? await API(url: seed).usage()) }
-            }
-            for await (seed, u) in group { usage[seed] = u }
-        }
         let defaults = UserDefaults.standard
-        var last = (defaults.data(forKey: "usage")).flatMap { try? JSONDecoder().decode([String: Usage].self, from: $0) } ?? [:]
-        last.merge(usage) { _, fresh in fresh }
-        last = last.filter { Config.seeds.contains($0.key) }
-        if let data = try? JSONEncoder().encode(last) { defaults.set(data, forKey: "usage") }
-        usage = last
+        func saved<T: Decodable>(_ key: String) -> T? {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        }
+        // The machines, from the first one that answers (the last list, then the seeds)
+        var machines: [Host] = saved("machines") ?? []
+        for url in machines.filter(\.online).map(\.url) + Config.seeds {
+            if let list = try? await API(url: url).machines(), !list.isEmpty {
+                machines = list
+                if let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: "machines") }
+                break
+            }
+        }
+        var usage: [String: Usage] = saved("usage") ?? [:]
+        await withTaskGroup(of: (String, Usage?).self) { group in
+            for host in machines where host.online {
+                group.addTask { (host.name, try? await API(host: host).usage()) }
+            }
+            for await (name, u) in group {
+                if let u { usage[name] = u }
+            }
+        }
+        usage = usage.filter { name, _ in machines.contains { $0.name == name } }
+        if let data = try? JSONEncoder().encode(usage) { defaults.set(data, forKey: "usage") }
         let s = UsageSummary(usage)
         return UsageEntry(date: .now, limits: s.accounts.first?.limits ?? [], today: s.isEmpty ? nil : s.today)
     }
@@ -143,15 +155,21 @@ struct AgentsLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                LeadRing(state: s)
-            } compactTrailing: {
-                if let lead = s.sessions?.first, lead.total > 0 {
-                    Text("\(lead.done)/\(lead.total)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                // Every count, as numbers over their colours: now on the left, later on the right
+                if s.nowCounts.isEmpty {
+                    Image(systemName: "smallcircle.filled.circle").foregroundStyle(.secondary)
                 } else {
-                    Text("\(s.working + s.waiting)").foregroundStyle(.secondary)
+                    CountMarks(items: s.nowCounts)
                 }
+            } compactTrailing: {
+                CountMarks(items: s.laterCounts)
             } minimal: {
-                LeadRing(state: s)
+                // Room for one: the count that matters most
+                if let top = (s.nowCounts + s.laterCounts).first {
+                    CountMarks(items: [top])
+                } else {
+                    Image(systemName: "smallcircle.filled.circle").foregroundStyle(.secondary)
+                }
             }
         }
     }

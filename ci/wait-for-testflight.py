@@ -18,7 +18,7 @@ def get(path, **query):
 
 app = get("/v1/apps", **{"filter[bundleId]": "dev.yashanand.handy"})["data"][0]["id"]
 build = os.environ["BUILD_NUMBER"]
-for _ in range(120):  # up to 40 minutes
+for _ in range(240):  # up to 40 minutes
     data = get("/v1/builds", **{"filter[app]": app, "filter[version]": build})["data"]
     state = data[0]["attributes"]["processingState"] if data else "NOT_FOUND"
     print(f"build {build}: {state}", flush=True)
@@ -26,5 +26,5 @@ for _ in range(120):  # up to 40 minutes
         sys.exit(0)
     if state in ("FAILED", "INVALID"):
         sys.exit(1)
-    time.sleep(20)
+    time.sleep(10)
 sys.exit("timed out waiting for TestFlight")

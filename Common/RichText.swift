@@ -6,7 +6,8 @@ import SwiftUI
 struct RichText: View {
     let text: String
     var links = true
-    var color: UIColor = .label
+    /// Paints the plain text another colour (white on a failed bubble)
+    var color: UIColor? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -17,7 +18,7 @@ struct RichText: View {
                 ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
             }
         }
-        .textSelection(.enabled)
+        .textSelection(.enabled) // table cells; the rest is SelectableText
     }
 
     @MainActor private static var linkCache: [String: [URL]] = [:]
@@ -44,24 +45,26 @@ struct RichText: View {
 }
 
 enum Block {
-    case text(AttributedString, Style)
-    case item(AttributedString, marker: String?, depth: Int)
-    case quote(AttributedString)
-    case code(String, language: String?)
+    /// Paragraphs, headings and list items in a row, as one text: a selection runs across them
+    case prose(NSAttributedString)
+    case quote(NSAttributedString)
+    case code(String, language: String?, shown: NSAttributedString)
     case table(header: [AttributedString], rows: [[AttributedString]])
     case image(URL)
     case rule
-
-    enum Style { case paragraph, heading(Int) }
 }
 
 enum MarkdownBlocks {
     @MainActor private static var cache: [String: [Block]] = [:]
+    @MainActor private static var cachedSize = UIContentSizeCategory.unspecified
 
+    /// Parsed and styled once per text: the chat redraws often, and the fonts are built in.
     @MainActor static func parse(_ text: String) -> [Block] {
+        let size = UITraitCollection.current.preferredContentSizeCategory
+        if size != cachedSize || cache.count > 400 { cache.removeAll() } // the text size changed
+        cachedSize = size
         if let hit = cache[text] { return hit }
         let blocks = build(text)
-        if cache.count > 400 { cache.removeAll() }
         cache[text] = blocks
         return blocks
     }
@@ -70,16 +73,30 @@ enum MarkdownBlocks {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let doc = try? AttributedString(markdown: text, options: options) else {
-            return [.text(AttributedString(text), .paragraph)]
+            return [.prose(paragraph(AttributedString(text), above: 0))]
         }
         var blocks: [Block] = []
+        var prose: NSMutableAttributedString? // the run of paragraphs, headings and list items so far
         var bulleted = Set<Int>() // list items that already got their marker
         var table: (id: Int, header: [AttributedString], rows: [Int: [AttributedString]])?
 
-        func flushTable() {
+        /// Ends the run of text and the table, before a block of another kind.
+        func flush() {
+            if let p = prose, p.length > 0 { blocks.append(.prose(p)) }
+            prose = nil
             guard let t = table else { return }
             blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
             table = nil
+        }
+
+        /// Adds a paragraph to the run: `make` gets the space above it (none when it starts the run).
+        func add(_ make: (CGFloat) -> NSAttributedString) {
+            guard let p = prose, p.length > 0 else {
+                prose = NSMutableAttributedString(attributedString: make(0))
+                return
+            }
+            p.append(NSAttributedString(string: "\n", attributes: p.attributes(at: p.length - 1, effectiveRange: nil)))
+            p.append(make(10))
         }
 
         for (intent, range) in doc.runs[\.presentationIntent] {
@@ -90,7 +107,7 @@ enum MarkdownBlocks {
             if case .tableCell = kind {
                 guard let tableID = comps.first(where: { if case .table = $0.kind { return true }; return false })?.identity else { continue }
                 if table?.id != tableID {
-                    flushTable()
+                    flush()
                     table = (tableID, [], [:])
                 }
                 if comps.contains(where: { $0.kind == .tableHeaderRow }) {
@@ -100,7 +117,7 @@ enum MarkdownBlocks {
                 }
                 continue
             }
-            flushTable()
+            if table != nil { flush() }
 
             // Images become their own blocks; the rest of the paragraph stays text.
             var images: [URL] = []
@@ -110,18 +127,26 @@ enum MarkdownBlocks {
             if !images.isEmpty {
                 for run in content.runs.reversed() where run.imageURL != nil { content.removeSubrange(run.range) }
             }
-            defer { blocks += images.map { .image($0) } }
+            defer {
+                if !images.isEmpty {
+                    flush()
+                    blocks += images.map { .image($0) }
+                }
+            }
             if images.count > 0 && content.characters.allSatisfy(\.isWhitespace) { continue }
 
             switch kind {
             case .codeBlock(let lang):
                 var code = String(content.characters)
                 while code.hasSuffix("\n") { code.removeLast() }
-                blocks.append(.code(code, language: lang?.isEmpty == false ? lang : nil))
+                flush()
+                blocks.append(.code(code, language: lang?.isEmpty == false ? lang : nil, shown: Highlighter.highlight(code)))
             case .thematicBreak:
+                flush()
                 blocks.append(.rule)
             case .header(let level):
-                blocks.append(.text(content, .heading(level)))
+                let style: UIFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : level == 3 ? .headline : .subheadline
+                add { paragraph(content, style: style, bold: level != 3, above: $0 == 0 ? 0 : $0 + (level <= 2 ? 6 : 2)) }
             default:
                 let items = comps.filter { if case .listItem = $0.kind { return true }; return false }
                 if let item = items.first {
@@ -135,19 +160,20 @@ enum MarkdownBlocks {
                             marker = ["•", "◦", "▪︎"][min(items.count - 1, 2)]
                         }
                     }
-                    blocks.append(.item(content, marker: marker, depth: items.count))
+                    add { paragraph(content, above: $0, item: (marker, items.count)) }
                 } else if comps.contains(where: { $0.kind == .blockQuote }) {
-                    blocks.append(.quote(content))
+                    flush()
+                    blocks.append(.quote(paragraph(content, color: .secondaryLabel, above: 0)))
                 } else {
-                    blocks.append(.text(content, .paragraph))
+                    add { paragraph(content, above: $0) }
                 }
             }
         }
-        flushTable()
+        flush()
         return blocks
     }
 
-    /// Inline code gets a tinted chip; everything else SwiftUI already styles.
+    /// Inline code gets a tinted chip; everything else SwiftUI already styles (table cells).
     private static func styleInline(_ s: AttributedString) -> AttributedString {
         var s = s
         for run in s.runs where run.inlinePresentationIntent?.contains(.code) == true {
@@ -157,90 +183,28 @@ enum MarkdownBlocks {
         }
         return s
     }
-}
 
-struct BlockView: View {
-    let block: Block
-    var color: UIColor = .label
-
-    var body: some View {
-        switch block {
-        case .text(let s, .paragraph):
-            SelectableText(text: s, color: color)
-        case .text(let s, .heading(let level)):
-            SelectableText(text: s, style: level == 1 ? .title2 : level == 2 ? .title3 : level == 3 ? .headline : .subheadline,
-                           bold: level != 3, color: color)
-                .padding(.top, level <= 2 ? 6 : 2)
-        case .item(let s, let marker, let depth):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(marker ?? " ")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(minWidth: 14, alignment: .trailing)
-                SelectableText(text: s, color: color)
-            }
-            .padding(.leading, CGFloat(depth - 1) * 20)
-        case .quote(let s):
-            HStack(spacing: 10) {
-                Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
-                SelectableText(text: s, color: .secondaryLabel)
-            }
-        case .code(let code, let lang):
-            CodeCard(code: code, language: lang)
-        case .table(let header, let rows):
-            TableCard(header: header, rows: rows)
-        case .image(let url):
-            RemoteImage(url: url)
-        case .rule:
-            Divider().padding(.vertical, 4)
-        }
-    }
-}
-
-/// Text you can select part of to copy (SwiftUI's Text only copies all of it): a read-only
-/// UITextView. Long-pressing it selects; around it, the message's menu (messageMenu).
-struct SelectableText: UIViewRepresentable {
-    let text: AttributedString
-    var style: UIFont.TextStyle = .body
-    var bold = false
-    var color: UIColor = .label
-    @Environment(\.lineLimit) private var lineLimit
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.isEditable = false
-        view.isScrollEnabled = false
-        view.backgroundColor = .clear
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.textContainer.lineBreakMode = .byTruncatingTail
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        view.textContainer.maximumNumberOfLines = lineLimit ?? 0
-        let s = attributed
-        if view.attributedText != s { view.attributedText = s }
-    }
-
-    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines (up to
-    /// the line limit).
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? .greatestFiniteMagnitude
-        let used = attributed.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let w = min(ceil(used.width), width)
-        uiView.textContainer.maximumNumberOfLines = lineLimit ?? 0
-        return CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
-    }
-
-    /// The parsed Markdown's inline styles (bold, italic, strikethrough, code, links) in UIKit terms.
-    private var attributed: NSAttributedString {
+    /// One paragraph in UIKit terms: the parsed Markdown's inline styles (bold, italic,
+    /// strikethrough, code, links), the space above it, and for a list item its marker (right
+    /// aligned in its column, as wide as "10." needs) and its indent.
+    private static func paragraph(_ s: AttributedString, style: UIFont.TextStyle = .body, bold: Bool = false, color: UIColor = .label,
+                                  above: CGFloat, item: (marker: String?, depth: Int)? = nil) -> NSAttributedString {
         var base = UIFont.preferredFont(forTextStyle: style)
         if bold, let d = base.fontDescriptor.withSymbolicTraits(.traitBold) { base = UIFont(descriptor: d, size: 0) }
+        let place = NSMutableParagraphStyle()
+        place.paragraphSpacingBefore = above
         let out = NSMutableAttributedString()
-        for run in text.runs {
+        if let item {
+            let font = UIFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .regular)
+            let marker = item.marker ?? ""
+            let column = max(14, ceil((marker as NSString).size(withAttributes: [.font: font]).width))
+            let indent = CGFloat(item.depth - 1) * 20
+            place.tabStops = [NSTextTab(textAlignment: .right, location: indent + column), NSTextTab(textAlignment: .left, location: indent + column + 8)]
+            place.firstLineHeadIndent = indent
+            place.headIndent = indent + column + 8
+            out.append(NSAttributedString(string: "\t\(marker)\t", attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel]))
+        }
+        for run in s.runs {
             var font = base
             var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if let i = run.inlinePresentationIntent {
@@ -257,7 +221,114 @@ struct SelectableText: UIViewRepresentable {
             }
             if let url = run.link { attrs[.link] = url }
             attrs[.font] = font
-            out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attrs))
+            // A line break inside the paragraph stays inside it (a new line would be a new paragraph)
+            out.append(NSAttributedString(string: String(s[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: attrs))
+        }
+        out.addAttribute(.paragraphStyle, value: place, range: NSRange(location: 0, length: out.length))
+        return out
+    }
+}
+
+struct BlockView: View {
+    let block: Block
+    var color: UIColor? = nil
+
+    var body: some View {
+        switch block {
+        case .prose(let s):
+            SelectableText(text: s, color: color)
+        case .quote(let s):
+            HStack(spacing: 10) {
+                Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
+                SelectableText(text: s)
+            }
+        case .code(let code, let lang, let shown):
+            CodeCard(code: code, language: lang, shown: shown)
+        case .table(let header, let rows):
+            TableCard(header: header, rows: rows)
+        case .image(let url):
+            RemoteImage(url: url)
+        case .rule:
+            Divider().padding(.vertical, 4)
+        }
+    }
+}
+
+/// Text you can select any part of to copy (SwiftUI's Text only copies all of it): a read-only
+/// UITextView. Long-pressing its words selects them; anywhere else goes to what's behind it
+/// (the message's menu, see messageMenu).
+struct SelectableText: UIViewRepresentable {
+    let text: NSAttributedString
+    /// Paints the plain text (what's in the label colour) another colour
+    var color: UIColor? = nil
+
+    /// What the view shows and how big it came out, so a redraw with the same text costs nothing.
+    final class Coordinator {
+        var text: NSAttributedString?
+        var color: UIColor?
+        var fit: (width: CGFloat, size: CGSize)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MessageTextView {
+        let view = MessageTextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: MessageTextView, context: Context) { show(in: view, context.coordinator) }
+
+    private func show(in view: MessageTextView, _ c: Coordinator) {
+        guard c.text !== text || c.color != color else { return }
+        c.text = text
+        c.color = color
+        c.fit = nil
+        view.attributedText = color.map { text.painted($0) } ?? text
+    }
+
+    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
+        let c = context.coordinator
+        show(in: uiView, c)
+        let width = proposal.width ?? .greatestFiniteMagnitude
+        if let fit = c.fit, fit.width == width { return fit.size }
+        let used = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                     options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        let w = min(ceil(used.width) + 1, width)
+        let size = CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
+        c.fit = (width, size)
+        return size
+    }
+}
+
+/// A read-only text view that takes touches only on its words: a long-press there selects,
+/// and one anywhere else in it (past the end of a short line, between paragraphs) goes to what's
+/// behind. While it has a selection it takes them all, so the handles drag anywhere and a tap
+/// beside the words clears it.
+final class MessageTextView: UITextView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        if isFirstResponder && selectedRange.length > 0 { return true }
+        guard layoutManager.numberOfGlyphs > 0 else { return false }
+        let p = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
+        let glyph = layoutManager.glyphIndex(for: p, in: textContainer)
+        let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        return line.insetBy(dx: -6, dy: 0).contains(p)
+    }
+}
+
+private extension NSAttributedString {
+    /// With its plain text (what's in the label colour) in another colour.
+    func painted(_ color: UIColor) -> NSAttributedString {
+        let out = NSMutableAttributedString(attributedString: self)
+        enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: length)) { value, range, _ in
+            if (value as? UIColor) == UIColor.label { out.addAttribute(.foregroundColor, value: color, range: range) }
         }
         return out
     }
@@ -267,6 +338,7 @@ struct SelectableText: UIViewRepresentable {
 struct CodeCard: View {
     let code: String
     let language: String?
+    let shown: NSAttributedString // highlighted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -279,9 +351,7 @@ struct CodeCard: View {
             .padding(.vertical, 6)
             Divider().opacity(0.5)
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(Highlighter.highlight(code, language: language))
-                    .font(.system(.callout, design: .monospaced))
-                    .lineSpacing(3)
+                SelectableText(text: shown)
                     .padding(12)
                     .fixedSize()
             }
@@ -331,19 +401,23 @@ enum Highlighter {
     private static let strings = rx(#""(\\.|[^"\\\n])*"|'(\\.|[^'\\\n])*'|`[^`\n]*`"#)
     private static let comments = rx(#"//.*$|(?<![\w$])#(?![!{]).*$|/\*[\s\S]*?\*/|--\s.*$"#)
 
-    static func highlight(_ code: String, language: String?) -> AttributedString {
-        var s = AttributedString(code)
-        func paint(_ r: NSRegularExpression, _ color: Color) {
-            for m in r.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
-                if let range = Range(m.range, in: s) { s[range].foregroundColor = color }
+    /// The code in the callout monospaced font, coloured. Done once per block (MarkdownBlocks' cache).
+    static func highlight(_ code: String) -> NSAttributedString {
+        let lines = NSMutableParagraphStyle()
+        lines.lineSpacing = 3
+        let font = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
+        let s = NSMutableAttributedString(string: code, attributes: [.font: font, .foregroundColor: UIColor.label, .paragraphStyle: lines])
+        func paint(_ r: NSRegularExpression, _ color: UIColor) {
+            for m in r.matches(in: code, range: NSRange(location: 0, length: s.length)) {
+                s.addAttribute(.foregroundColor, value: color, range: m.range)
             }
         }
         // Later paints win: comments and strings override keywords inside them.
-        paint(types, Color(.systemTeal))
-        paint(numbers, Color(.systemBlue))
-        paint(keywords, Color(.systemPink))
-        paint(strings, Color(.systemRed))
-        paint(comments, Color(.secondaryLabel))
+        paint(types, .systemTeal)
+        paint(numbers, .systemBlue)
+        paint(keywords, .systemPink)
+        paint(strings, .systemRed)
+        paint(comments, .secondaryLabel)
         return s
     }
 }

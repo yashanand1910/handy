@@ -1,7 +1,8 @@
 import XCTest
 
-/// In a chat, long-pressing a message's text selects it (to copy part of it); long-pressing
-/// the bubble around the text opens the message's menu.
+/// In a chat, long-pressing a message's words selects them (to copy part of it); long-pressing
+/// anywhere else in the message (the bubble around the text, past the end of a short line)
+/// opens the message's menu.
 final class ChatSelectionTests: XCTestCase {
     func testLongPressTextSelectsAndBubbleOpensMenu() throws {
         let app = XCUIApplication()
@@ -28,15 +29,19 @@ final class ChatSelectionTests: XCTestCase {
         save(app.screenshot().pngRepresentation, "select-bubble.png")
         save(app.debugDescription, "select-tree-bubble.txt")
 
+
+        // Past the end of the short last line of Claude's reply: inside its text, but not on words
+        app.navigationBars.firstMatch.tap()
+        sleep(1)
+        let reply = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Done:'")).firstMatch
+        XCTAssertTrue(reply.exists, "no selectable text in Claude's reply")
+        reply.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).press(forDuration: 1.2)
+        let menuBeside = app.buttons["doc.on.doc"].waitForExistence(timeout: 3)
+        sleep(1)
+        save(app.screenshot().pngRepresentation, "select-beside.png")
+
         XCTAssertFalse(menuOnText, "long-pressing the text opened the message menu")
         XCTAssertTrue(menu, "long-pressing the bubble showed no Copy")
+        XCTAssertTrue(menuBeside, "long-pressing beside the words of a reply showed no Copy")
     }
-
-    /// Into CI's shots folder (TEST_RUNNER_SHOTS), next to the screenshots.
-    private func save(_ data: Data, _ name: String) {
-        guard let dir = ProcessInfo.processInfo.environment["SHOTS"] else { return }
-        try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
-    }
-
-    private func save(_ text: String, _ name: String) { save(Data(text.utf8), name) }
 }

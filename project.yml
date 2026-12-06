@@ -36,7 +36,7 @@ targets:
         # Single user: agentd's shared token is built in (CI secret AGENTD_TOKEN), and any of
         # these machines lists the rest, so there's nothing to set up
         HandyToken: ${AGENTD_TOKEN}
-        HandySeeds: https://handy-us-east-1.yashanand.dev https://handy-beam.yashanand.dev
+        HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes: # handy://jump-missing, from Shortcuts
           - CFBundleURLName: dev.yashanand.handy
@@ -61,7 +61,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION) # XcodeGen's default is a fixed 1.0 (1)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         HandyToken: ${AGENTD_TOKEN} # the usage widget asks the machines itself
-        HandySeeds: https://handy-us-east-1.yashanand.dev https://handy-beam.yashanand.dev
+        HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   # Long-press a notification: the chat so far, with replies sent in place
@@ -86,7 +86,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         HandyToken: ${AGENTD_TOKEN}
-        HandySeeds: https://handy-us-east-1.yashanand.dev https://handy-beam.yashanand.dev # which hosts get the token
+        HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev # which hosts get the token
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController

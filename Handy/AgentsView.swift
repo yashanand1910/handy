@@ -289,7 +289,7 @@ struct MachineChip: View {
 /// Every machine at a glance, most recently used first: its name, a status dot (the colour
 /// says it all), and a small glyph when its config is out of sync. Tap one to show only its
 /// things, again to show all. On Home (onNew set) a long press opens its menu (Update,
-/// Rebuild images, Terminate, and how its config stands), and the last pill spawns a new
+/// Publish images, Terminate, and how its config stands), and the last pill spawns a new
 /// machine.
 struct MachineStrip: View {
     @Environment(Store.self) private var store
@@ -298,7 +298,7 @@ struct MachineStrip: View {
     /// The + pill and the machines' menus: Home only
     var onNew: (() -> Void)? = nil
     @State private var terminating: Instance? = nil
-    @State private var rebuilding: Host? = nil
+    @State private var publishing: Host? = nil
     @State private var error: String? = nil
 
     var body: some View {
@@ -354,11 +354,11 @@ struct MachineStrip: View {
         } message: { inst in
             Text("\(inst.type) in \(inst.region). Nukes its keys and tooling, then terminates the instance and deletes its disk.")
         }
-        .confirmationDialog("Rebuild images on \(rebuilding?.name ?? "")?", isPresented: Binding(get: { rebuilding != nil }, set: { if !$0 { rebuilding = nil } }),
-                            titleVisibility: .visible, presenting: rebuilding) { host in
-            Button("Rebuild and push") { run(host, "image") }
+        .confirmationDialog("Publish images from \(publishing?.name ?? "")?", isPresented: Binding(get: { publishing != nil }, set: { if !$0 { publishing = nil } }),
+                            titleVisibility: .visible, presenting: publishing) { host in
+            Button("Publish") { run(host, "image") }
         } message: { host in
-            Text("Runs ./update on \(host.name): brings it up to date, then builds and pushes the dev and dev-private images. Stops if it has uncommitted changes.")
+            Text("Runs ./publish on \(host.name): pushes its config, updates it, then builds and pushes the dev and dev-private images new machines start from. Stops if it has uncommitted changes.")
         }
         .alert("Couldn't start", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
             Text(error ?? "")
@@ -389,8 +389,9 @@ struct MachineStrip: View {
     }
 
     @ViewBuilder private func updates(_ host: Host) -> some View {
-        Button("Update", systemImage: "arrow.triangle.2.circlepath") { run(host, "machine") }
-        Button("Rebuild images (./update)", systemImage: "shippingbox") { rebuilding = host }
+        // Update: its ./update (pull the config, apply it). Publish images: its ./publish
+        Button("Update", systemImage: "arrow.down.circle") { run(host, "machine") }
+        Button("Publish images…", systemImage: "shippingbox") { publishing = host }
     }
 }
 

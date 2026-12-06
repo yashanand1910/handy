@@ -92,6 +92,10 @@ struct MachineInfoView: View {
             LabeledContent("Memory", value: gb(info.mem))
             LabeledContent("Disk", value: "\(gb(info.diskFree)) free of \(gb(info.disk))")
             LabeledContent("OS", value: info.os.isEmpty ? info.kernel : "\(info.os) · \(info.kernel)")
+            // Its dotfiles against origin: what Update would bring in, what it hasn't pushed
+            if let config = store.states[host.name]?.config, store.link(host) == .online {
+                LabeledContent("Config", value: config.detail)
+            }
             let fetched = store.infoAt[host.name] ?? now
             LabeledContent("Up for", value: duration(Double(info.uptime) + now.timeIntervalSince(fetched)))
         }
@@ -177,17 +181,17 @@ struct MachineInfoButton: View {
 /// The colour of a share in use: green, orange from 60%, red from 85%.
 func loadColor(_ pct: Int) -> Color { pct >= 85 ? .red : pct >= 60 ? .orange : .green }
 
-/// A machine's load in a glance: a letter and a short bar each for CPU, GPU (the busiest
-/// one), RAM and disk, filling from the bottom in its colour.
+/// A machine's load in a glance: a short bar each for CPU, GPU (the busiest one), memory and
+/// disk, always in that order, filling from the bottom in its colour.
 struct LoadBars: View {
     let load: Load
 
     var body: some View {
-        HStack(spacing: 5) {
-            bar("C", load.cpu)
-            if let gpu = load.gpus.map(\.util).max() { bar("G", gpu) }
-            bar("R", load.mem)
-            bar("D", load.disk)
+        HStack(spacing: 2.5) {
+            bar(load.cpu)
+            if let gpu = load.gpus.map(\.util).max() { bar(gpu) }
+            bar(load.mem)
+            bar(load.disk)
         }
         .animation(motion, value: load)
         .accessibilityElement(children: .ignore)
@@ -195,15 +199,12 @@ struct LoadBars: View {
             .compactMap { $0 }.joined(separator: ", "))
     }
 
-    private func bar(_ letter: String, _ pct: Int) -> some View {
-        HStack(spacing: 1.5) {
-            Text(letter).font(.system(size: 8, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
-            Capsule().fill(.quaternary)
-                .frame(width: 3, height: 9)
-                .overlay(alignment: .bottom) {
-                    Capsule().fill(loadColor(pct)).frame(height: max(1.5, 9 * CGFloat(pct) / 100))
-                }
-        }
+    private func bar(_ pct: Int) -> some View {
+        Capsule().fill(.quaternary)
+            .frame(width: 3.5, height: 12)
+            .overlay(alignment: .bottom) {
+                Capsule().fill(loadColor(pct)).frame(height: max(2, 12 * CGFloat(pct) / 100))
+            }
     }
 }
 

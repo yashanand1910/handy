@@ -122,17 +122,19 @@ struct Usage: Codable, Hashable {
     var today: Int { days.last?.tokens ?? 0 }
     var week: Int { days.reduce(0) { $0 + $1.tokens } }
 
-    static func date(_ s: String) -> Date? {
+    /// Made once: views ask for dates on every redraw
+    private static let fractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: s) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
-    }
+        return f
+    }()
+    private static let whole = ISO8601DateFormatter()
+
+    static func date(_ s: String) -> Date? { fractional.date(from: s) ?? whole.date(from: s) }
 }
 
-/// A machine's hardware (GET /info); ec2 when it's an EC2 instance.
-/// How busy a machine is right now, in whole percent (agentd's "load" events, every few seconds).
+/// How busy a machine is right now, in whole percent (agentd's "load" events, sent when it
+/// has moved a few points).
 struct Load: Codable, Hashable {
     struct GPU: Codable, Hashable {
         let util: Int
@@ -144,6 +146,7 @@ struct Load: Codable, Hashable {
     let gpus: [GPU]
 }
 
+/// A machine's hardware (GET /info); ec2 when it's an EC2 instance.
 struct MachineInfo: Codable, Hashable {
     struct GPU: Codable, Hashable {
         let name: String
@@ -215,13 +218,13 @@ struct HostState: Codable, Hashable {
     let sessions: [Agent]
     let windows: [Window]
     let repos: [String]
-    var ops: [Op]? = nil // spawns and terminations this machine is running or ran
+    var ops: [Op]? = nil // spawns, terminations, updates and publishes this machine is running or ran
     var config: ConfigStatus? = nil // its dotfiles against origin (nil: agentd predates it)
     var clones: [Clone]? = nil // repos it's cloning, or failed to
 }
 
 /// A machine's dotfiles against origin: commits to pull (behind), commits and files not
-/// pushed (ahead, changed), and a pull scripts/upgrade hasn't applied yet (unapplied).
+/// pushed (ahead, changed), and a pull ./update hasn't applied yet (unapplied).
 struct ConfigStatus: Codable, Hashable {
     let behind: Int
     let ahead: Int
@@ -243,16 +246,19 @@ struct ConfigStatus: Codable, Hashable {
         }
     }
 
-    /// What's out of sync, in a line: "3 commits to pull · 2 uncommitted files".
-    var summary: String {
+    /// What's out of sync: "3 commits to pull · 2 uncommitted files"; "Up to date" when nothing is.
+    var detail: String {
         func n(_ count: Int, _ what: String) -> String { "\(count) \(what)\(count == 1 ? "" : "s")" }
         var parts: [String] = []
         if behind > 0 { parts.append(n(behind, "commit") + " to pull") }
         if unapplied { parts.append("pulled, not applied") }
         if ahead > 0 { parts.append(n(ahead, "commit") + " to push") }
         if changed > 0 { parts.append(n(changed, "uncommitted file")) }
-        return parts.isEmpty ? "Config up to date" : "Config: " + parts.joined(separator: " · ")
+        return parts.isEmpty ? "Up to date" : parts.joined(separator: " · ")
     }
+
+    /// The same as a heading: "Config: 3 commits to pull".
+    var summary: String { incoming || outgoing ? "Config: " + detail : "Config up to date" }
 }
 
 /// A repo a machine is cloning (HostState.clones); once done it's in repos instead.
@@ -279,10 +285,10 @@ func codeRelative(_ path: String) -> String {
     path.replacingOccurrences(of: #"^.*/code/"#, with: "", options: .regularExpression)
 }
 
-/// A machine being spawned or terminated, run by the agentd that reports it (HostState.ops).
+/// A spawn, termination, update or publish, run by the agentd that reports it (HostState.ops).
 struct Op: Codable, Hashable, Identifiable {
     let id: String
-    let kind: String // spawn | terminate | update | image
+    let kind: String // spawn | terminate | update | image (publishing the dev images)
     let name: String
     let region: String
     let type: String
@@ -443,8 +449,9 @@ struct API {
         return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""
     }
 
-    /// Updates the machine called (kind "machine": pull dotfiles, reinstall, restart agentd) or
-    /// rebuilds and pushes the dev images from it (kind "image": ./update). Returns the op's id.
+    /// Updates the machine called (kind "machine": its ./update pulls the dotfiles, reinstalls
+    /// and restarts agentd) or publishes the dev images from it (kind "image": its ./publish).
+    /// Returns the op's id.
     func update(kind: String) async throws -> String {
         let data = try await call("/update", ["Kind": kind], timeout: 30)
         return try JSONDecoder().decode([String: String].self, from: data)["id"] ?? ""

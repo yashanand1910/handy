@@ -76,7 +76,7 @@ final class Store {
     /// Each machine's hardware (GET /info), and when it was fetched (uptime counts from then).
     private(set) var infos: [String: MachineInfo] { didSet { Self.save("infos", infos) } }
     private(set) var infoAt: [String: Date] = [:]
-    /// Each machine's CPU, GPU, memory and disk use right now, from its stream.
+    /// Each machine's CPU, GPU, memory and disk use, from its stream (sent when it moves).
     private(set) var loads: [String: Load] = [:]
     /// This phone's network: Wi‑Fi, Cellular, Wired; Low Data mode; metered.
     private(set) var network = NetPath()
@@ -186,7 +186,7 @@ final class Store {
             },
             Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(2))
+                    try? await Task.sleep(for: .seconds(5))
                     self?.checkStale()
                 }
             },
@@ -199,7 +199,7 @@ final class Store {
             Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.pingAll()
-                    try? await Task.sleep(for: .seconds(10))
+                    try? await Task.sleep(for: .seconds(30)) // every ping wakes the radio
                 }
             },
             Task { [weak self] in
@@ -282,7 +282,7 @@ final class Store {
 
     func instance(_ name: String) -> Instance? { instances.first { $0.name == name } }
 
-    /// A spawn or termination, with the machine running it.
+    /// A machine op (spawn, terminate, update, publish), with the machine running it.
     struct HostOp: Identifiable, Hashable {
         let host: Host
         let op: Op
@@ -306,22 +306,27 @@ final class Store {
         guard let host = driver() else { throw APIError(errorDescription: "No machine is online to spawn it") }
         let id = try await API(host: host).spawn(name: name, region: region, type: type, disk: disk)
         LiveActivity.start(op: id, kind: "spawn", name: name, on: host)
-        if let s = try? await API(host: host).state() { update(host.name, s) }
+        await reload(host)
     }
 
     func terminate(_ name: String) async throws {
         guard let host = driver(except: name) else { throw APIError(errorDescription: "Another machine must be online to terminate \(name)") }
         let id = try await API(host: host).terminate(name: name)
         LiveActivity.start(op: id, kind: "terminate", name: name, on: host)
-        if let s = try? await API(host: host).state() { update(host.name, s) }
+        await reload(host)
     }
 
-    /// Updates a machine (kind "machine") or rebuilds the dev images on it (kind "image").
+    /// Updates a machine (kind "machine") or publishes the dev images from it (kind "image").
     /// The machine runs it itself, so it must be online.
     func update(_ host: Host, kind: String) async throws {
         let id = try await API(host: host).update(kind: kind)
         LiveActivity.start(op: id, kind: kind == "image" ? "image" : "update", name: host.name, on: host)
-        if let s = try? await API(host: host).state() { update(host.name, s) }
+        await reload(host)
+    }
+
+    /// A machine's state, fetched now instead of waiting for its stream.
+    private func reload(_ host: Host) async {
+        if let s = try? await API(host: host).state() { withAnimation(motion) { update(host.name, s) } }
     }
 
     /// Ops dismissed here and not yet gone from their machine's state: they leave at once.
@@ -342,9 +347,7 @@ final class Store {
         await discover()
         Task { await loadUsage() }
         Task { await loadInstances() }
-        for host in hosts where host.online {
-            if let s = try? await API(host: host).state() { update(host.name, s) }
-        }
+        for host in hosts where host.online { await reload(host) }
     }
 
     /// Follow-up builds that shipped with the same notes count as one release: the first
@@ -414,7 +417,7 @@ final class Store {
         withAnimation(motion) { _ = cloning.insert(host.name + repo) }
         defer { withAnimation(motion) { _ = cloning.remove(host.name + repo) } }
         try await API(host: host).clone(repo)
-        if let s = try? await API(host: host).state() { withAnimation(motion) { update(host.name, s) } }
+        await reload(host)
     }
 
     /// Whether a machine is cloning a repo: asked here, or running there.

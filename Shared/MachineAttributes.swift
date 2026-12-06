@@ -1,7 +1,7 @@
 import ActivityKit
 import SwiftUI
 
-/// One Live Activity per spawn or termination. The app starts it when you tap; the agentd
+/// One Live Activity per machine op (spawn, terminate, update, publish images). The app starts it when you tap; the agentd
 /// running the op (driver) updates it over APNs and ends it when the op finishes. Field
 /// names are the JSON keys agentd sends.
 struct MachineAttributes: ActivityAttributes {
@@ -15,8 +15,8 @@ struct MachineAttributes: ActivityAttributes {
     }
 
     var id: String // the op
-    var kind: String // spawn | terminate | update | image
-    var name: String // the machine spawned, terminated, updated or rebuilding images
+    var kind: String // spawn | terminate | update | image (publishing the dev images)
+    var name: String // the machine spawned, terminated, updated or publishing images
     var driver: String // the machine running it (the machine itself for update and image)
 }
 
@@ -31,7 +31,7 @@ extension MachineAttributes.ContentState {
         switch kind {
         case "spawn": return "Ready"
         case "terminate": return "Terminated"
-        case "image": return "Images pushed"
+        case "image": return "Images published"
         default: return "Up to date"
         }
     }
@@ -46,9 +46,9 @@ func machineOpTitle(kind: String, name: String, status: String) -> String {
     case ("update", "done"): "\(name) is up to date"
     case ("update", "failed"): "Couldn't update \(name)"
     case ("update", _): "Updating \(name)"
-    case ("image", "done"): "Rebuilt images on \(name)"
-    case ("image", "failed"): "Couldn't rebuild images on \(name)"
-    case ("image", _): "Rebuilding images on \(name)"
+    case ("image", "done"): "Published images from \(name)"
+    case ("image", "failed"): "Couldn't publish images from \(name)"
+    case ("image", _): "Publishing images from \(name)"
     case (_, "done"): "\(name) terminated"
     case (_, "failed"): "Couldn't terminate \(name)"
     default: "Terminating \(name)"
@@ -58,7 +58,7 @@ func machineOpTitle(kind: String, name: String, status: String) -> String {
 func machineOpSymbol(_ kind: String) -> String {
     switch kind {
     case "spawn": "server.rack"
-    case "update": "arrow.triangle.2.circlepath"
+    case "update": "arrow.down.circle"
     case "image": "shippingbox"
     default: "trash"
     }

@@ -3,20 +3,24 @@ on:
   push:
   workflow_dispatch:
 
-# A newer push to the same branch replaces the run in flight
+# A push to main ships: ios, then release, about 6 minutes in all. Screenshots and gesture
+# tests (screens, gestures: half an hour of simulator) run on other branches, and on main
+# only when asked for (`gh workflow run build.yml --ref main`), which ships nothing.
+#
+# A newer push to the same branch replaces the run in flight (a manual run doesn't)
 # Jobs get a read-only token unless they ask for more (only release does); actions are
 # pinned to commits, since the ios and release jobs hold signing and store keys
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  # TestFlight, from main only (branches get the screens job, which also compiles)
+  # TestFlight, from pushes to main only (branches get the screens job, which also compiles)
   ios:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: macos-26 # App Store Connect needs the iOS 26 SDK (Xcode 26)
     env:
       DEVELOPMENT_TEAM: ${{ secrets.TEAM_ID }}
@@ -66,7 +70,7 @@ jobs:
   # needs no Mac, and macOS minutes cost 10x, so it runs on Linux.
   release:
     needs: ios
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -108,9 +112,10 @@ jobs:
           fi
           gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file "$notes" --target "$GITHUB_SHA"
 
-  # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, so
-  # changes can be checked before a build reaches the phone. Artifact: screens.
+  # Screenshots of the main screens from demo data (Handy/Demo.swift), light and dark, to
+  # look into something on demand. Artifact: screens.
   screens:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -214,18 +219,38 @@ jobs:
             sleep 3
             xcrun simctl io "$ipad" screenshot "shots/ipad-$screen.png"
           done
-          # Gestures (HandyUITests): long-press a machine pill for its menu. Its screenshot and
-          # the accessibility tree go in shots/menu-*; a failure doesn't hide the screenshots
-          xcrun simctl ui "$udid" appearance light
-          # Built, then run without the unsigned widget extension (the simulator rejects it)
-          ui=(-project Handy.xcodeproj -scheme HandyUITests -destination "id=$udid" -derivedDataPath build-ui CODE_SIGNING_ALLOWED=NO)
-          { xcodebuild "${ui[@]}" build-for-testing &&
-            rm -rf build-ui/Build/Products/Debug-iphonesimulator/Handy.app/PlugIns &&
-            TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild "${ui[@]}" test-without-building; } > shots/uitests.log 2>&1 &&
-            echo "UI tests passed" || { echo "::warning::UI tests failed (shots/uitests.log)"; grep -E "error|failed|XCTAssert" shots/uitests.log | tail -20; }
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: screens
+          path: shots
+
+  # Gestures screenshots can't show (HandyUITests): long-presses and the menus they open, on
+  # demo data. Screenshots and accessibility trees go in the artifact: gestures.
+  gestures:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen && xcodegen
+      - name: UI tests
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl ui "$udid" appearance light
+          mkdir -p shots
+          # Built, then run without the unsigned widget extension (the simulator rejects it)
+          ui=(-project Handy.xcodeproj -scheme HandyUITests -destination "id=$udid" -derivedDataPath build-ui CODE_SIGNING_ALLOWED=NO)
+          xcodebuild -quiet "${ui[@]}" build-for-testing
+          rm -rf build-ui/Build/Products/Debug-iphonesimulator/Handy.app/PlugIns
+          TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild "${ui[@]}" test-without-building > shots/uitests.log 2>&1 ||
+            { grep -E "error|failed|XCTAssert" shots/uitests.log | tail -20; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gestures
           path: shots

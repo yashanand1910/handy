@@ -239,26 +239,50 @@ private struct QueuedTag: View {
     }
 }
 
-/// The lead session's progress as a small ring, for the Dynamic Island.
-struct LeadRing: View {
-    let state: AgentsAttributes.ContentState
+/// Every count in the Dynamic Island's few points: just the numbers, each over a mark in its
+/// colour (needs you orange, working the accent colour, background the same but dotted, done
+/// green). Zeros are left out.
+struct CountMarks: View {
+    struct Item: Identifiable {
+        let id: String
+        let count: Int
+        let color: Color
+        var dotted = false
+    }
+
+    let items: [Item]
 
     var body: some View {
-        let lead = state.sessions?.first
-        if state.waiting > 0 {
-            Image(systemName: "hand.raised.fill").foregroundStyle(TaskState.attention.tint)
-        } else if let lead, lead.total > 0 {
-            ZStack {
-                Circle().stroke(.secondary.opacity(0.3), lineWidth: 2.5)
-                Circle().trim(from: 0, to: CGFloat(lead.done) / CGFloat(lead.total))
-                    .stroke(TaskState.done.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+        HStack(spacing: 5) {
+            ForEach(items) { item in
+                VStack(spacing: 1) {
+                    Text("\(item.count)")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(item.count)))
+                    if item.dotted {
+                        HStack(spacing: 1.5) {
+                            ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2.5, height: 2.5) }
+                        }
+                        .foregroundStyle(item.color)
+                    } else {
+                        Capsule().fill(item.color).frame(width: 10.5, height: 2.5)
+                    }
+                }
             }
-            .frame(width: 16, height: 16)
-        } else if state.working == 0 && (state.background ?? 0) > 0 {
-            Image(systemName: "hourglass").foregroundStyle(TaskState.active.tint)
-        } else {
-            Image(systemName: "smallcircle.filled.circle").foregroundStyle(state.working > 0 ? TaskState.active.tint : .secondary)
         }
+    }
+}
+
+extension AgentsAttributes.ContentState {
+    /// What's happening now, for the island's leading side: needs you, working.
+    var nowCounts: [CountMarks.Item] {
+        [.init(id: "waiting", count: waiting, color: TaskState.attention.tint),
+         .init(id: "working", count: working, color: TaskState.active.tint)].filter { $0.count > 0 }
+    }
+
+    /// What's waiting or over, for its trailing side: background, done.
+    var laterCounts: [CountMarks.Item] {
+        [.init(id: "background", count: background ?? 0, color: TaskState.active.tint, dotted: true),
+         .init(id: "done", count: finished, color: TaskState.done.tint)].filter { $0.count > 0 }
     }
 }

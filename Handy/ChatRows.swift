@@ -75,8 +75,8 @@ struct RowView: View {
 
 /// Your message, formatted like Claude's: light grey (dark grey in dark mode), red when it
 /// couldn't be sent. Pasted photos (their paths on lines of their own) show as thumbnails
-/// above it, not as text. `menu` opens on a long-press of the photos or the bubble around
-/// the text (pressing the text selects it).
+/// above it, not as text. `menu` opens on a long-press of the photos or of the bubble anywhere
+/// but on its words (pressing those selects them).
 struct UserBubble<Menu: View>: View {
     let text: String
     var failed = false
@@ -98,7 +98,7 @@ struct UserBubble<Menu: View>: View {
                 .contextMenu(menuItems: menu)
             }
             if !words.isEmpty {
-                RichText(text: keepingLineBreaks(words), links: false, color: failed ? .white : .label)
+                RichText(text: keepingLineBreaks(words), links: false, color: failed ? .white : nil)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .messageMenu(behind: RoundedRectangle(cornerRadius: 20, style: .continuous).fill(failed ? Color.red : Color(.systemGray5)),
@@ -110,8 +110,9 @@ struct UserBubble<Menu: View>: View {
 
 extension View {
     /// A message's long-press menu, from the layer behind it (`behind`, drawn there too). Its
-    /// text sits on top and takes its own long-press to select (a .contextMenu on the whole
-    /// message took it instead). What lifts is the message as drawn, at its size.
+    /// text sits on top and takes a long-press on its words to select them (a .contextMenu on
+    /// the whole message took it instead); it lets every other touch through to here
+    /// (MessageTextView). What lifts is the message as drawn, at its size.
     func messageMenu<Back: View, Items: View>(behind back: Back, @ViewBuilder items: @escaping () -> Items) -> some View {
         modifier(MessageMenu(back: back, items: items))
     }
