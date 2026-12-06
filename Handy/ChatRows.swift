@@ -114,20 +114,24 @@ extension View {
     /// the whole message took it instead); it lets every other touch through to here
     /// (MessageTextView). What lifts is the message as drawn, at its size.
     func messageMenu<Back: View, Items: View>(behind back: Back, @ViewBuilder items: @escaping () -> Items) -> some View {
-        modifier(MessageMenu(back: back, items: items))
+        MessageMenu(content: self, back: back, items: items)
     }
 }
 
-private struct MessageMenu<Back: View, Items: View>: ViewModifier {
+/// A view, not a ViewModifier: a modifier's `content` is a placeholder that draws nothing
+/// outside the modifier's own body, and a context menu's preview is outside it (the lifted
+/// message came out as an empty bubble).
+private struct MessageMenu<Content: View, Back: View, Items: View>: View {
+    let content: Content
     let back: Back
     let items: () -> Items
     @State private var size = CGSize.zero
 
-    func body(content: Content) -> some View {
+    var body: some View {
         content
             .background {
                 back.contextMenu(menuItems: items) {
-                    // Its text as plain SwiftUI: a text view draws nothing in a menu's preview
+                    // Its text as plain SwiftUI (BlockView), in case a text view doesn't draw there
                     content.environment(\.lifted, true).background { back }
                         .frame(width: size.width, height: min(size.height, 480), alignment: .top)
                 }
