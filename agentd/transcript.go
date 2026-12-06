@@ -19,6 +19,7 @@ type Message struct {
 	ID   string `json:"id"`   // stable: the transcript line's uuid, plus the block's index
 	Role string `json:"role"` // user | assistant | tool
 	Text string `json:"text"`
+	At   int64  `json:"at,omitempty"` // when it was written, unix seconds (a tool step: when it started)
 }
 
 // transcript is what agentd needs from ~/.claude/projects/<cwd>/<id>.jsonl.
@@ -32,6 +33,7 @@ type transcript struct {
 	unanswered                   bool     // your last message has no reply yet (nor was it interrupted)
 	messages                     []Message
 	mod                          time.Time
+	turnStart                    time.Time // when the latest turn began: your message, or what woke it
 }
 
 type entry struct {
@@ -272,20 +274,30 @@ func (p *parser) feed(r *bufio.Reader) {
 					if e.Cwd != "" {
 						t.cwd = e.Cwd
 					}
+					at := e.Timestamp.Unix()
+					if e.Timestamp.IsZero() {
+						at = 0
+					}
 					for i, b := range blocks(e.Message.Content) {
 						id := fmt.Sprintf("%s/%d", e.UUID, i)
+						// Anything said to it that isn't a tool's result starts a turn: your
+						// message, or a background task reporting back
+						// (not one that lands in the middle of a turn)
+						if e.Type == "user" && b.Type == "text" && !t.midTurn && !strings.HasPrefix(b.Text, "[Request interrupted") {
+							t.turnStart = e.Timestamp
+						}
 						switch {
 						case e.Type == "user" && b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted"):
 							t.midTurn = false // the turn ended without an end_turn
 							t.unanswered = false
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
-							t.messages = append(t.messages, Message{id, "user", b.Text})
+							t.messages = append(t.messages, Message{id, "user", b.Text, at})
 							t.unanswered = true
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
-							t.messages = append(t.messages, Message{id, "assistant", b.Text})
+							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
 						case e.Type == "user" && b.Type == "tool_result":
 							if l, ok := p.launches[b.ToolUseID]; ok {
 								delete(p.launches, b.ToolUseID)
@@ -311,7 +323,7 @@ func (p *parser) feed(r *bufio.Reader) {
 								delete(p.bg, in.TaskID)
 							}
 							p.lastTool = toolSummary(b)
-							t.messages = append(t.messages, Message{id, "tool", p.lastTool})
+							t.messages = append(t.messages, Message{id, "tool", p.lastTool, at})
 							switch b.Name {
 							case "TodoWrite":
 								var in struct {

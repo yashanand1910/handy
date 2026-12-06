@@ -69,10 +69,10 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies. `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
+| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies and `since` (when what it's doing now began, for elapsed times); each op lists `times` (when each step began). `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
 | `GET /events[?session=id]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and `messages` for that session |
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
-| `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
+| `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant` or `tool` and `at` is when it was written (a tool step: when it started) |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
 | `GET /uploads/{name}` | A photo `/upload` saved (the app's thumbnails in the chat) |
@@ -97,5 +97,5 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
 | `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` runs `./update` (pull, install steps, then agentd); `image` runs `./publish` (push, the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |
-| `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ec2}`; `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
+| `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ip, ec2}` (`ip`: its public address); `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
 | `GET /ping` | 204, for the app's latency |

@@ -38,8 +38,12 @@ type Agent struct {
 	// Background: what it left running in the background and waits on (commands, monitors,
 	// agents), oldest first. Its status stays idle: you can still reply.
 	Background []string `json:"background,omitempty"`
-	Updated    int64    `json:"updated"`  // transcript's last change, unix seconds
-	Frontend   string   `json:"frontend"` // nvim (avante) | terminal | background
+	Updated    int64    `json:"updated"` // transcript's last change, unix seconds
+	// Since: when what it's doing now began, unix seconds, for the app's elapsed times. Working
+	// or at a permission prompt: the turn's start. Waiting on background tasks or on your
+	// answer: its last message. 0 when idle.
+	Since    int64  `json:"since,omitempty"`
+	Frontend string `json:"frontend"` // nvim (avante) | terminal | background
 
 	socket string // the owning nvim's RPC socket, if any
 	pane   string // its tmux pane id, if any
@@ -380,6 +384,14 @@ func (d *daemon) scan() []Agent {
 					a.Asks = q[0].Question
 				}
 			}
+		}
+		switch i := indexOf(t.messages, a.Last); {
+		case a.Status != "idle":
+			if !t.turnStart.IsZero() {
+				a.Since = t.turnStart.Unix()
+			}
+		case (a.Asks != "" || len(a.Background) > 0) && i >= 0:
+			a.Since = t.messages[i].At
 		}
 		list = append(list, ranked{a, t.mod})
 	}

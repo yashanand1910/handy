@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -27,6 +28,7 @@ type Info struct {
 	Kernel   string  `json:"kernel"`
 	Arch     string  `json:"arch"`
 	Uptime   int64   `json:"uptime"` // seconds since boot
+	IP       string  `json:"ip"`     // its public address, "" if it couldn't be found
 	EC2      *EC2    `json:"ec2"`
 }
 
@@ -106,7 +108,23 @@ func readInfo() *Info {
 		}
 	}
 	v.EC2 = readEC2()
+	v.IP = publicIP()
 	return v
+}
+
+// publicIP is the address this machine reaches the internet from, as AWS's echo service
+// sees it (on EC2 that's the instance's public address; at home, the router's).
+func publicIP() string {
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get("https://checkip.amazonaws.com")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+	if ip := strings.TrimSpace(string(b)); net.ParseIP(ip) != nil {
+		return ip
+	}
+	return ""
 }
 
 // readEC2 asks the instance metadata service (IMDSv2) what instance this is; nil elsewhere.

@@ -46,6 +46,7 @@ type Line struct {
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
 	Queued int    `json:"queued"`
+	Since  int64  `json:"since,omitempty"` // when that status began (Agent.Since), for its timer
 	// Steps: the latest tool steps of this turn, oldest first; for one in the background,
 	// the tasks it waits on (not when it needs you: then Step, what it asks, is its line).
 	// The app shows the ones there's room for.
@@ -377,7 +378,7 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 				step = a.Background[len(a.Background)-1]
 			}
 			s.Sessions = append(s.Sessions, Line{Title: shorten(firstLine(title), 48), Status: status, Step: shorten(step, 60),
-				Done: a.Done, Total: a.Total, Queued: len(a.Queued)})
+				Done: a.Done, Total: a.Total, Queued: len(a.Queued), Since: a.Since})
 			ids = append(ids, a.ID)
 		}
 	}
@@ -420,7 +421,7 @@ func (s Summary) sameShape(o Summary) bool {
 	}
 	for i, a := range s.Sessions {
 		b := o.Sessions[i]
-		if a.Title != b.Title || a.Status != b.Status || a.Done != b.Done || a.Total != b.Total || a.Queued != b.Queued {
+		if a.Title != b.Title || a.Status != b.Status || a.Done != b.Done || a.Total != b.Total || a.Queued != b.Queued || a.Since != b.Since {
 			return false
 		}
 	}

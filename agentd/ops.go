@@ -38,7 +38,8 @@ type Op struct {
 	Disk     int      `json:"disk"`
 	Status   string   `json:"status"` // running | done | failed
 	Steps    []string `json:"steps"`
-	Step     int      `json:"step"` // index of the current step; len(Steps) once done
+	Step     int      `json:"step"`  // index of the current step; len(Steps) once done
+	Times    []int64  `json:"times"` // when each step began, unix seconds (0: not yet, or skipped)
 	Detail   string   `json:"detail"`
 	Error    string   `json:"error"`
 	Started  int64    `json:"started"`
@@ -345,6 +346,12 @@ func runOp(id string) {
 func (op *Op) at(step, detail string) {
 	if i := slices.Index(op.Steps, step); i >= 0 {
 		op.Step = i
+		for len(op.Times) < len(op.Steps) {
+			op.Times = append(op.Times, 0)
+		}
+		if op.Times[i] == 0 {
+			op.Times[i] = time.Now().Unix()
+		}
 	}
 	op.note(detail)
 }
@@ -483,6 +490,9 @@ func (op *Op) installLine(line string) {
 	if step, ok := strings.CutPrefix(line, "==> "); ok {
 		if !slices.Contains(op.Steps, step) {
 			op.Steps = slices.Insert(op.Steps, op.Step+1, step)
+			if len(op.Times) > op.Step+1 {
+				op.Times = slices.Insert(op.Times, op.Step+1, 0)
+			}
 		}
 		op.at(step, line)
 	} else {
