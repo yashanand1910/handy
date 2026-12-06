@@ -1,3 +1,4 @@
 - **Machine usage at a glance:** C, G, R and D bars for CPU, GPU, RAM and disk next to a chat's machine and on the machine pills, green to orange to red as they fill; machine details has a Usage section with the full numbers
 - **Smoother chat:** the chat no longer jumps the last few points when Working appears or goes away, or when you press Stop
 - **Follows from near the end:** scrolled just short of the bottom, a new message still brings you all the way down
+- **Select part of a message:** long-press the text of any message to select just the words you want and copy them; long-press around the text (the bubble, the gaps) for the usual menu
