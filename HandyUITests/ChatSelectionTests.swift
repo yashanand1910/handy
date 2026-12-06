@@ -13,7 +13,8 @@ final class ChatSelectionTests: XCTestCase {
         save(app.debugDescription, "select-tree-before.txt")
         XCTAssertTrue(found, "no selectable text in your message")
 
-        text.press(forDuration: 1.2)
+        // On its first line's words
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).press(forDuration: 1.2)
         sleep(1)
         save(app.screenshot().pngRepresentation, "select-text.png")
         save(app.debugDescription, "select-tree-text.txt")

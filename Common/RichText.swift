@@ -272,7 +272,7 @@ struct SelectableText: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MessageTextView {
-        let view = MessageTextView(usingTextLayoutManager: false)
+        let view = MessageTextView()
         view.isEditable = false
         view.isScrollEnabled = false
         view.backgroundColor = .clear
@@ -307,19 +307,24 @@ struct SelectableText: UIViewRepresentable {
     }
 }
 
-/// A read-only text view that takes touches only on its words: a long-press there selects,
-/// and one anywhere else in it (past the end of a short line, between paragraphs) goes to what's
-/// behind. While it has a selection it takes them all, so the handles drag anywhere and a tap
-/// beside the words clears it.
+/// A read-only text view that takes touches only beside its words: a long-press on a line
+/// (or between two lines) selects, and one past the end of a short line goes to what's behind.
+/// While it has a selection it takes them all, so the handles drag anywhere and a tap beside
+/// the words clears it. (On TextKit 2, the default: as a TextKit 1 view its text was missing
+/// from the message menu's lifted copy.)
 final class MessageTextView: UITextView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard super.point(inside: point, with: event) else { return false }
         if isFirstResponder && selectedRange.length > 0 { return true }
-        guard layoutManager.numberOfGlyphs > 0 else { return false }
+        guard let manager = textLayoutManager else { return true }
         let p = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
-        let glyph = layoutManager.glyphIndex(for: p, in: textContainer)
-        let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
-        return line.insetBy(dx: -6, dy: 0).contains(p)
+        // The paragraph at that height, then its line nearest to it
+        guard let paragraph = manager.textLayoutFragment(for: CGPoint(x: 0, y: p.y)) else { return false }
+        let origin = paragraph.layoutFragmentFrame.origin
+        let y = p.y - origin.y
+        guard let line = paragraph.textLineFragments.min(by: { abs($0.typographicBounds.midY - y) < abs($1.typographicBounds.midY - y) }) else { return false }
+        let x = p.x - origin.x
+        return x >= line.typographicBounds.minX - 6 && x <= line.typographicBounds.maxX + 6
     }
 }
 

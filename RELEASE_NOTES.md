@@ -1,6 +1,3 @@
-- **Every count in the Dynamic Island:** needs you and working on the left, background and done on the right, each a number over its colour (orange, blue, dotted blue, green); with two activities up, the small one shows the count that matters most
-- **Select across a whole message:** a message's paragraphs, headings and lists are one text now, so a selection runs through all of it, and code blocks select too; long-press anywhere that isn't words (beside a short line, around the text) for the usual menu
-- **Bars without letters:** a machine's load is four plain bars, always CPU, GPU, memory, disk
-- **Update and Publish images:** a machine's menu says what each does (Rebuild images is now Publish images), and machine details has a Config line that always says where it stands; the pill's arrow still only shows when something is out of sync
-- **Lighter on the battery:** machines send their load only when it moves, lock-screen step text updates at most every 10 seconds, the app pings every 30 seconds instead of 10, and messages are laid out once instead of on every redraw
-- **Lock-screen usage widget:** asks whichever machines exist now, not a list built into the app
+- **Message menu shows the message again:** long-pressing beside a message's words lifted an empty bubble; the text is back in it
+- **Fable in usage:** machines signed in with a token now report the Fable weekly limit too, so it's back on the usage card and the lock-screen widgets
+- **Gone machines drop out of usage:** a machine that no longer exists stops contributing its last, frozen limits

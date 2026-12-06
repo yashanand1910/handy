@@ -261,6 +261,8 @@ final class Store {
             for await (name, u) in group {
                 if let u, usage[name] != u { usage[name] = u; changed = true }
             }
+            // A machine that's gone takes its last report with it (its limits would never move again)
+            for name in usage.keys where host(named: name) == nil { usage[name] = nil; changed = true }
             if changed {
                 Self.save("usage", usage) // the card shows the last numbers at launch and offline
                 WidgetCenter.shared.reloadAllTimelines() // the lock-screen usage widgets

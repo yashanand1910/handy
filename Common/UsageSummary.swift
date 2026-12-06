@@ -22,8 +22,8 @@ struct UsageSummary {
             groups[u.account.isEmpty ? machine : u.account, default: []].append((machine, u))
         }
         accounts = groups.map { id, members in
-            // Each limit from the freshest machine that reports it: a machine on a setup token
-            // reports only 5-hour and Week, one with /login also the per-model limits
+            // Each limit from the freshest machine that reports it (not every machine reports
+            // every per-model limit)
             let byFresh = members.sorted { ($0.1.fetched ?? .distantPast) > ($1.1.fetched ?? .distantPast) }
             var limits: [Usage.Limit] = []
             for (_, u) in byFresh {
