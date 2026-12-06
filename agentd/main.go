@@ -50,7 +50,6 @@ func main() {
 
 	d := newDaemon(name)
 	go d.pushLoop()
-	go loadLoop()
 	go d.queueLoop()
 	go d.opPushLoop()
 	go fetchLoop()

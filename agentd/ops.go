@@ -31,7 +31,7 @@ import (
 // Op is one spawn or terminate, as the app and the op's Live Activity see it.
 type Op struct {
 	ID       string   `json:"id"`
-	Kind     string   `json:"kind"` // spawn | terminate | update (this machine) | image (./update here)
+	Kind     string   `json:"kind"` // spawn | terminate | update (./update here) | image (./publish here)
 	Name     string   `json:"name"` // the machine
 	Region   string   `json:"region"`
 	Type     string   `json:"type"`
@@ -250,7 +250,7 @@ func (d *daemon) opPushLoop() {
 				aps["dismissal-date"] = time.Now().Add(30 * time.Minute).Unix()
 				if ok {
 					title := map[string]string{"spawn": op.Name + " is ready", "terminate": op.Name + " is terminated",
-						"update": op.Name + " is up to date", "image": "Images rebuilt on " + op.Name}[op.Kind]
+						"update": op.Name + " is up to date", "image": "Images published from " + op.Name}[op.Kind]
 					if op.Status == "failed" {
 						title = op.Kind + " " + op.Name + " failed"
 					}
@@ -286,7 +286,7 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, d.name+" is already busy with an op", http.StatusBadRequest)
 		return
 	case op.Kind == "image":
-		op.Steps = append(updateSteps(), "Check", "Build dev", "Push dev", "Build dev-private", "Push dev-private")
+		op.Steps = slices.Concat([]string{"Push"}, updateSteps(), []string{"Check", "Build dev", "Push dev", "Build dev-private", "Push dev-private"})
 	default:
 		op.Steps = updateSteps()
 	}
@@ -298,11 +298,11 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"id": op.ID})
 }
 
-// updateSteps: what scripts/upgrade will run here (Ubuntu: every install step; beam: the user
-// ones), after the pull. Rebuild images (./update) runs the same, then builds.
+// updateSteps: what ./update will run here (Ubuntu: every install step; beam: the user ones),
+// after the pull. Publish images (./publish) runs the same, then builds.
 func updateSteps() []string {
-	out, _ := exec.Command(filepath.Join(home, "code/dotfiles/scripts/upgrade"), "--steps").Output()
-	return append([]string{"Pull"}, strings.Fields(string(out))...)
+	out, _ := exec.Command(filepath.Join(dotfiles, "update"), "--steps").Output()
+	return strings.Fields(string(out))
 }
 
 // The steps, as the app shows them. Bootstrap's are install.sh's ("==> <step>"); docker-engine
@@ -490,34 +490,36 @@ func (op *Op) installLine(line string) {
 	}
 }
 
-// update brings this machine up to date: the latest dotfiles, then scripts/upgrade (the steps
-// bootstrap ran, minus copying credentials, which would overwrite newer local ones), which
-// restarts agentd last (this process outlives that).
+// update runs ./update: the latest dotfiles, then the steps bootstrap ran (minus copying
+// credentials, which would overwrite newer local ones), which restart agentd last (this
+// process outlives that).
 func (op *Op) update() error {
-	dotfiles := filepath.Join(home, "code/dotfiles")
-	op.at("Pull", "git pull")
-	if err := op.stream(exec.Command("git", "-C", dotfiles, "pull", "--ff-only"), op.note); err != nil {
-		return fmt.Errorf("git pull: %v (%s)", err, op.Detail)
-	}
-	cmd := exec.Command(filepath.Join(dotfiles, "scripts/upgrade"))
-	cmd.Env = append(os.Environ(), "AGENTD_NAME="+op.Name)
-	if err := op.stream(cmd, op.installLine); err != nil {
-		return fmt.Errorf("upgrade: %v (%s)", err, op.Detail)
+	if err := op.script("./update"); err != nil {
+		return err
 	}
 	op.note(op.Name + " is up to date")
 	return nil
 }
 
-// image runs ./update: pulls (stopping on uncommitted changes), upgrades this machine like
-// update, then builds and pushes the dev and dev-private images new machines start from.
+// image runs ./publish: pushes the dotfiles (stopping on uncommitted changes), updates this
+// machine like update, then builds and pushes the dev and dev-private images new machines
+// start from.
 func (op *Op) image() error {
-	cmd := exec.Command("zsh", "-c", "source ~/.oh-my-zsh/custom/env.zsh && ./update")
-	cmd.Dir = filepath.Join(home, "code/dotfiles")
+	if err := op.script("source ~/.oh-my-zsh/custom/env.zsh && ./publish"); err != nil {
+		return err
+	}
+	op.note("Images published")
+	return nil
+}
+
+// script runs a dotfiles script, following its "==> <step>" lines.
+func (op *Op) script(command string) error {
+	cmd := exec.Command("zsh", "-c", command)
+	cmd.Dir = dotfiles
 	cmd.Env = append(os.Environ(), "AGENTD_NAME="+op.Name)
 	if err := op.stream(cmd, op.installLine); err != nil {
-		return fmt.Errorf("./update: %v (%s)", err, op.Detail)
+		return fmt.Errorf("%s: %v (%s)", command[strings.LastIndex(command, "./"):], err, op.Detail)
 	}
-	op.note("Images pushed")
 	return nil
 }
 

@@ -23,14 +23,14 @@ nvim, in tmux.
   is open in it or a file has unsaved changes.
 - **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
   and runs `scripts/bootstrap` on them over SSH until their agentd answers; terminates them
-  after running `scripts/nuke` on them. Each machine can also update itself (dotfiles, tools,
-  agentd) or run `./update`. Only instances tagged `handy=<name>` can be
+  after running `scripts/nuke` on them. Each machine can also update itself (`./update`: dotfiles, tools,
+  agentd) or publish the dev images (`./publish`). Only instances tagged `handy=<name>` can be
   terminated, never the machine doing it. Each spawn or terminate is its own process
   (`agentd op <id>`, it outlives agentd restarts) with its own Live Activity. AWS
   credentials come from `env.zsh`; new machines get the `yash-master` key pair
   (`~/.ssh/master`) and a `handy-ssh` security group, created per region where missing.
-- **Live Activity:** started over APNs when a session gets busy, updated as it goes, and
-  ended once every session is idle.
+- **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts and statuses at once, a step's
+  words at most every 10 seconds: each push wakes the phone), and ended once every session is idle.
 
 It listens on `127.0.0.1:7787` behind a bearer token. cloudflared publishes it at
 `https://handy-<name>.yashanand.dev`.
@@ -69,8 +69,8 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies. `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `scripts/upgrade` last ran) |
-| `GET /events[?session=id]` | Server-sent events: `state` on every change, and `messages` for that session |
+| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies. `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
+| `GET /events[?session=id]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and `messages` for that session |
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text}]`, where role is `user`, `assistant` or `tool` |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
@@ -95,7 +95,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |
 | `POST /spawn {"Name", "Region", "Type", "Disk"}` | Start spawning a machine; returns `{"id"}` of the op. Progress is in `/state`'s `ops` |
 | `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
-| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` pulls dotfiles and runs `scripts/upgrade` (install steps, then agentd); `image` runs `./update` (the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
+| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` runs `./update` (pull, install steps, then agentd); `image` runs `./publish` (push, the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |
 | `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ec2}`; `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
 | `GET /ping` | 204, for the app's latency |

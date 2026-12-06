@@ -411,6 +411,22 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	return s
 }
 
+// sameShape reports whether two summaries differ only in their words (titles aside): the
+// same counts, and the same sessions with the same status and progress.
+func (s Summary) sameShape(o Summary) bool {
+	if s.Working != o.Working || s.Waiting != o.Waiting || s.Finished != o.Finished || s.Queued != o.Queued ||
+		s.Background != o.Background || len(s.Sessions) != len(o.Sessions) {
+		return false
+	}
+	for i, a := range s.Sessions {
+		b := o.Sessions[i]
+		if a.Title != b.Title || a.Status != b.Status || a.Done != b.Done || a.Total != b.Total || a.Queued != b.Queued {
+			return false
+		}
+	}
+	return true
+}
+
 // pushLoop starts this machine's Live Activity when a session gets busy, keeps it current,
 // and ends it once everything is idle and the app has seen what finished.
 // activityLull is how long everything must stay idle (and seen) before the Live Activity ends.
@@ -421,6 +437,7 @@ func (d *daemon) pushLoop() {
 		log.Printf("no APNs key in %s, Live Activity off", confDir)
 		return
 	}
+	var sent time.Time // the last update that went out
 	for range time.Tick(3 * time.Second) {
 		agents := d.sessions()
 		for _, n := range d.track(agents) {
@@ -467,6 +484,12 @@ func (d *daemon) pushLoop() {
 			continue
 		}
 
+		// Every push wakes the phone. A step ticking by (only the words changed, no count and
+		// no session's status or progress) can wait: those go at most every 10 seconds
+		if event == "update" && last != nil && time.Since(sent) < 10*time.Second && last.sameShape(s) {
+			continue
+		}
+
 		// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
 		// requires it), silently.
 		urgent := event == "start" || (last != nil && s.Waiting > last.Waiting)
@@ -485,6 +508,7 @@ func (d *daemon) pushLoop() {
 			d.push.Started = time.Now()
 		}
 		if err == nil || err == errBadToken {
+			sent = time.Now()
 			d.lastSum = &s
 		} else {
 			log.Printf("apns %s: %v", event, err)

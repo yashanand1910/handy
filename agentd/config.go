@@ -11,7 +11,7 @@ import (
 )
 
 // ConfigStatus is how this machine's dotfiles stand against origin: commits it hasn't pulled
-// (behind), commits and files it hasn't pushed (ahead, changed), and whether scripts/upgrade
+// (behind), commits and files it hasn't pushed (ahead, changed), and whether ./update
 // has run since the last pull (unapplied). All zero: in sync.
 type ConfigStatus struct {
 	Behind    int  `json:"behind"`
@@ -23,7 +23,7 @@ type ConfigStatus struct {
 var (
 	dotfiles    = filepath.Join(home, "code/dotfiles")
 	configCache ttl[ConfigStatus]
-	// scripts/upgrade writes the commit it applied here when it finishes
+	// ./update writes the commit it applied here when it finishes
 	appliedPath = filepath.Join(home, ".local/state/dotfiles/applied")
 )
 
@@ -40,7 +40,7 @@ func readConfig() ConfigStatus {
 	if s := git("status", "--porcelain"); s != "" {
 		c.Changed = len(strings.Split(s, "\n"))
 	}
-	// No record yet (upgrade hasn't run since it started writing one): don't cry wolf
+	// No record yet (./update hasn't run since it started writing one): don't cry wolf
 	if b, err := os.ReadFile(appliedPath); err == nil {
 		c.Unapplied = strings.TrimSpace(string(b)) != git("rev-parse", "HEAD")
 	}
