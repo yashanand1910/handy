@@ -262,15 +262,6 @@ struct SelectableText: UIViewRepresentable {
     /// Paints the plain text (what's in the label colour) another colour
     var color: UIColor? = nil
 
-    /// What the view shows and how big it came out, so a redraw with the same text costs nothing.
-    final class Coordinator {
-        var text: NSAttributedString?
-        var color: UIColor?
-        var fit: (width: CGFloat, size: CGSize)?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
     func makeUIView(context: Context) -> MessageTextView {
         let view = MessageTextView()
         view.isEditable = false
@@ -282,27 +273,18 @@ struct SelectableText: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: MessageTextView, context: Context) { show(in: view, context.coordinator) }
-
-    private func show(in view: MessageTextView, _ c: Coordinator) {
-        guard c.text !== text || c.color != color else { return }
-        c.text = text
-        c.color = color
-        c.fit = nil
-        view.attributedText = color.map { text.painted($0) } ?? text
-    }
+    func updateUIView(_ view: MessageTextView, context: Context) { view.show(text, painted: color) }
 
     /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
-        let c = context.coordinator
-        show(in: uiView, c)
+        uiView.show(text, painted: color)
         let width = proposal.width ?? .greatestFiniteMagnitude
-        if let fit = c.fit, fit.width == width { return fit.size }
+        if let fit = uiView.fit, fit.width == width { return fit.size }
         let used = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                      options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         let w = min(ceil(used.width) + 1, width)
         let size = CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
-        c.fit = (width, size)
+        uiView.fit = (width, size)
         return size
     }
 }
@@ -310,9 +292,24 @@ struct SelectableText: UIViewRepresentable {
 /// A read-only text view that takes touches only beside its words: a long-press on a line
 /// (or between two lines) selects, and one past the end of a short line goes to what's behind.
 /// While it has a selection it takes them all, so the handles drag anywhere and a tap beside
-/// the words clears it. (On TextKit 2, the default: as a TextKit 1 view its text was missing
-/// from the message menu's lifted copy.)
+/// the words clears it.
 final class MessageTextView: UITextView {
+    /// What it shows and how big that came out, so a redraw with the same text costs nothing.
+    /// Kept on the view, not a coordinator: each view must get its text (the message menu's
+    /// lifted copy stayed empty when one that was only measured took it).
+    private var source: NSAttributedString?
+    private var paint: UIColor?
+    var fit: (width: CGFloat, size: CGSize)?
+
+    /// Shows the text, with its plain parts (what's in the label colour) in another colour if given.
+    func show(_ text: NSAttributedString, painted color: UIColor?) {
+        guard source !== text || paint != color else { return }
+        source = text
+        paint = color
+        fit = nil
+        attributedText = color.map { text.painted($0) } ?? text
+    }
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard super.point(inside: point, with: event) else { return false }
         if isFirstResponder && selectedRange.length > 0 { return true }
