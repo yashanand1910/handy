@@ -133,7 +133,7 @@ func claudeAccount() Account {
 // fetchLimits asks Anthropic for the plan's limits with this machine's Claude Code login,
 // the same read-only request Claude Code's /usage makes. Without a /login (only a
 // `claude setup-token` token, which can't read them: 403) they come from the rate-limit
-// headers of a one-token reply instead, which lack the per-model limits.
+// headers of a one-token reply instead.
 func fetchLimits() ([]UsageLimit, error) {
 	var creds struct {
 		OAuth struct {
@@ -188,8 +188,10 @@ func fetchLimits() ([]UsageLimit, error) {
 	return limits, nil
 }
 
-// tokenLimits reads the 5-hour and weekly limits from the headers Anthropic sends with every
-// reply, asking for one token from the smallest model with CLAUDE_CODE_OAUTH_TOKEN.
+// tokenLimits reads the limits from the headers Anthropic sends with every reply, asking for
+// one token with CLAUDE_CODE_OAUTH_TOKEN. The 5-hour and weekly limits come with any model's
+// reply; a model's own weekly limit (a third claim, "7d_oi" for Fable) only with its own, so
+// it asks Fable.
 func tokenLimits() ([]UsageLimit, error) {
 	var token string
 	for _, kv := range zshEnv("CLAUDE_CODE_OAUTH_TOKEN") {
@@ -200,7 +202,7 @@ func tokenLimits() ([]UsageLimit, error) {
 	if token == "" {
 		return nil, fmt.Errorf("no Claude login")
 	}
-	body := `{"model":"claude-haiku-5-5","max_tokens":1,"system":"You are Claude Code, Anthropic's official CLI for Claude.","messages":[{"role":"user","content":"hi"}]}`
+	body := `{"model":"claude-fable-5-2","max_tokens":1,"system":"You are Claude Code, Anthropic's official CLI for Claude.","messages":[{"role":"user","content":"hi"}]}`
 	req, _ := http.NewRequest("POST", "https://api.anthropic.com/v1/messages", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-version", "2023-06-01")
@@ -212,7 +214,15 @@ func tokenLimits() ([]UsageLimit, error) {
 	}
 	resp.Body.Close()
 	limits := []UsageLimit{}
-	for _, l := range []struct{ key, label string }{{"5h", "5-hour"}, {"7d", "Week"}} {
+	claims := []struct{ key, label string }{{"5h", "5-hour"}, {"7d", "Week"}}
+	for k := range resp.Header {
+		if key, ok := strings.CutPrefix(strings.ToLower(k), "anthropic-ratelimit-unified-7d_"); ok {
+			if key, ok = strings.CutSuffix(key, "-utilization"); ok {
+				claims = append(claims, struct{ key, label string }{"7d_" + key, "Week · Fable"})
+			}
+		}
+	}
+	for _, l := range claims {
 		h := func(k string) string { return resp.Header.Get("anthropic-ratelimit-unified-" + l.key + "-" + k) }
 		used, err := strconv.ParseFloat(h("utilization"), 64)
 		if err != nil {
