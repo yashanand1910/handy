@@ -33,6 +33,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION) # XcodeGen's default is a fixed 1.0 (1)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true # agentd pushes every update at priority 10
         # Single user: agentd's shared token is built in (CI secret AGENTD_TOKEN), and any of
         # these machines lists the rest, so there's nothing to set up
         HandyToken: ${AGENTD_TOKEN}

@@ -1,1 +1,1 @@
-- **Message menu shows the message:** long-pressing beside a message's words lifted an empty bubble (it had since messages became selectable); the lifted copy now has its text
+- **Live Activity keeps up with the work:** its updates went at low priority, which iOS holds back and batches, so the card could show a step from minutes ago; they now go at once
