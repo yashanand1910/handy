@@ -90,24 +90,48 @@ func TestFinishedUntilSeen(t *testing.T) {
 func TestEndedOnlyCurrent(t *testing.T) {
 	stateFile = filepath.Join(t.TempDir(), "push.json")
 	d := newDaemon("t")
-	d.push.Update = "new"
-	push := func(token string) {
-		r := httptest.NewRequest("POST", "/push", strings.NewReader(`{"Kind":"ended","Token":"`+token+`"}`))
+	phone := d.device("phone")
+	phone.Update = "new"
+	push := func(dev, token string) {
+		r := httptest.NewRequest("POST", "/push", strings.NewReader(`{"Kind":"ended","Device":"`+dev+`","Token":"`+token+`"}`))
 		d.handlePush(httptest.NewRecorder(), r)
 	}
-	push("old")
-	if d.push.Update != "new" {
+	push("phone", "old")
+	if phone.Update != "new" {
 		t.Fatalf("an old activity ending dropped the current one")
 	}
-	push("new")
-	if d.push.Update != "" {
+	// The iPad has no card: that says nothing about the phone's
+	push("ipad", "-")
+	if phone.Update != "new" {
+		t.Fatalf("another device's activity ending dropped the phone's")
+	}
+	push("phone", "new")
+	if phone.Update != "" {
 		t.Fatalf("the current activity ending kept its token")
 	}
 	// Started, but its token never came: whatever ends, it may be that one, so it's gone
-	d.push.Started = time.Now()
-	push("whichever")
-	if !d.push.Started.IsZero() {
+	phone.Started = time.Now()
+	push("phone", "whichever")
+	if !phone.Started.IsZero() {
 		t.Fatalf("an end with no token known kept the started activity")
+	}
+}
+
+// Each device gets its own push-to-start token; one an older app registered without saying
+// which device moves to the device that registers it again.
+func TestStartPerDevice(t *testing.T) {
+	stateFile = filepath.Join(t.TempDir(), "push.json")
+	d := newDaemon("t")
+	d.push.Start = "phone-start" // from before Activities
+	d.loadPush()
+	push := func(dev, token string) {
+		r := httptest.NewRequest("POST", "/push", strings.NewReader(`{"Kind":"start","Device":"`+dev+`","Token":"`+token+`"}`))
+		d.handlePush(httptest.NewRecorder(), r)
+	}
+	push("ipad", "ipad-start")
+	push("phone", "phone-start")
+	if len(d.push.Activities) != 2 || d.device("phone").Start != "phone-start" || d.device("ipad").Start != "ipad-start" {
+		t.Fatalf("activities: %+v", d.push.Activities)
 	}
 }
 

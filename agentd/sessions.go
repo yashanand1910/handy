@@ -88,7 +88,6 @@ type daemon struct {
 	pumpMu     sync.Mutex
 	push       pushState
 	apns       *apnsClient
-	lastSum    *Summary
 	quietSince time.Time             // when everything last went idle and seen; zero while active
 	hooks      map[string]*hookState // session id -> what its hooks said last
 	status     map[string]string     // session id -> status at the last push tick

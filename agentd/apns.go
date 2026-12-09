@@ -107,11 +107,24 @@ func shorten(s string, n int) string {
 // 4KB); it lists as many as fit.
 const activityLines = 6
 
+// activity is this machine's Live Activity on one device: every iPhone and iPad gets its own,
+// so one device's card ending (or never being there) can't start another on a different one.
+type activity struct {
+	Start   string    `json:"start"`   // the device's push-to-start token
+	Update  string    `json:"update"`  // its running activity, if any
+	Started time.Time `json:"started"` // when we started the activity that may still be showing; zero once it's gone
+	sum     *Summary  // what it shows (the last update sent)
+	sent    time.Time // when that went out
+}
+
 // pushState is what the app registered via /push, kept across restarts.
 type pushState struct {
-	Start   string            `json:"start"`         // app-wide push-to-start token
-	Update  string            `json:"update"`        // this machine's running activity, if any
-	Started time.Time         `json:"started"`       // when we started the activity that may still be showing; zero once it's gone
+	// By device (the app's identifierForVendor; "" for apps that don't say)
+	Activities map[string]*activity `json:"activities,omitempty"`
+	// Before Activities, the one device's: moved into Activities[""] on load
+	Start   string            `json:"start,omitempty"`
+	Update  string            `json:"update,omitempty"`
+	Started time.Time         `json:"started,omitzero"`
 	Devices []string          `json:"devices"`       // the app's tokens for ordinary notifications
 	URL     string            `json:"url"`           // how the app reaches this agentd, for replies from a notification
 	Ops     map[string]string `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
@@ -130,6 +143,21 @@ func (d *daemon) loadPush() {
 	if d.push.Read != nil {
 		d.read = d.push.Read
 	}
+	if d.push.Start != "" || d.push.Update != "" {
+		d.device("").Start, d.device("").Update, d.device("").Started = d.push.Start, d.push.Update, d.push.Started
+	}
+	d.push.Start, d.push.Update, d.push.Started = "", "", time.Time{}
+}
+
+// device is the activity of the device that registered dev, made on first use.
+func (d *daemon) device(dev string) *activity {
+	if d.push.Activities == nil {
+		d.push.Activities = map[string]*activity{}
+	}
+	if d.push.Activities[dev] == nil {
+		d.push.Activities[dev] = &activity{}
+	}
+	return d.push.Activities[dev]
 }
 
 func (d *daemon) savePush() {
@@ -156,13 +184,21 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d.push.URL = "https://" + r.Host
-	case "start":
-		d.push.Start = body["Token"]
-	case "update":
-		if d.push.Update != body["Token"] {
-			log.Printf("live activity token from the phone")
-			d.push.Update = body["Token"]
-			d.lastSum = nil // send the current state to the new activity
+	case "start", "update":
+		t, a := body["Token"], d.device(body["Device"])
+		// A token is one device's: if another entry has it (an older app that didn't say
+		// which device it is), that entry was this device, and keeping it would start two cards
+		for dev, o := range d.push.Activities {
+			if o != a && (o.Start == t || o.Update == t) {
+				delete(d.push.Activities, dev)
+			}
+		}
+		if body["Kind"] == "start" {
+			a.Start = t
+		} else if a.Update != t {
+			log.Printf("live activity token from %s", deviceName(body["Device"]))
+			a.Update = t
+			a.sum = nil // send the current state to the new activity
 		}
 	case "op":
 		if d.push.Ops == nil {
@@ -173,13 +209,15 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		// You dismissed the activity (or iOS ended it): start a new one on the next change.
 		// A token that isn't the current activity's is an older one leaving the Lock Screen:
 		// the current one stays ("-": whichever, older apps; no token yet: can't tell, so gone).
-		if t := body["Token"]; t != "-" && d.push.Update != "" && t != d.push.Update {
+		// Only that device's: the iPad having no card says nothing about the phone's.
+		a := d.device(body["Device"])
+		if t := body["Token"]; t != "-" && a.Update != "" && t != a.Update {
 			return
 		}
-		if d.push.Update != "" || !d.push.Started.IsZero() {
-			log.Printf("live activity ended on the phone")
+		if a.Update != "" || !a.Started.IsZero() {
+			log.Printf("live activity ended on %s", deviceName(body["Device"]))
 		}
-		d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
+		a.Update, a.Started, a.sum = "", time.Time{}, nil
 	default:
 		http.Error(w, "Kind is device, start, update, op or ended", http.StatusBadRequest)
 		return
@@ -438,7 +476,6 @@ func (d *daemon) pushLoop() {
 		log.Printf("no APNs key in %s, Live Activity off", confDir)
 		return
 	}
-	var sent time.Time // the last update that went out
 	for range time.Tick(3 * time.Second) {
 		agents := d.sessions()
 		for _, n := range d.track(agents) {
@@ -446,12 +483,8 @@ func (d *daemon) pushLoop() {
 		}
 
 		d.mu.Lock()
-		// iOS ends a Live Activity after 8 hours at most; past that, updates go nowhere
-		if !d.push.Started.IsZero() && time.Since(d.push.Started) > 8*time.Hour {
-			d.push.Update, d.push.Started, d.lastSum = "", time.Time{}, nil
-		}
 		s := summarize(agents, d.unseen)
-		p, last, unseen := d.push, d.lastSum, len(d.unseen)
+		unseen := len(d.unseen)
 		d.mu.Unlock()
 		// A question you've seen doesn't keep the activity up by itself: you might never answer
 		active := s.Working+s.Waiting-s.asking+s.Background+unseen > 0
@@ -464,60 +497,85 @@ func (d *daemon) pushLoop() {
 			d.quietSince = time.Now()
 		}
 		lull := !active && time.Since(d.quietSince) > activityLull
+		devs := map[string]activity{}
+		for dev, a := range d.push.Activities {
+			// iOS ends a Live Activity after 8 hours at most; past that, updates go nowhere
+			if !a.Started.IsZero() && time.Since(a.Started) > 8*time.Hour {
+				a.Update, a.Started, a.sum = "", time.Time{}, nil
+			}
+			devs[dev] = *a
+		}
 		d.mu.Unlock()
-		if last != nil && reflect.DeepEqual(*last, s) && !(lull && p.Update != "") {
-			continue
+		for dev, a := range devs {
+			d.pushTo(dev, a, s, active, lull)
 		}
-
-		var event string
-		var token string
-		switch {
-		case p.Update != "" && !lull:
-			event, token = "update", p.Update
-		case p.Update != "":
-			event, token = "end", p.Update
-		// One at a time: until the phone hands over the started one's token (the app does
-		// when iOS wakes it, or when you open it) or says it's gone, starting another would
-		// only stack a second card next to it
-		case active && p.Start != "" && p.Started.IsZero():
-			event, token = "start", p.Start
-		default:
-			continue
-		}
-
-		// Every push wakes the phone. A step ticking by (only the words changed, no count and
-		// no session's status or progress) can wait: those go at most every 10 seconds
-		if event == "update" && last != nil && time.Since(sent) < 10*time.Second && last.sameShape(s) {
-			continue
-		}
-
-		// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
-		// requires it), silently. Every push goes at priority 10: iOS holds priority 5 ones back
-		// and batches them, so the card fell minutes behind the work (the app asks for frequent
-		// updates, and the throttle above keeps within that budget).
-		err := d.apns.send(token, d.payload(event, s, event == "start"), true)
-		if event != "update" {
-			log.Printf("live activity %s: %v", event, err)
-		}
-
-		d.mu.Lock()
-		switch {
-		case err == errBadToken && event == "start":
-			d.push.Start = ""
-		case err == errBadToken || (err == nil && event == "end"):
-			d.push.Update, d.push.Started = "", time.Time{} // gone; the next busy spell starts a new one
-		case err == nil && event == "start":
-			d.push.Started = time.Now()
-		}
-		if err == nil || err == errBadToken {
-			sent = time.Now()
-			d.lastSum = &s
-		} else {
-			log.Printf("apns %s: %v", event, err)
-		}
-		d.savePush()
-		d.mu.Unlock()
 	}
+}
+
+// pushTo brings one device's Live Activity up to date with s: starts, updates or ends it.
+func (d *daemon) pushTo(dev string, a activity, s Summary, active, lull bool) {
+	if a.sum != nil && reflect.DeepEqual(*a.sum, s) && !(lull && a.Update != "") {
+		return
+	}
+	var event, token string
+	switch {
+	case a.Update != "" && !lull:
+		event, token = "update", a.Update
+	case a.Update != "":
+		event, token = "end", a.Update
+	// One at a time: until the device hands over the started one's token (the app does
+	// when iOS wakes it, or when you open it) or says it's gone, starting another would
+	// only stack a second card next to it
+	case active && a.Start != "" && a.Started.IsZero():
+		event, token = "start", a.Start
+	default:
+		return
+	}
+
+	// Every push wakes the phone. A step ticking by (only the words changed, no count and
+	// no session's status or progress) can wait: those go at most every 10 seconds
+	if event == "update" && a.sum != nil && time.Since(a.sent) < 10*time.Second && a.sum.sameShape(s) {
+		return
+	}
+
+	// Notifications do the alerting; the activity alerts only when it starts (ActivityKit
+	// requires it), silently. Every push goes at priority 10: iOS holds priority 5 ones back
+	// and batches them, so the card fell minutes behind the work (the app asks for frequent
+	// updates, and the throttle above keeps within that budget).
+	err := d.apns.send(token, d.payload(event, s, event == "start"), true)
+	if event != "update" {
+		log.Printf("live activity %s on %s: %v", event, deviceName(dev), err)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.push.Activities[dev]
+	if p == nil { // gone meanwhile (its token turned up under another device)
+		return
+	}
+	switch {
+	case err == errBadToken && event == "start":
+		p.Start = ""
+	case err == nil && event == "start":
+		p.Started = time.Now()
+	case p.Update != a.Update: // a new activity's token came in meanwhile: that one's current
+	case err == errBadToken || (err == nil && event == "end"):
+		p.Update, p.Started = "", time.Time{} // gone; the next busy spell starts a new one
+	}
+	if err == nil || err == errBadToken {
+		p.sent, p.sum = time.Now(), &s
+	} else {
+		log.Printf("apns %s: %v", event, err)
+	}
+	d.savePush()
+}
+
+// deviceName names a device in the log by the start of its id.
+func deviceName(dev string) string {
+	if dev == "" {
+		return "the phone"
+	}
+	return "device " + short(dev)
 }
 
 // payload builds the APNs body.

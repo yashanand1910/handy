@@ -30,7 +30,8 @@ nvim, in tmux.
   credentials come from `env.zsh`; new machines get the `yash-master` key pair
   (`~/.ssh/master`) and a `handy-ssh` security group, created per region where missing.
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts and statuses at once, a step's
-  words at most every 10 seconds: each push wakes the phone), and ended once every session is idle.
+  words at most every 10 seconds: each push wakes the phone), and ended once every session is idle. Each iPhone and
+  iPad has its own, tracked apart.
 
 It listens on `127.0.0.1:7787` behind a bearer token. cloudflared publishes it at
 `https://handy-<name>.yashanand.dev`.
@@ -87,7 +88,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /sessions/{id}/asks` | Tap-to-answer choices for the session's last message, when it asks something (from Haiku; cached per message) |
 | `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
-| `POST /push {"Kind": "device", "start", "update" or "op", "Token", "Label"}` | The app's notification and Live Activity push tokens (`op`: Label is the op id) |
+| `POST /push {"Kind": "device", "start", "update", "ended" or "op", "Token", "Label", "Device"}` | The app's notification and Live Activity push tokens (`op`: Label is the op id). Device (the app's identifierForVendor) keeps each device's Live Activity apart |
 | `GET /github-repos` | `[{name, description, private, pushed, path}]`: every repo `gh` can clone, newest push first (cached 10 min); `path` is where it clones to |
 | `POST /clone {"Repo"}` | Start cloning `owner/name` into `~/code/name` (your own) or `~/code/owner/name`; it's in `/state`'s `clones` until it shows in `repos` (or with its `error`) |
 | `GET /regions` | AWS regions a machine can be spawned in |
