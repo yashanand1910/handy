@@ -1,1 +1,2 @@
-- **Sidebar blurs under the bar:** the session list (the iPad sidebar too) now fades away under the top buttons like the chat does
+- **One Live Activity per device:** your iPad gets its own card now, and opening Handy on one device no longer stacks a fresh card on the other
+- **Stuck cards go:** if a machine has more than one card showing, the extra ones end on their own

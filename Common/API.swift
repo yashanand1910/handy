@@ -499,8 +499,8 @@ struct API {
         _ = try await call("/seen", ["Session": session, "Message": message])
     }
 
-    func registerPush(kind: String, token: String, label: String) async throws {
-        _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label])
+    func registerPush(kind: String, token: String, label: String, device: String = "") async throws {
+        _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label, "Device": device])
     }
 
     /// Streams /events until the connection drops. agentd sends a comment every 15s, so a

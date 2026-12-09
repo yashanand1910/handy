@@ -142,12 +142,15 @@ final class Store {
     @ObservationIgnored private var activityTask: Task<Void, Never>?
     @ObservationIgnored private var activityHosts: [String] = []
 
+    /// This device, to agentd: each iPhone and iPad has its own Live Activity.
+    private static let device = UIDevice.current.identifierForVendor?.uuidString ?? ""
+
     private func registerLiveActivity() {
         let online = hosts.filter(\.online)
         guard Demo.screen == nil, online.map(\.name) != activityHosts else { return }
         activityHosts = online.map(\.name)
         activityTask?.cancel()
-        activityTask = online.isEmpty ? nil : Task { await LiveActivity.register(online) }
+        activityTask = online.isEmpty ? nil : Task { await LiveActivity.register(online, device: Self.device) }
     }
 
     func link(_ host: Host) -> Reach {
@@ -173,7 +176,7 @@ final class Store {
     /// The app came to the front: find machines, connect, and watch for silence.
     func activate() {
         deactivate()
-        if Demo.screen == nil { let online = hosts.filter(\.online); Task { await LiveActivity.reportGone(online) } }
+        if Demo.screen == nil { let online = hosts.filter(\.online); Task { await LiveActivity.reportGone(online, device: Self.device) } }
         let now = Date()
         for host in hosts { lastEvent[host.name] = now }
         loops = [
