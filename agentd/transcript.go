@@ -82,7 +82,9 @@ func (t transcript) runningBackground(now time.Time) []string {
 
 var (
 	// A tool's result when it started a task in the background: the task's id
-	launched = regexp.MustCompile(`^(?:Command running in background with ID: |Monitor started \(task |Async agent launched successfully\.[\s\S]*?agentId: )([A-Za-z0-9_-]+)`)
+	// (a command that outran its timeout is moved there too, after what it printed so far: the
+	// last such line is Claude Code's)
+	launched = regexp.MustCompile(`(?m)^(?:Command running in background with ID: |Command did not complete within its \d+s timeout and was moved to the background \(ID: |Monitor started \(task |Async agent launched successfully\.[\s\S]*?agentId: )([A-Za-z0-9_-]+)`)
 	// Claude Code telling the session a task ended
 	notification = regexp.MustCompile(`<task-notification>([\s\S]*?)</task-notification>`)
 	notifiedID   = regexp.MustCompile(`<task-id>([A-Za-z0-9_-]+)</task-id>`)
@@ -114,6 +116,8 @@ func backgroundLaunch(b block) (bgTask, bool) {
 		if in.Background != nil && *in.Background {
 			return bgTask{label, time.Time{}.Add(ms(in.Timeout, 1_800_000, 7_200_000))}, true
 		}
+		// Any other command goes to the background if it outruns its timeout; its result says
+		return bgTask{label, time.Time{}.Add(30 * time.Minute)}, true
 	case "Monitor":
 		return bgTask{label, time.Time{}.Add(ms(in.TimeoutMS, 300_000, 3_600_000))}, true
 	case "Agent", "Task":
@@ -301,9 +305,10 @@ func (p *parser) feed(r *bufio.Reader) {
 						case e.Type == "user" && b.Type == "tool_result":
 							if l, ok := p.launches[b.ToolUseID]; ok {
 								delete(p.launches, b.ToolUseID)
-								if m := launched.FindStringSubmatch(resultText(b.Content)); m != nil {
-									p.bg[m[1]] = l
-									p.bgOrder = append(p.bgOrder, m[1])
+								if all := launched.FindAllStringSubmatch(resultText(b.Content), -1); all != nil {
+									id := all[len(all)-1][1]
+									p.bg[id] = l
+									p.bgOrder = append(p.bgOrder, id)
 								}
 							}
 						case e.Type == "assistant" && b.Type == "tool_use":

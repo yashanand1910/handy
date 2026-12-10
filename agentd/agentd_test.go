@@ -255,19 +255,20 @@ func TestAskingNeedsYou(t *testing.T) {
 func TestBackgroundTasks(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	lines := []string{
-		`{"type":"assistant","timestamp":"` + now + `","message":{"content":[{"type":"tool_use","id":"u1","name":"Bash","input":{"command":"until ...","description":"Wait for CI","run_in_background":true}},{"type":"tool_use","id":"u2","name":"Monitor","input":{"description":"Watch deploy","timeout_ms":600000}},{"type":"tool_use","id":"u3","name":"Agent","input":{"description":"Look around","run_in_background":false}}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","content":"Command running in background with ID: b1. Output is being written to: /tmp/x"},{"type":"tool_result","tool_use_id":"u2","content":[{"type":"text","text":"Monitor started (task b2, expires in 10m unless re-armed)"}]},{"type":"tool_result","tool_use_id":"u3","content":"Found it. agentId: a9"}]}}`,
+		`{"type":"assistant","timestamp":"` + now + `","message":{"content":[{"type":"tool_use","id":"u1","name":"Bash","input":{"command":"until ...","description":"Wait for CI","run_in_background":true}},{"type":"tool_use","id":"u2","name":"Monitor","input":{"description":"Watch deploy","timeout_ms":600000}},{"type":"tool_use","id":"u3","name":"Agent","input":{"description":"Look around","run_in_background":false}},{"type":"tool_use","id":"u4","name":"Bash","input":{"command":"make","description":"Build it","timeout":60000}},{"type":"tool_use","id":"u5","name":"Bash","input":{"command":"ls","description":"List files"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","content":"Command running in background with ID: b1. Output is being written to: /tmp/x"},{"type":"tool_result","tool_use_id":"u2","content":[{"type":"text","text":"Monitor started (task b2, expires in 10m unless re-armed)"}]},{"type":"tool_result","tool_use_id":"u3","content":"Found it. agentId: a9"},{"type":"tool_result","tool_use_id":"u4","content":"building...\nCommand did not complete within its 60s timeout and was moved to the background (ID: b4). Output is being written to: /tmp/x"},{"type":"tool_result","tool_use_id":"u5","content":"a b"}]}}`,
 	}
 	tr := parseTranscript(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
-	if got := tr.runningBackground(time.Now()); fmt.Sprint(got) != "[Wait for CI Watch deploy]" {
+	if got := tr.runningBackground(time.Now()); fmt.Sprint(got) != "[Wait for CI Watch deploy Build it]" {
 		t.Fatalf("running %v", got)
 	}
-	if got := tr.runningBackground(time.Now().Add(20 * time.Minute)); fmt.Sprint(got) != "[Wait for CI]" {
+	if got := tr.runningBackground(time.Now().Add(20 * time.Minute)); fmt.Sprint(got) != "[Wait for CI Build it]" {
 		t.Fatalf("after the monitor's timeout: %v", got)
 	}
 	lines = append(lines,
 		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b2</task-id>\n<summary>Monitor event: \"Watch deploy\"</summary>\n<event>ok</event>\n</task-notification>"}}`,
-		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>u1</tool-use-id>\n<status>completed</status>\n</task-notification>"}}`)
+		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>u1</tool-use-id>\n<status>completed</status>\n</task-notification>"}}`,
+		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b4</task-id>\n<status>completed</status>\n</task-notification>"}}`)
 	tr = parseTranscript(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if got := tr.runningBackground(time.Now()); fmt.Sprint(got) != "[Watch deploy]" {
 		t.Fatalf("after b1 ended (a monitor event isn't an end): %v", got)
