@@ -1,2 +1,1 @@
-- **One Live Activity per device:** your iPad gets its own card now, and opening Handy on one device no longer stacks a fresh card on the other
-- **Stuck cards go:** if a machine has more than one card showing, the extra ones end on their own
+- **Unread sessions keep their shape:** a long bold name no longer squeezes the status beside it, so the row stops shifting around

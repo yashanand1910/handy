@@ -480,7 +480,11 @@ struct AgentRow: View {
                 }
                 Text(agent.name).font(.body.weight(unread ? .semibold : .regular)).lineLimit(1)
                 Spacer()
+                // The status keeps its width and the name truncates: a long (bold, when unread)
+                // name used to squeeze the status until it wrapped and shifted the row
                 StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status, since: agent.since)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
