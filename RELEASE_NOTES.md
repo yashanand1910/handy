@@ -1,3 +1,1 @@
-- **Every question gets an answer row:** messages with many questions now show all of them, not just the first four, and the same message gives the same set each time
-- **Typed asks show too:** when Claude needs something only you can type (a code, a name), the card lists it with "Type it below" instead of leaving it out
-- **Choices no longer vanish after a hiccup:** if building them fails once, Handy tries again instead of showing none for that message
+- **Jump into a project from New session:** each project has a terminal button that opens a shell there (its tmux window if one is open) without starting a session

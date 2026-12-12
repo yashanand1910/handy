@@ -598,6 +598,20 @@ final class Store {
         runJump(attach, on: host)
     }
 
+    /// Lands in a project without starting a session: its tmux window if one is open there,
+    /// else a new window in the most recent tmux session (or a new tmux session) at its path.
+    func jump(to path: String, on host: Host) {
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let command: String
+        if let window = states[host.name]?.windows.first(where: { $0.path == path }) {
+            command = "tmux attach -t \(q(window.target))"
+        } else {
+            let name = (path as NSString).lastPathComponent
+            command = "p=$(tmux new-window -P -F '#{pane_id}' -c \(q(path))) && tmux attach -t \"$p\" || tmux new-session -A -s \(q(name)) -c \(q(path))"
+        }
+        runJump(command, on: host)
+    }
+
     /// Runs the "Handy" Shortcut with `{"profile": <machine>, "command": …}`. If Shortcuts
     /// can't find it, it calls back handy://jump-missing and the app shows the setup.
     func runJump(_ command: String, on host: Host) {

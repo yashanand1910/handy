@@ -84,6 +84,11 @@ struct NewView: View {
                                     Text("\(repo.sessions) running").font(.caption).foregroundStyle(.tint)
                                 }
                                 if machine == nil && online.count > 1 { MachineChip(host: repo.host) }
+                                // Straight into a shell there, no session; borderless so the row's link doesn't fire too
+                                Button("Jump in", systemImage: "terminal") { store.jump(to: repo.path, on: repo.host) }
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.borderless)
+                                    .padding(.leading, 4)
                             }
                         }
                     }
