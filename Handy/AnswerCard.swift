@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Answer without typing: when Claude's last message asks something, each question gets
 /// its choices as chips. Pick one per question (several where it says so), then send;
-/// anything typed in the reply box goes along with the picks.
+/// anything typed in the reply box goes along with the picks. A question with no choices
+/// wants a typed answer, so it shows only what it asks.
 struct AnswerCard: View {
     let asks: Asks
     /// Question index -> chosen option indexes
@@ -41,20 +42,26 @@ struct AnswerCard: View {
                         }
                     }
                     .foregroundStyle(.secondary)
-                    FlowLayout(spacing: 6) {
-                        ForEach(Array(q.options.enumerated()), id: \.offset) { j, option in
-                            let on = picks[i]?.contains(j) == true
-                            Button { toggle(i, j, multi: q.multi) } label: {
-                                Text(option)
-                                    .font(.subheadline.weight(on ? .semibold : .regular))
-                                    .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                                    .multilineTextAlignment(.leading)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(on ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(.tertiarySystemFill)),
-                                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    // No choices: it wants something only you can type (a code, a name)
+                    if q.options.isEmpty {
+                        Label("Type it below", systemImage: "keyboard")
+                            .font(.subheadline).foregroundStyle(.tertiary)
+                    } else {
+                        FlowLayout(spacing: 6) {
+                            ForEach(Array(q.options.enumerated()), id: \.offset) { j, option in
+                                let on = picks[i]?.contains(j) == true
+                                Button { toggle(i, j, multi: q.multi) } label: {
+                                    Text(option)
+                                        .font(.subheadline.weight(on ? .semibold : .regular))
+                                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                                        .multilineTextAlignment(.leading)
+                                        .padding(.horizontal, 12).padding(.vertical, 7)
+                                        .background(on ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(.tertiarySystemFill)),
+                                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(on ? .isSelected : [])
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                 }
