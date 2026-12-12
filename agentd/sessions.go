@@ -528,7 +528,7 @@ func freePane(dir string) (string, int, error) {
 			return p.id, p.pid, nil
 		}
 	}
-	args := []string{"new-window", "-n", filepath.Base(dir)}
+	args := []string{"new-window"}
 	for _, wdw := range listWindows() {
 		if wdw.Path == dir {
 			args = []string{"split-window", "-h", "-t", wdw.Target}
