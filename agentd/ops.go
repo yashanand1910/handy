@@ -310,7 +310,7 @@ func updateSteps() []string {
 // and nvidia only run where the image lacks them, so they're added when they show up.
 var (
 	rootSteps      = []string{"packages", "nvim", "node", "go", "tools", "gh", "k8s", "cloudflared"}
-	spawnSteps     = slices.Concat([]string{"Launch", "Boot"}, rootSteps, []string{"zsh", "tmux", "rust", "claude", "link", "nvim-plugins", "claude-history", "agentd", "Online"})
+	spawnSteps     = slices.Concat([]string{"Launch", "Boot"}, rootSteps, []string{"zsh", "tmux", "rust", "claude", "cargo-tools", "link", "nvim-plugins", "claude-history", "agentd", "Online"})
 	terminateSteps = []string{"Nuke", "Terminate", "Clean up"}
 )
 
