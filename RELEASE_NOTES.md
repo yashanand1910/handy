@@ -1,1 +1,1 @@
-- **Jump into a project from New session:** each project has a terminal button that opens a shell there (its tmux window if one is open) without starting a session
+- **Cloning stays put:** a cloned repo joins the project list instead of opening its new-session page, so you can jump in or pick it yourself

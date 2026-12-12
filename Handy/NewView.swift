@@ -3,7 +3,7 @@ import SwiftUI
 /// New session: pick a project (any machine's repo under ~/code), see the sessions it already
 /// has to continue one, or start a new one there. The pills show one machine's projects; any
 /// GitHub repo not on it yet clones into ~/code (yours at the top, others' under their owner)
-/// and opens once it's there.
+/// and shows up with the projects once it's there.
 struct NewView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -12,8 +12,6 @@ struct NewView: View {
     @State private var machine: String?
     @State private var path: [Repo] = []
     @State private var github: [GithubRepo] = []
-    /// A clone to open once it's done: machine name and path under ~/code
-    @State private var awaiting: (host: String, relative: String)?
     @State private var error: String?
 
     /// Starts on Home's machine, if one is picked there.
@@ -125,12 +123,6 @@ struct NewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
             }
-            // A clone you started is done: on to its project
-            .onChange(of: all.map(\.id)) {
-                guard let a = awaiting, let repo = all.first(where: { $0.host.name == a.host && $0.relative == a.relative }) else { return }
-                awaiting = nil
-                if path.isEmpty { path = [repo] }
-            }
             .alert("Couldn't clone", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: {
                 Text(error ?? "")
             }
@@ -161,12 +153,10 @@ struct NewView: View {
 
     private func clone(_ repo: GithubRepo, on host: Host) {
         guard !store.isCloning(repo.name, on: host) else { return }
-        awaiting = (host.name, repo.relative)
         Task {
             do {
                 try await store.clone(repo.name, on: host)
             } catch {
-                awaiting = nil
                 self.error = error.localizedDescription
             }
         }
