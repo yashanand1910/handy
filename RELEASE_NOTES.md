@@ -1,2 +1,4 @@
-- **One margin everywhere:** the chat, the link stacks, the scroll-down button, the reply box and the bottom bars all sit on the same margin from the screen's edge as the bar's back and menu buttons (16 pt on iPhone, 20 on iPad)
-- **Link stacks flow together:** the floating Linear, GitHub and marshal buttons are close enough to blend into one piece of liquid glass, and merge and split as stacks come and go
+- **Every model, ranked:** the new chart button on Home lists every model your machines can run, ranked by Intelligence, Terminal-Bench, Agent Arena, WebDev and Text Arena, speed, price or release date. Tap one for its scores and where it places
+- **Compare:** pick two to four models to see them side by side, a chart per benchmark with the leader crowned, plus price and context size
+- **Choose any model for a new session:** the model button in New session opens the same ranked list
+- **New models find you:** when a new model lands in the top 10, you get a notification and a card at the top of Home to try it or compare it

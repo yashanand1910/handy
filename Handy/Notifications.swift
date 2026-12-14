@@ -45,6 +45,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// A reply typed into the notification goes straight to the session; a tap opens its chat.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         let info = r.notification.request.content.userInfo
+        // A new model: its page
+        if info["kind"] as? String == "model", let model = info["model"] as? String {
+            await MainActor.run {
+                store?.modelsFocus = .detail(model)
+                store?.showModels = true
+            }
+            return
+        }
         guard let url = info["url"] as? String, let session = info["session"] as? String else { return }
         if let reply = r as? UNTextInputNotificationResponse {
             _ = try? await API(url: url).send(session, reply.userText)

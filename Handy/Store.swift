@@ -54,6 +54,17 @@ final class Store {
     var usage: [String: Usage] = [:]
     /// Published builds, newest first (any machine's /releases).
     private(set) var releases: [Release] = []
+    /// Every model a session can run, with its scores (any machine's /catalog: they all build
+    /// the same one).
+    private(set) var catalog: Catalog? { didSet { if catalog != oldValue { Self.save("catalog", catalog) } } }
+    private var catalogAt = Date.distantPast
+    /// New models near the top, from any machine, that you haven't dismissed.
+    private(set) var modelAlerts: [String] = []
+    /// Dismissed here: a machine that was offline then still lists them.
+    private var dismissedModels: Set<String> { didSet { Self.save("dismissedModels", dismissedModels) } }
+    /// The Models screen, and what to show in it first.
+    var showModels = false
+    var modelsFocus: ModelsFocus?
     /// A chat to open, e.g. from a tapped notification.
     var opening: Route?
     /// The chat on screen, so its own notifications don't banner over it.
@@ -122,6 +133,8 @@ final class Store {
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
         usage = Self.load("usage") ?? [:]
+        catalog = Self.load("catalog")
+        dismissedModels = Self.load("dismissedModels") ?? []
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             var n = NetPath(lowData: path.isConstrained, expensive: path.isExpensive)
@@ -184,6 +197,7 @@ final class Store {
                 while !Task.isCancelled {
                     await self?.discover()
                     await self?.loadInstances()
+                    await self?.loadCatalog()
                     try? await Task.sleep(for: .seconds(60))
                 }
             },
@@ -273,6 +287,47 @@ final class Store {
         }
     }
 
+    /// The catalog, at most every 30 minutes (machines rebuild it every 6 hours), and the
+    /// new-model alerts of every online machine.
+    func loadCatalog(force: Bool = false) async {
+        guard Demo.screen == nil, force || Date().timeIntervalSince(catalogAt) > 1800 else { return }
+        var alerts: [String] = []
+        var got: Catalog?
+        for host in hosts where host.online {
+            guard let c = try? await API(host: host).catalog() else { continue }
+            if got == nil || c.updated > got!.updated { got = c }
+            alerts += (c.alerts ?? []).filter { !alerts.contains($0) }
+        }
+        guard let got else { return }
+        catalogAt = .now
+        catalog = got
+        let shown = alerts.filter { id in !dismissedModels.contains(id) && got.models.contains { $0.id == id } }
+        if shown != modelAlerts { withAnimation(motion) { modelAlerts = shown } }
+    }
+
+    func model(_ id: String) -> Catalog.Entry? { catalog?.models.first { $0.id == id } }
+
+    /// Opens New session on a model: it becomes the model new sessions start on.
+    func tryModel(_ id: String) {
+        UserDefaults.standard.set(id, forKey: "model") // ProjectView's @AppStorage
+        let wait = showModels
+        showModels = false
+        // One sheet at a time: New session once Models has gone
+        Task {
+            if wait { try? await Task.sleep(for: .milliseconds(450)) }
+            showNew = true
+        }
+    }
+
+    /// Takes a new model's card off Home, here and on every machine.
+    func dismissModel(_ id: String) {
+        dismissedModels.insert(id)
+        withAnimation(motion) { modelAlerts.removeAll { $0 == id } }
+        for host in hosts where host.online {
+            Task { try? await API(host: host).dismissModel(id) }
+        }
+    }
+
     /// Every machine's EC2 instance, from any online machine (for Terminate and its details).
     private(set) var instances: [Instance] = []
 
@@ -352,6 +407,7 @@ final class Store {
         await discover()
         Task { await loadUsage() }
         Task { await loadInstances() }
+        Task { await loadCatalog(force: true) }
         for host in hosts where host.online { await reload(host) }
     }
 

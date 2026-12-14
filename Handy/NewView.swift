@@ -230,6 +230,7 @@ struct ProjectView: View {
     @State private var photos: [Photo] = []
     @State private var error: String?
     @State private var models: [Model] = []
+    @State private var choosing = false
     /// The model new sessions start on; remembered across sessions
     @AppStorage("model") private var model = "default"
 
@@ -283,27 +284,17 @@ struct ProjectView: View {
         .task { models = (try? await API(host: repo.host).models()) ?? [] }
     }
 
-    /// Which model the session starts on: the current ones up top, older versions tucked away.
+    /// Which model the session starts on: a tap opens every model, ranked, to choose from.
     private var modelMenu: some View {
-        let current = models.first { $0.value == model }
-        return Menu {
-            Picker("Model", selection: $model) {
-                ForEach(models.filter(\.isAlias)) { m in
-                    Text(m.name).tag(m.value)
-                }
-            }
-            let older = models.filter { !$0.isAlias }
-            if !older.isEmpty {
-                Menu("Older versions") {
-                    Picker("Older versions", selection: $model) {
-                        ForEach(older) { m in Text(m.name).tag(m.value) }
-                    }
-                }
-            }
-        } label: {
+        Button { choosing = true } label: {
             HStack(spacing: 6) {
-                Image(systemName: "cpu")
-                Text(current.map { $0.value == "default" && !$0.description.isEmpty ? "Default · \($0.description)" : $0.name } ?? "Default")
+                if let m = store.model(model) {
+                    LabIcon(model: m, size: 18)
+                    Text(m.name)
+                } else {
+                    Image(systemName: "cpu")
+                    Text(models.first { $0.value == model }.map { $0.value == "default" && !$0.description.isEmpty ? "Default · \($0.description)" : $0.name } ?? "Default")
+                }
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
             .font(.subheadline.weight(.medium))
@@ -312,7 +303,8 @@ struct ProjectView: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Capsule())
-        .disabled(models.isEmpty)
+        .environment(\.machine, repo.host)
+        .sheet(isPresented: $choosing) { ModelsView(pick: $model) }
         .accessibilityLabel("Model")
     }
 

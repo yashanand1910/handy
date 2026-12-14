@@ -130,6 +130,44 @@ struct Model: Codable, Hashable, Identifiable {
     var isAlias: Bool { !value.hasPrefix("claude-") }
 }
 
+/// Every model a session can run, with public benchmark scores (GET /catalog).
+struct Catalog: Codable, Hashable {
+    /// A score to rank and compare by.
+    struct Bench: Codable, Hashable, Identifiable {
+        let key, name, detail, source, url, unit: String
+        var id: String { key }
+    }
+
+    struct Entry: Codable, Hashable, Identifiable {
+        let id: String   // what the session runs: claude-opus-5-5, openrouter/z-ai/glm-5.4
+        let name: String // GLM 5.4
+        let lab: String
+        let site: String?
+        let released: Double
+        let context: Int
+        let priceIn: Double  // $ per million tokens
+        let priceOut: Double
+        let plan: String     // claude (your Claude plan) | openrouter (its credit)
+        let open: Bool?
+        let scores: [String: Double]
+        let variants: [String: String]?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, lab, site, released, context, plan, open, scores, variants
+            case priceIn = "in", priceOut = "out"
+        }
+
+        var releasedAt: Date { Date(timeIntervalSince1970: released) }
+        var isNew: Bool { releasedAt > .now.addingTimeInterval(-14 * 86400) }
+        var onPlan: Bool { plan == "claude" }
+    }
+
+    let models: [Entry]
+    let benches: [Bench]
+    let alerts: [String]?
+    let updated: Double
+}
+
 /// A machine's Claude usage (GET /usage): its account's plan limits, and its own tokens.
 struct Usage: Codable, Hashable {
     struct Limit: Codable, Hashable {
@@ -458,6 +496,10 @@ struct API {
     func permit(_ id: String, _ option: String) async throws { _ = try await call("/permit", ["ID": id, "Option": option]) }
 
     func models() async throws -> [Model] { try JSONDecoder().decode([Model].self, from: await call("/models", timeout: 15)) }
+
+    func catalog() async throws -> Catalog { try JSONDecoder().decode(Catalog.self, from: await call("/catalog", timeout: 20)) }
+
+    func dismissModel(_ id: String) async throws { _ = try await call("/catalog/dismiss", ["ID": id]) }
 
     func usage() async throws -> Usage { try JSONDecoder().decode(Usage.self, from: await call("/usage", timeout: 20)) }
 

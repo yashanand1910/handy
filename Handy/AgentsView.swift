@@ -73,6 +73,9 @@ struct AgentsView: View {
             .sheet(isPresented: $store.showSettings) { SettingsView() }
             .sheet(isPresented: $showWhatsNew) { WhatsNewView(releases: store.releases) }
             .sheet(isPresented: $showNewMachine) { NewMachineView() }
+            .sheet(isPresented: $store.showModels, onDismiss: { store.modelsFocus = nil }) {
+                ModelsView(focus: store.modelsFocus)
+            }
     }
 
     @ViewBuilder private var navigation: some View {
@@ -230,6 +233,7 @@ struct AgentsView: View {
                 Button("Settings", systemImage: "gearshape") { store.showSettings = true }
                 Button("What's new", systemImage: "sparkles") { showWhatsNew = true }
                     .disabled(store.releases.isEmpty)
+                Button("Models", systemImage: "chart.bar.xaxis") { store.showModels = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New session", systemImage: "square.and.pencil") { store.showNew = true }
@@ -237,11 +241,19 @@ struct AgentsView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if let update = store.update {
-                UpdateBanner(release: update).edgeMargin().transition(.move(edge: .top).combined(with: .opacity))
+            VStack(spacing: gutter) {
+                if let update = store.update {
+                    UpdateBanner(release: update).transition(.move(edge: .top).combined(with: .opacity))
+                }
+                // A new model near the top: the newest one (dismissing it shows the next)
+                if let id = store.modelAlerts.first, let model = store.model(id) {
+                    ModelAlertCard(model: model).id(id).environment(\.machine, store.hosts.first(where: \.online)).transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .edgeMargin()
         }
         .animation(.spring(duration: 0.4), value: store.update)
+        .animation(.spring(duration: 0.4), value: store.modelAlerts)
         .refreshable {
             await store.refresh()
             recent = await store.history(limit: 20)
