@@ -175,6 +175,11 @@ func TestAnswered(t *testing.T) {
 `); tr.unanswered {
 		t.Errorf("an interrupted turn is over: %+v", tr)
 	}
+	if tr := parse(landed + `{"type":"assistant","uuid":"a1","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Done."}]}}
+{"type":"user","uuid":"c1","isCompactSummary":true,"message":{"content":"This session is being continued... CED-2482, PR #1014"}}
+`); tr.unanswered || len(tr.messages) != 3 || len(tr.refs) != 0 {
+		t.Errorf("a compaction summary isn't your message: %+v", tr)
+	}
 
 	now := time.Now()
 	cases := []struct {

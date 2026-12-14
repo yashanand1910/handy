@@ -43,6 +43,7 @@ type entry struct {
 	UUID        string    `json:"uuid"`
 	IsMeta      bool      `json:"isMeta"`
 	IsSidechain bool      `json:"isSidechain"`
+	IsCompact   bool      `json:"isCompactSummary"` // Claude Code's summary after compacting: not yours
 	Cwd         string    `json:"cwd"`
 	AITitle     string    `json:"aiTitle"`
 	CustomTitle string    `json:"customTitle"`
@@ -293,7 +294,7 @@ func (p *parser) feed(r *bufio.Reader) {
 				case "last-prompt":
 					t.prompt = e.LastPrompt
 				case "user", "assistant":
-					if e.IsSidechain {
+					if e.IsSidechain || e.IsCompact {
 						break
 					}
 					if e.Cwd != "" {
