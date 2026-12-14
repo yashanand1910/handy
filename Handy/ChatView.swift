@@ -405,14 +405,7 @@ struct ChatView: View {
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
-        .onChange(of: asks?.message) { // new choices, fresh picks
-            if Demo.screen == nil { picks = [:] }
-            answers = [:]
-        }
-        // An answer needs Send: the input comes back if scrolling to the question put it away
-        .onChange(of: picks.isEmpty && answers.isEmpty) { _, none in
-            if !none && collapsed { withAnimation(motion) { collapsed = false } }
-        }
+        .onChange(of: asks?.message) { freshPicks() }
         // The choices come and go inside the message: the chat makes room in the same motion
         .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
@@ -655,6 +648,12 @@ struct ChatView: View {
             }
         }
         outbox.removeAll { $0.id == item.id }
+    }
+
+    /// New choices, fresh picks.
+    private func freshPicks() {
+        if Demo.screen == nil { picks = [:] }
+        answers = [:]
     }
 
     /// What Claude's last message asks, while it's still yours to answer: not once it's busy again.

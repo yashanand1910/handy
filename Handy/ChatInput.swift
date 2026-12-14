@@ -44,6 +44,8 @@ struct ChatInput: View {
     }
 
     private var canSend: Bool { link == .online }
+    /// You've picked or typed an answer in the chat
+    private var answering: Bool { !picks.isEmpty || !answers.isEmpty }
     private var draft: Binding<String> {
         Binding(get: { store.drafts[agentID] ?? "" },
                 set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
@@ -113,6 +115,8 @@ struct ChatInput: View {
                 }
             }
         }
+        // An answer needs Send: the input comes back if scrolling to the question put it away
+        .onChange(of: answering) { if answering && collapsed { collapsed = false } }
         .animation(motion, value: agent?.busy)
         .animation(motion, value: agent?.inBackground)
         .animation(motion, value: starting)
