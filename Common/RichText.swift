@@ -222,7 +222,9 @@ enum MarkdownBlocks {
             place.headIndent = indent + column + 8
             out.append(NSAttributedString(string: "\t\(marker)\t", attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel]))
         }
+        var lastLink: URL?
         for run in s.runs {
+            defer { lastLink = run.link }
             var font = base
             var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if let i = run.inlinePresentationIntent {
@@ -239,6 +241,10 @@ enum MarkdownBlocks {
             }
             if let url = run.link { attrs[.link] = url }
             attrs[.font] = font
+            // A web link starts with its site's icon (once, though bold or code split it in runs)
+            if let url = run.link, url != lastLink, ["http", "https"].contains(url.scheme), let host = url.host() {
+                out.append(FaviconAttachment.string(host: host, url: url, font: font))
+            }
             // A line break inside the paragraph stays inside it (a new line would be a new paragraph)
             out.append(NSAttributedString(string: String(s[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: attrs))
         }

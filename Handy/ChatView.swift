@@ -103,7 +103,7 @@ struct ChatView: View {
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
     @State private var linksOpen = false
-    /// Every link the chat mentions, newest first, for the Links sheet.
+    /// Every link the chat mentions, newest first, for the link rail.
     private var links: [URL] {
         var seen = Set<URL>()
         return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
@@ -231,6 +231,15 @@ struct ChatView: View {
             .onAppear { self.proxy = proxy }
         }
         .overlay { if !positioned { ProgressView() } }
+        // The chat's PRs, tickets and runs float under the bar's buttons (under the queue's blur)
+        .overlay {
+            let links = self.links
+            if positioned && !links.isEmpty {
+                LinkRail(links: links, open: $linksOpen)
+                    .transition(.scale(0.6, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+        .animation(motion, value: positioned && !links.isEmpty)
         // The open queue blurs the chat behind it; tap the chat to close it
         .overlay {
             if queueOpen {
@@ -305,6 +314,7 @@ struct ChatView: View {
         .animation(motion, value: agent?.permit)
         .animation(motion, value: finishing)
         .onAppear {
+            LinkCache.source = host
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for
         }
         .onChange(of: messages) { old, new in
@@ -331,7 +341,6 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
-        .sheet(isPresented: $linksOpen) { LinksSheet(links: links, host: host) }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -360,11 +369,6 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
                     .animation(motion, value: link)
                     .animation(motion, value: store.latency(host) == nil)
-                }
-            }
-            if !links.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Links", systemImage: "link") { linksOpen = true }
                 }
             }
             // Both actions need a live session: a closed chat has no menu at all

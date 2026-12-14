@@ -29,6 +29,9 @@ struct LinkInfo: Codable, Hashable {
 /// after a minute.
 @MainActor enum LinkCache {
     static let icons = NSCache<NSString, UIImage>()
+    /// The machine of the chat on screen, for icons in message text (which is styled once,
+    /// with no view environment). Any machine will do: each fetches the same icons.
+    static var source: Host?
     private static var infos: [String: (info: LinkInfo, at: Date)] = [:]
     private static var found: [String: [URL]] = [:]
 
@@ -62,9 +65,69 @@ struct LinkInfo: Codable, Hashable {
         return out
     }
 
-    /// Links whose status agentd reads: they head the chat's Links list.
-    static func tracked(_ url: URL) -> Bool {
-        ["github.com", "www.github.com", "linear.app", "marshal.cedana.ai"].contains(url.host() ?? "")
+    /// The thing a link is about when agentd reads its status: a PR, issue or run, a Linear
+    /// ticket, a marshal integration. Two links to one PR (its page, its files) share it.
+    static func item(_ url: URL) -> String? {
+        let p = url.path().split(separator: "/").map(String.init)
+        switch url.host()?.replacingOccurrences(of: "www.", with: "") {
+        case "github.com":
+            if p.count >= 4, ["pull", "issues"].contains(p[2]) { return "github/" + p[0..<4].joined(separator: "/") }
+            if p.count >= 4, p[2] == "actions", p[3] == "runs", p.count >= 5 { return "github/" + p[0..<5].joined(separator: "/") }
+        case "linear.app":
+            if p.count >= 3, p[1] == "issue" { return "linear/" + p[2].uppercased() }
+        case "marshal.cedana.ai":
+            if p.count >= 2, p[0] == "integrations" { return "marshal/" + p[1].uppercased() }
+        default: break
+        }
+        return nil
+    }
+
+    static func tracked(_ url: URL) -> Bool { item(url) != nil }
+}
+
+/// A site's icon at the start of a link in message text. Its view loads the icon from the
+/// chat's machine and fades it in; the text's layout already holds its place.
+final class FaviconAttachment: NSTextAttachment {
+    var host = ""
+
+    /// The icon and a thin space, both part of the link (tapping the icon opens it).
+    static func string(host: String, url: URL, font: UIFont) -> NSAttributedString {
+        let a = FaviconAttachment(data: nil, ofType: nil)
+        a.host = host
+        let side = round(font.capHeight * 1.5)
+        a.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side, height: side)
+        let s = NSMutableAttributedString(attachment: a)
+        s.append(NSAttributedString(string: "\u{2009}", attributes: [.font: font]))
+        s.addAttribute(.link, value: url, range: NSRange(location: 0, length: s.length))
+        return s
+    }
+
+    override func viewProvider(for parentView: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider? {
+        FaviconProvider(textAttachment: self, parentView: parentView, textLayoutManager: textContainer?.textLayoutManager, location: location)
+    }
+}
+
+final class FaviconProvider: NSTextAttachmentViewProvider {
+    override func loadView() {
+        let host = (textAttachment as? FaviconAttachment)?.host ?? ""
+        let image = UIImageView(frame: CGRect(origin: .zero, size: textAttachment?.bounds.size ?? .zero))
+        image.contentMode = .scaleAspectFit
+        image.layer.cornerRadius = image.frame.height * 0.22
+        image.layer.cornerCurve = .continuous
+        image.clipsToBounds = true
+        view = image
+        MainActor.assumeIsolated {
+            if let hit = LinkCache.icons.object(forKey: host as NSString) {
+                image.image = hit
+                return
+            }
+            image.image = UIImage(systemName: "link")
+            image.tintColor = .link
+            Task { @MainActor in
+                guard let machine = LinkCache.source, let icon = await LinkCache.icon(host, on: machine) else { return }
+                UIView.transition(with: image, duration: 0.3, options: .transitionCrossDissolve) { image.image = icon }
+            }
+        }
     }
 }
 

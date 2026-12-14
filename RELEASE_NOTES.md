@@ -1,3 +1,3 @@
-- **Links show their site's icon:** your machine fetches it, so the phone still never contacts the site
-- **PR, ticket and run status in the chat:** GitHub PRs (checks, review), issues and Actions runs, Linear tickets and marshal integrations show their live state on their cards
-- **Links button in every chat:** one tap lists every link the session mentioned, newest first, statuses on top
+- **Links in message text start with their site's icon**, fetched by your machine like the cards' icons
+- **Your PRs, tickets and runs float under the top-right button:** up to three glass buttons with the site's icon and a dot for their status (green, orange, red, purple), refreshed each minute; long-press for the title and status
+- **Every link in one swipe:** swipe down on those buttons, or tap the chevron under them, and they open into a glass panel with every link in the chat; tap outside or swipe up to close. This replaces the Links button
