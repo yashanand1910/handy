@@ -319,7 +319,9 @@ func marshalInfo(ctx context.Context, org, id string) (LinkInfo, error) {
 			if m == nil {
 				continue
 			}
-			var st struct{ Statuses []struct{ Context, State, Description string } }
+			var st struct {
+				Statuses []struct{ Context, State, Description string }
+			}
 			if err := ghJSON(ctx, &st, "api", fmt.Sprintf("repos/%s/%s/commits/%s/status", m[1], m[2], p.HeadRefOid)); err != nil {
 				return info, err
 			}
