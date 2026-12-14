@@ -40,6 +40,81 @@ var (
 	branchKey  = regexp.MustCompile(`(?i)^([a-z][a-z0-9]{1,6}-\d+)\b`)
 )
 
+var (
+	segments = regexp.MustCompile(`\n|&&|\|\||;|\|`)
+	// A command that acts on a PR, issue, ticket or branch (reading one doesn't count: a
+	// session looks things up for all sorts of reasons)
+	acting     = regexp.MustCompile(`^(?:\w+=\S+\s+)*(?:gh\s+(?:pr|issue)\s+(?:create|merge|edit|comment|review|ready|close|reopen)|git\s+(?:-C\s+\S+\s+)?(?:commit|checkout\s+-b|switch\s+-c|worktree\s+add|push))\b`)
+	heredoc    = regexp.MustCompile(`<<-?\s*['"]?(\w+)['"]?`)
+	creating   = regexp.MustCompile(`\bgh\s+(?:pr|issue)\s+create\b`)
+	anyTicket  = regexp.MustCompile(`(?i)\b([a-z][a-z0-9]{1,6}-\d{1,6})\b`) // branch names are lower case
+	ghNumbered = regexp.MustCompile(`^gh\s+(pr|issue)\s+\w+\s+(\d+)\b`)
+	ghRepoFlag = regexp.MustCompile(`(?:-R|--repo)[\s=]+([\w.-]+/[\w.-]+)`)
+)
+
+// actedOn lists what a shell command acts on: tickets, PRs and issues in gh pr/issue writes,
+// commit messages and branch names it creates or pushes, and tickets it reads or writes
+// through Linear's API. creates: it's gh pr/issue create, whose output names what it made.
+func actedOn(command string) (refs []string, creates bool) {
+	// A heredoc that's a commit message or PR body (git commit -m "$(cat <<'EOF' …) belongs to
+	// its command; any other (a file being written, a script) is data, not something done
+	var kept []string
+	lines := strings.Split(command, "\n")
+	for i := 0; i < len(lines); i++ {
+		kept = append(kept, lines[i])
+		m := heredoc.FindStringSubmatchIndex(lines[i])
+		if m == nil {
+			continue
+		}
+		head, term := lines[i][:m[0]], lines[i][m[2]:m[3]]
+		acts := acting.MatchString(strings.TrimSpace(head[strings.LastIndexAny(head, "&;|")+1:]))
+		for i++; i < len(lines) && strings.TrimSpace(lines[i]) != term; i++ {
+			if acts {
+				refs = append(refs, writtenRefs(lines[i])...)
+			}
+		}
+	}
+	text := strings.Join(kept, "\n")
+	if strings.Contains(text, "api.linear.app") {
+		for _, t := range refTicket.FindAllStringSubmatch(text, -1) {
+			refs = append(refs, "ticket:"+t[1])
+		}
+	}
+	for _, seg := range segments.Split(text, -1) {
+		seg = strings.TrimSpace(seg)
+		if !acting.MatchString(seg) {
+			continue
+		}
+		creates = creates || creating.MatchString(seg)
+		refs = append(refs, findRefs(seg, true)...)
+		for _, m := range anyTicket.FindAllStringSubmatch(refGithub.ReplaceAllString(seg, ""), -1) {
+			refs = append(refs, "ticket:"+strings.ToUpper(m[1]))
+		}
+		if m := ghNumbered.FindStringSubmatch(seg); m != nil {
+			kind := map[string]string{"pr": "pull", "issue": "issue"}[m[1]]
+			if r := ghRepoFlag.FindStringSubmatch(seg); r != nil {
+				refs = append(refs, kind+":"+r[1]+"#"+m[2])
+			} else if kind == "pull" {
+				refs = append(refs, "pr:"+m[2])
+			}
+		}
+	}
+	return refs, creates
+}
+
+// writtenRefs: the references in a line of a commit message or PR body.
+func writtenRefs(line string) []string {
+	refs := findRefs(line, true)
+	body := refGithub.ReplaceAllString(line, "")
+	for _, t := range refTicket.FindAllStringSubmatch(body, -1) {
+		refs = append(refs, "ticket:"+t[1])
+	}
+	for _, r := range refRepoNum.FindAllStringSubmatch(body, -1) {
+		refs = append(refs, "ref:"+r[1]+"#"+r[2])
+	}
+	return refs
+}
+
 // findRefs lists the references in a text. linksOnly: just full links (a command's output).
 func findRefs(text string, linksOnly bool) []string {
 	var out []string
@@ -158,6 +233,9 @@ func resolveRefs(cwd, branch, title string, refs []string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var fromBranch []string
+	for _, m := range anyTicket.FindAllStringSubmatch(title, -1) { // "Ced-2711 Token Factory docs"
+		fromBranch = append(fromBranch, "ticket:"+strings.ToUpper(m[1]))
+	}
 	if m := branchKey.FindStringSubmatch(branch); m != nil {
 		fromBranch = append(fromBranch, "ticket:"+strings.ToUpper(m[1]))
 	}

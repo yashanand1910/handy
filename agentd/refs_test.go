@@ -16,4 +16,25 @@ func TestFindRefs(t *testing.T) {
 	if got := findRefs("Created https://github.com/o/r/pull/3 for CED-1", true); !slices.Equal(got, []string{"pull:o/r#3"}) {
 		t.Errorf("command output: got %v", got)
 	}
+
+	cmd := "cd ~/x && git worktree add ../x-y -b ced-2715-runs-on origin/main && python3 - <<'EOF'\nprint('CED-2654')\nEOF\n" +
+		"gh pr view 1014 -R cedana/cedana && gh pr merge 12 -R cedana/.github-private --squash; gh pr create --title \"CED-2711: docs\""
+	refs, creates := actedOn(cmd)
+	if want := []string{"ticket:CED-2715", "pull:cedana/.github-private#12", "ticket:CED-2711"}; !slices.Equal(refs, want) || !creates {
+		t.Errorf("actedOn: got %v %v\nwant %v true", refs, creates, want)
+	}
+
+	cmd = "cd ~/x && git commit -q -m \"$(cat <<'EOF'\nCED-2654: Apptainer\n\nWith cedana#1014\nEOF\n)\" && cat <<EOF > notes\nCED-1\nEOF"
+	if refs, _ := actedOn(cmd); !slices.Equal(refs, []string{"ticket:CED-2654", "ref:cedana#1014"}) {
+		t.Errorf("heredoc: got %v", refs)
+	}
+
+	cmd = "cat > t.go <<'EOF'\ngit commit -m \"CED-9\" && gh pr create --title CED-8\nEOF\npython3 - <<EOF\nprint('CED-7')\nEOF"
+	if refs, creates := actedOn(cmd); len(refs) > 0 || creates {
+		t.Errorf("a file's or script's heredoc counted: %v %v", refs, creates)
+	}
+	cmd = "zsh -ic 'curl -s https://api.linear.app/graphql -d \"{ issue(id: \\\"CED-2382\\\") { title } }\"'"
+	if refs, _ := actedOn(cmd); !slices.Equal(refs, []string{"ticket:CED-2382"}) {
+		t.Errorf("linear api: got %v", refs)
+	}
 }

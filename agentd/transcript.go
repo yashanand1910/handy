@@ -230,14 +230,14 @@ type parser struct {
 	bg        map[string]bgTask // running background tasks, by task id
 	bgOrder   []string
 	offset    int64           // bytes consumed: complete lines only
-	bash      map[string]bool // Bash tool calls whose result may print a link (gh pr create), by tool_use id
+	bash      map[string]bool // gh pr/issue create calls, whose result prints what they made, by tool_use id
 	refs      map[string]int  // each reference's latest mention, by order of mention
 	yours     map[string]bool // references you mentioned (not only Claude or a command)
 	seq       int
 }
 
-// mention notes the references in a text: in what you or Claude wrote all kinds, in a
-// command's output only full links (a file it read can quote anything).
+// mention notes the references in a text: in what you wrote all kinds, in a command's
+// output only full links.
 func (p *parser) mention(text string, linksOnly, you bool) {
 	if p.refs == nil {
 		p.refs, p.yours = map[string]int{}, map[string]bool{}
@@ -324,7 +324,8 @@ func (p *parser) feed(r *bufio.Reader) {
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
-							p.mention(b.Text, false, false)
+							// Not mentioned: Claude names tickets as examples, in reports and
+							// explanations. What a session is about is what you say and what it does
 						case e.Type == "user" && b.Type == "tool_result":
 							if p.bash[b.ToolUseID] {
 								delete(p.bash, b.ToolUseID)
@@ -356,10 +357,22 @@ func (p *parser) feed(r *bufio.Reader) {
 								delete(p.bg, in.TaskID)
 							}
 							if b.Name == "Bash" {
-								if p.bash == nil {
-									p.bash = map[string]bool{}
+								var in struct{ Command string }
+								json.Unmarshal(b.Input, &in)
+								refs, creates := actedOn(in.Command)
+								if p.refs == nil {
+									p.refs, p.yours = map[string]int{}, map[string]bool{}
 								}
-								p.bash[b.ID] = true
+								for _, r := range refs {
+									p.seq++
+									p.refs[r] = p.seq
+								}
+								if creates { // gh pr create prints the PR it made
+									if p.bash == nil {
+										p.bash = map[string]bool{}
+									}
+									p.bash[b.ID] = true
+								}
 							}
 							p.lastTool = toolSummary(b)
 							t.messages = append(t.messages, Message{id, "tool", p.lastTool, at})
