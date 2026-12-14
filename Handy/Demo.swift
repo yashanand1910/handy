@@ -139,7 +139,10 @@ enum Demo {
             .init(date: "2026-12-0\(i + 1)", tokens: Int(m * 1_000_000))
         },
         models: [.init(name: "Opus 5.5", tokens: 9_400_000), .init(name: "Fable 5.2", tokens: 1_600_000)],
-        projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "cedana", tokens: 900_000)])
+        projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "cedana", tokens: 900_000)],
+        plans: [.init(plan: "chatgpt", name: "ChatGPT", tokens: 2_100_000, manage: "https://chatgpt.com/settings/usage"),
+                .init(plan: "openrouter", name: "OpenRouter", tokens: 19_600, balance: 8.42, credits: 10, spent: 1.58,
+                      manage: "https://openrouter.ai/settings/credits")])
 
     /// A busy machine's Live Activity content, for `-demo activity`: three sessions, so
     /// there's room for steps under them.

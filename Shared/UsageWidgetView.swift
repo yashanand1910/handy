@@ -6,6 +6,8 @@ struct UsageWidgetView: View {
     enum Style { case usage, rings, bars }
     let limits: [Usage.Limit]
     let today: Int?
+    /// Another plan that needs you ("ChatGPT limit", "OpenRouter $1.20"): shown only then
+    var alert: String? = nil
     /// usage: rings and today's tokens; rings: rings only, bigger; bars: a bar per limit
     var style = Style.usage
     private var ringsOnly: Bool { style == .rings }
@@ -20,7 +22,7 @@ struct UsageWidgetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else if style == .bars {
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(limits.prefix(3), id: \.label) { l in
+                ForEach(limits.prefix(alert == nil ? 3 : 2), id: \.label) { l in
                     HStack(spacing: 6) {
                         Text(shortLabel(l.label)).font(.system(size: 11, weight: .medium)).lineLimit(1)
                             .frame(width: 34, alignment: .leading)
@@ -28,6 +30,9 @@ struct UsageWidgetView: View {
                         Text(l.resets.map(roughlyUntil) ?? "\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .lineLimit(1).fixedSize()
                     }
+                }
+                if let alert {
+                    Label(alert, systemImage: "exclamationmark.circle.fill").font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -57,6 +62,10 @@ struct UsageWidgetView: View {
                         Text(tokens(today)).font(.system(size: 15, weight: .semibold).monospacedDigit())
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Text("today").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
+                        if let alert {
+                            Label(alert, systemImage: "exclamationmark.circle.fill").labelStyle(.titleOnly)
+                                .font(.system(size: 9, weight: .bold)).lineLimit(1)
+                        }
                     }
                     .fixedSize()
                     .layoutPriority(1)

@@ -1,1 +1,2 @@
-- **Switch models mid-chat:** tap the model next to the machine under a chat's title. Your plans' best models are right there, and All models opens the ranked list. The switch applies from the next turn, with the same history, instructions and memory
+- **ChatGPT and OpenRouter in Usage:** the usage card shows OpenRouter's credit left and ChatGPT's tokens this week beside Claude's rings, and the Usage sheet has both in full with links to manage them. OpenAI doesn't report how much of the plan is left, so ChatGPT shows "Limit reached" once a limit is hit
+- **Widgets warn about other plans:** the Usage and bars lock-screen widgets add a line when ChatGPT's limit is reached or OpenRouter credit runs low

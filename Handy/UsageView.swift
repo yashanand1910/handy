@@ -1,8 +1,8 @@
 import Charts
 import SwiftUI
 
-/// Top of Home: the plan's limits as rings, and today's tokens with the week behind them.
-/// Tap for everything.
+/// Top of Home: Claude's limits as rings, the other plans in a word each, and today's tokens
+/// with the week behind them. Tap for everything.
 struct UsageCard: View {
     @Environment(Store.self) private var store
     @State private var open = false
@@ -15,6 +15,12 @@ struct UsageCard: View {
                     // One account's rings; with several, the first (the rest are in the sheet)
                     if let account = s.accounts.first {
                         ForEach(account.limits, id: \.label) { l in LimitRing(limit: l) }
+                    }
+                    if !s.plans.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(s.plans, id: \.plan) { PlanBadge(plan: $0) }
+                        }
+                        .padding(.leading, 2)
                     }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 4) {
@@ -29,7 +35,7 @@ struct UsageCard: View {
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .sheet(isPresented: $open) { UsageView() }
-            .accessibilityLabel("Claude usage")
+            .accessibilityLabel("Usage")
         }
     }
 }
@@ -56,8 +62,33 @@ struct LimitRing: View {
     }
 }
 
-/// Everything: limits per account with exact resets, then tokens by day, machine, model and
-/// project.
+/// A plan beside Claude's rings: ChatGPT's tokens this week (or that its limit is reached),
+/// OpenRouter's credit left.
+struct PlanBadge: View {
+    let plan: Usage.Plan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(plan.name).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+            Group {
+                if plan.limitedSince != nil {
+                    Text("Limit reached").foregroundStyle(.red)
+                } else if let balance = plan.balance {
+                    Text("\(balance.formatted(.currency(code: "USD"))) left").foregroundStyle(plan.low ? .orange : .primary)
+                } else {
+                    Text("\(tokens(plan.tokens)) this week")
+                }
+            }
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .animation(.snappy, value: plan)
+    }
+}
+
+/// Everything: limits per account with exact resets, the other plans, then tokens by day,
+/// machine, model and project.
 struct UsageView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -93,6 +124,18 @@ struct UsageView: View {
                     }
                 }
 
+                if !s.plans.isEmpty {
+                    Section {
+                        ForEach(s.plans, id: \.plan) { p in PlanRow(plan: p) }
+                    } header: {
+                        Text("Other plans")
+                    } footer: {
+                        if s.plans.contains(where: { $0.plan == "chatgpt" }) {
+                            Text("OpenAI doesn't report how much of your ChatGPT plan is left, only when a limit is reached.")
+                        }
+                    }
+                }
+
                 Section("Tokens") {
                     HStack {
                         stat("Today", s.today)
@@ -121,7 +164,7 @@ struct UsageView: View {
                 Section("By model, this week") { bars(s.merged({ $0.models }, machineLabels: false)) }
                 Section("By project, this week") { bars(Array(s.merged({ $0.projects }, machineLabels: true).prefix(5))) }
             }
-            .navigationTitle("Claude usage")
+            .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done", systemImage: "checkmark") { dismiss() } }
             .refreshable { await store.loadUsage() }
@@ -152,6 +195,39 @@ struct UsageView: View {
                 .frame(height: 4)
             }
         }
+    }
+}
+
+/// A plan in full: ChatGPT's week and limit, OpenRouter's credit as a bar, and where to manage it.
+private struct PlanRow: View {
+    let plan: Usage.Plan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(plan.name).font(.subheadline.weight(.medium))
+                Spacer()
+                if let balance = plan.balance {
+                    Text("\(balance.formatted(.currency(code: "USD"))) left").font(.subheadline.monospacedDigit())
+                        .foregroundStyle(plan.low ? .orange : .secondary)
+                } else {
+                    Text("\(tokens(plan.tokens)) this week").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            if let balance = plan.balance, let credits = plan.credits, credits > 0 {
+                ProgressView(value: min(max(credits - balance, 0), credits), total: credits).tint(plan.low ? .orange : .accentColor)
+                Text("\((plan.spent ?? 0).formatted(.currency(code: "USD"))) this week · \(tokens(plan.tokens)) tokens · \(credits.formatted(.currency(code: "USD"))) bought")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let since = plan.limitedSince {
+                Text("Limit reached \(since.formatted(.relative(presentation: .named))). OpenAI doesn't say when it resets.")
+                    .font(.caption).foregroundStyle(.red)
+            }
+            if let url = URL(string: plan.manage) {
+                Link(plan.balance != nil ? "Add credits" : "Manage usage", destination: url).font(.caption.weight(.medium))
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

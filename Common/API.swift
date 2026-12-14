@@ -203,6 +203,33 @@ struct Usage: Codable, Hashable {
     let days: [Day]
     let models: [Count]
     let projects: [Count]
+    /// The other plans: ChatGPT (only whether a limit was hit: OpenAI reports nothing else)
+    /// and OpenRouter (prepaid credit). Missing from an older agentd.
+    var plans: [Plan]? = nil
+
+    struct Plan: Codable, Hashable {
+        let plan: String       // chatgpt | openrouter
+        let name: String
+        let tokens: Int        // this week, this machine's sessions
+        var limited: String? = nil  // ChatGPT: refused for the plan's limit since then (ISO 8601)
+        var balance: Double? = nil  // OpenRouter: dollars left
+        var credits: Double? = nil  // OpenRouter: dollars bought
+        var spent: Double? = nil    // OpenRouter: dollars this week
+        let manage: String     // where to see or change it
+
+        var limitedSince: Date? { limited.flatMap(Usage.date) }
+        /// OpenRouter credit nearly gone: under a fifth of what was bought, or under $2
+        var low: Bool {
+            guard let balance else { return false }
+            return balance < 2 || balance < (credits ?? 0) / 5
+        }
+        /// What needs you, in a few words ("ChatGPT limit", "OpenRouter $1.20"), else nil
+        var alert: String? {
+            if limitedSince != nil { return "\(name) limit" }
+            if low, let balance { return "\(name) \(balance.formatted(.currency(code: "USD")))" }
+            return nil
+        }
+    }
 
     var fetched: Date? { Usage.date(limitsAt) }
     var today: Int { days.last?.tokens ?? 0 }

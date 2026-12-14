@@ -14,6 +14,9 @@ struct UsageSummary {
 
     let accounts: [Account]
     let byMachine: [(machine: String, usage: Usage)]
+    /// ChatGPT and OpenRouter over every machine: tokens add up; a limit hit anywhere is hit
+    /// (it's the account's); OpenRouter's credit is the account's, so any machine's will do.
+    let plans: [Usage.Plan]
 
     init(_ usage: [String: Usage]) {
         byMachine = usage.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
@@ -36,7 +39,22 @@ struct UsageSummary {
                            limits: limits, fetched: freshest.fetched)
         }
         .sorted { $0.machines.first ?? "" < $1.machines.first ?? "" }
+        var merged: [Usage.Plan] = []
+        for (_, u) in byMachine {
+            for p in u.plans ?? [] {
+                guard let i = merged.firstIndex(where: { $0.plan == p.plan }) else { merged.append(p); continue }
+                let m = merged[i]
+                merged[i] = Usage.Plan(plan: m.plan, name: m.name, tokens: m.tokens + p.tokens,
+                                       limited: [m.limited, p.limited].compactMap { $0 }.min(),
+                                       balance: m.balance ?? p.balance, credits: m.credits ?? p.credits,
+                                       spent: m.spent ?? p.spent, manage: m.manage)
+            }
+        }
+        plans = merged.sorted { $0.plan < $1.plan }
     }
+
+    /// The first plan that needs you, for the widgets
+    var alert: String? { plans.lazy.compactMap(\.alert).first }
 
     var isEmpty: Bool { byMachine.isEmpty }
     var today: Int { byMachine.reduce(0) { $0 + $1.usage.today } }

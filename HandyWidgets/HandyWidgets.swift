@@ -32,24 +32,25 @@ struct LimitsWidget: Widget {
 struct LimitBarsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: UsageEntry.barsKind, provider: UsageProvider()) { entry in
-            UsageWidgetView(limits: entry.limits, today: entry.today, style: .bars)
+            UsageWidgetView(limits: entry.limits, today: entry.today, alert: entry.alert, style: .bars)
                 .containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("Claude limits (bars)")
-        .description("Your 5-hour and weekly limits as bars.")
+        .description("Your 5-hour and weekly limits as bars, plus a ChatGPT limit reached or OpenRouter credit running low.")
         .supportedFamilies([.accessoryRectangular])
     }
 }
 
-/// Claude usage on the lock screen: the rectangular slot under the time.
+/// Usage on the lock screen: the rectangular slot under the time. Claude's limits, and a
+/// ChatGPT limit reached or OpenRouter credit running low when they happen.
 struct UsageWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: UsageEntry.kind, provider: UsageProvider()) { entry in
-            UsageWidgetView(limits: entry.limits, today: entry.today)
+            UsageWidgetView(limits: entry.limits, today: entry.today, alert: entry.alert)
                 .containerBackground(.clear, for: .widget)
         }
-        .configurationDisplayName("Claude usage")
-        .description("Your 5-hour and weekly limits, and today's tokens.")
+        .configurationDisplayName("Usage")
+        .description("Your Claude limits and today's tokens, plus a ChatGPT limit reached or OpenRouter credit running low.")
         .supportedFamilies([.accessoryRectangular])
     }
 }
@@ -61,6 +62,7 @@ struct UsageEntry: TimelineEntry {
     let date: Date
     let limits: [Usage.Limit]
     let today: Int?
+    var alert: String? = nil // another plan that needs you
 }
 
 /// Asks every machine for usage (limits are the account's, so any one will do; tokens add
@@ -107,7 +109,7 @@ struct UsageProvider: TimelineProvider {
         usage = usage.filter { name, _ in machines.contains { $0.name == name } }
         if let data = try? JSONEncoder().encode(usage) { defaults.set(data, forKey: "usage") }
         let s = UsageSummary(usage)
-        return UsageEntry(date: .now, limits: s.accounts.first?.limits ?? [], today: s.isEmpty ? nil : s.today)
+        return UsageEntry(date: .now, limits: s.accounts.first?.limits ?? [], today: s.isEmpty ? nil : s.today, alert: s.alert)
     }
 }
 
