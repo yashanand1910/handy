@@ -178,6 +178,7 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 	switch body["Kind"] {
 	case "device":
 		if !slices.Contains(d.push.Devices, body["Token"]) {
+			log.Printf("notifications: device %s registered", shorten(body["Token"], 8))
 			d.push.Devices = append(d.push.Devices, body["Token"])
 			if n := len(d.push.Devices); n > 8 { // your devices, not an ever-growing list
 				d.push.Devices = d.push.Devices[n-8:]

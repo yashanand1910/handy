@@ -49,6 +49,7 @@ var benches = []Bench{
 // CatalogModel is one model, as a session runs it.
 type CatalogModel struct {
 	ID       string             `json:"id"`   // what Claude Code runs: claude-opus-5-5, openrouter/z-ai/glm-5.4
+	Key      string             `json:"key"`  // OpenRouter's id, which stays when the route changes (a plan sign-in)
 	Name     string             `json:"name"` // GLM-5.4
 	Lab      string             `json:"lab"`  // Z.ai
 	Site     string             `json:"site,omitempty"`
@@ -77,7 +78,7 @@ var (
 var catalog struct {
 	sync.Mutex
 	c     Catalog
-	known map[string]bool // every model id seen so far; a new one may be announced
+	known map[string]bool // every model key seen so far; a new one may be announced
 }
 
 // The sites whose icons stand for OpenRouter's labs (agentd /favicon fetches them).
@@ -170,8 +171,9 @@ func (d *daemon) updateCatalog(models []CatalogModel) {
 	}
 	var fresh []CatalogModel
 	for _, m := range models {
-		if !catalog.known[m.ID] {
-			catalog.known[m.ID] = true
+		known := catalog.known[m.Key] || catalog.known[m.ID] // ids: what earlier builds kept
+		catalog.known[m.Key] = true
+		if !known {
 			// An old model that only now got a score isn't news
 			if !first && time.Since(time.Unix(m.Released, 0)) < 60*24*time.Hour {
 				if why := standout(m, models); why != "" {
@@ -403,7 +405,7 @@ func buildCatalog() ([]CatalogModel, error) {
 		if !ok {
 			labName, name = lab, x.Name
 		}
-		m := CatalogModel{ID: "openrouter/" + x.ID, Name: name, Lab: labName, Site: labSites[lab], Released: x.Created,
+		m := CatalogModel{ID: "openrouter/" + x.ID, Key: x.ID, Name: name, Lab: labName, Site: labSites[lab], Released: x.Created,
 			Context: x.ContextLength, Plan: "openrouter", Open: x.Open, Scores: map[string]float64{}, Variants: map[string]string{}}
 		if lab == "anthropic" {
 			m.ID, m.Plan = strings.ReplaceAll(slug, ".", "-"), "claude"
