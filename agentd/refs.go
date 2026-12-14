@@ -450,11 +450,15 @@ func githubRef(ctx context.Context, v string) string {
 	})
 }
 
-// marshalHas: marshal names an integration after its ticket, and only tickets with PRs in
-// its org have one.
+// marshalHas: marshal names an integration after its ticket and posts its progress as the
+// "Integration" status on the group's PRs. A ticket whose PRs carry none has no integration
+// (PRs from before marshal, or outside it).
 func marshalHas(ctx context.Context, org, ticket string) bool {
 	return lookup("marshal\x00"+org+"\x00"+ticket, 10*time.Minute, func() string {
-		return ghOut(ctx, "", "search", "prs", ticket, "--owner", org, "--match", "title", "--json", "url", "-q", ".[0].url")
+		if info, err := marshalInfo(ctx, org, ticket); err == nil && info.State != "" {
+			return "yes"
+		}
+		return ""
 	}) != ""
 }
 
