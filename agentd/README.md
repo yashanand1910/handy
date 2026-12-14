@@ -99,4 +99,6 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` runs `./update` (pull, install steps, then agentd); `image` runs `./publish` (push, the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |
 | `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ip, ec2}` (`ip`: its public address); `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
+| `GET /link?url=` | `{kind, title, state, tone, detail}` for a link in a chat: a GitHub PR (checks, review), issue or Actions run via `gh`, a Linear ticket (`LINEAR_API_KEY` from `env.zsh`), or a marshal integration (its `Integration` status on the group's PRs). `kind` is `""` for any other link. Cached a minute |
+| `GET /favicon?host=` | A site's icon, fetched here (public addresses only) and kept in `~/.local/state/agentd/favicons/`, so the phone never contacts the site |
 | `GET /ping` | 204, for the app's latency |

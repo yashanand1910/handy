@@ -88,6 +88,8 @@ func main() {
 	mux.HandleFunc("GET /github-repos", d.handleGithubRepos)
 	mux.HandleFunc("POST /clone", d.handleClone)
 	mux.HandleFunc("GET /info", d.handleInfo)
+	mux.HandleFunc("GET /link", d.handleLink)
+	mux.HandleFunc("GET /favicon", d.handleFavicon)
 	mux.HandleFunc("GET /ping", d.handlePing)
 
 	auth := func(w http.ResponseWriter, r *http.Request) {
