@@ -5,21 +5,21 @@ import SwiftUI
 ///   bottom bars). The system's layout margin, the one the bars put their back and menu
 ///   buttons on: 16 pt on iPhone, 20 on iPad and other wide windows.
 /// - gutter: between floating pieces, and from them to a bar or the keyboard.
-enum Layout {
+enum Metrics {
     static let gutter: CGFloat = 8
     static func margin(_ size: UserInterfaceSizeClass?) -> CGFloat { size == .regular ? 20 : 16 }
 }
 
-/// The gap between floating pieces (Layout.gutter)
-let gutter = Layout.gutter
+/// The gap between floating pieces (Metrics.gutter)
+let gutter = Metrics.gutter
 
 extension View {
-    /// The app's margin from the screen's edge (see Layout)
+    /// The app's margin from the screen's edge (see Metrics)
     func edgeMargin(_ edges: Edge.Set = .horizontal) -> some View { modifier(EdgeMargin(edges: edges)) }
 }
 
 private struct EdgeMargin: ViewModifier {
     let edges: Edge.Set
     @Environment(\.horizontalSizeClass) private var size
-    func body(content: Content) -> some View { content.padding(edges, Layout.margin(size)) }
+    func body(content: Content) -> some View { content.padding(edges, Metrics.margin(size)) }
 }
