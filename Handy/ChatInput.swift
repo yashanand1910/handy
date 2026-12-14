@@ -13,6 +13,8 @@ struct ChatInput: View {
     let asks: Asks?
     /// Your picks there: question -> chosen options
     @Binding var picks: [Int: Set<Int>]
+    /// And what you typed under the questions that have no choices
+    let answers: [Int: String]
     /// Takes the chat to a question's choices
     let showAsk: (Int) -> Void
     /// A reply just went to an idle session: show the strip before agentd says it's working
@@ -72,8 +74,9 @@ struct ChatInput: View {
                         .overlay(alignment: .topTrailing) { openQueue }
                 }
                 // Claude's last message waits on your answers: what's left, and the way to it
-                if let asks, !asks.required.isEmpty, !collapsed {
-                    AskStrip(asks: asks, picks: picks, typed: !draft.wrappedValue.isEmpty, show: showAsk)
+                // (it stays when the input is put away: scrolling to a question does that)
+                if let asks, !asks.required.isEmpty {
+                    AskStrip(asks: asks, picks: picks, answers: answers, show: showAsk)
                         .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
                 }
                 // The machine's state lives in the header only; here, sending just locks
@@ -174,12 +177,12 @@ struct ChatInput: View {
     /// stands right now.
     private var reply: String {
         let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let picked = asks?.reply(picks) ?? ""
+        let picked = asks?.reply(picks, answers) ?? ""
         return [picked, typed, photos.wrappedValue.paths].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private var replyRow: some View {
-        let picked = asks?.reply(picks) ?? ""
+        let picked = asks?.reply(picks, answers) ?? ""
         return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
                         enabled: canSend && !reply.isEmpty && photos.wrappedValue.uploaded,
                         label: agent?.busy == true ? "Queue" : "Send",

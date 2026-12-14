@@ -1,5 +1,3 @@
-- **Answer where it's asked:** when Claude's message asks you something, each question's choices now sit in the message right under it, not in a card above the reply box. Tap to pick, add a note if you like, then send
-- **Needs you, at a glance:** a strip above the reply box counts the answers left and names the next question; tap it and the chat goes there. Questions you type an answer to get a chip that opens the keyboard
-- **Offers aren't "needs you":** "I can also… if you'd like" still gets its choices, but a session only needs you for what Claude actually asked or is waiting on
-- **Permissions in one place:** allow and reject sit inside the Needs you strip, under the full command Claude wants to run
-- **Faster, steadier choices:** they survive restarts of the machine's server, and a "?" in code or a link no longer counts as a question (each machine gets this with its next Update)
+- **Type an answer where it's asked:** a question with no choices now has its own field right under it, instead of a chip that sent you to the reply box. What you type there goes out with your picks
+- **The Needs you strip stays put:** scrolling the chat no longer hides it (it left whenever the reply box was put away)
+- **Send comes back when you answer:** picking a choice or typing an answer brings the reply box back if scrolling had put it away

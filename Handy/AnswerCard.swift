@@ -2,18 +2,19 @@ import SwiftUI
 
 /// Answer without typing: one question's choices as chips, in Claude's message right under
 /// where it asks. Pick one (several where it says so), then send; anything typed in the reply
-/// box goes along with the picks. A question with no choices wants a typed answer, so its
-/// chip opens the keyboard.
+/// box goes along with the picks. A question with no choices wants a typed answer: it gets
+/// its own field, right there.
 struct AskChips: View {
     let question: Asks.Question
     /// The text above doesn't say which question these answer: its name goes on top
     let labelled: Bool
     @Binding var chosen: Set<Int>
-    let type: () -> Void
+    /// What you typed, for a question with no choices
+    @Binding var answer: String
 
     /// Orange while it waits on you, the accent colour once answered; an offer stays quiet
     private var bar: AnyShapeStyle {
-        if !chosen.isEmpty { return AnyShapeStyle(.tint) }
+        if !chosen.isEmpty || !answer.isEmpty { return AnyShapeStyle(.tint) }
         return question.optional == true ? AnyShapeStyle(.quaternary) : AnyShapeStyle(TaskState.attention.color)
     }
 
@@ -25,14 +26,15 @@ struct AskChips: View {
                     if question.multi { Text("pick any").font(.caption2).foregroundStyle(.tertiary) }
                 }
             }
+            // No choices: it wants something only you can type (a code, a name)
+            if question.options.isEmpty {
+                TextField("Type your answer", text: $answer, axis: .vertical)
+                    .lineLimit(1...4)
+                    .font(.subheadline)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
             FlowLayout(spacing: 6) {
-                // No choices: it wants something only you can type (a code, a name)
-                if question.options.isEmpty {
-                    Button(action: type) {
-                        Label("Type your answer", systemImage: "keyboard").chip(on: false)
-                    }
-                    .buttonStyle(.plain)
-                }
                 ForEach(Array(question.options.enumerated()), id: \.offset) { j, option in
                     let on = chosen.contains(j)
                     Button { toggle(j) } label: { Text(option).chip(on: on) }
@@ -47,6 +49,7 @@ struct AskChips: View {
         .overlay(alignment: .leading) { Capsule().fill(bar).frame(width: 3) }
         .padding(.vertical, 2)
         .animation(.snappy(duration: 0.18), value: chosen)
+        .animation(.snappy(duration: 0.18), value: answer.isEmpty)
         .sensoryFeedback(.selection, trigger: chosen)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question.question)
@@ -80,10 +83,12 @@ extension View {
 extension Asks {
     /// The reply your picks make: the answer alone for one question, a line per question
     /// for several.
-    func reply(_ picks: [Int: Set<Int>]) -> String {
+    func reply(_ picks: [Int: Set<Int>], _ answers: [Int: String]) -> String {
         let answered = questions.enumerated().compactMap { i, q -> String? in
-            guard let chosen = picks[i], !chosen.isEmpty else { return nil }
-            let answer = chosen.sorted().compactMap { q.options.indices.contains($0) ? q.options[$0] : nil }.joined(separator: ", ")
+            let typed = (answers[i] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = ((picks[i] ?? []).sorted().compactMap { q.options.indices.contains($0) ? q.options[$0] : nil } + [typed])
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+            if answer.isEmpty { return nil }
             if questions.count == 1 { return answer }
             return q.question.hasSuffix("?") ? "\(q.question) \(answer)" : "\(q.question): \(answer)"
         }
@@ -96,8 +101,8 @@ extension Asks {
     var required: [Int] { questions.indices.filter { questions[$0].optional != true } }
 
     /// Of those, the ones still open: nothing picked, or (one you type) nothing typed.
-    func open(_ picks: [Int: Set<Int>], typed: Bool) -> [Int] {
-        required.filter { questions[$0].options.isEmpty ? !typed : (picks[$0] ?? []).isEmpty }
+    func open(_ picks: [Int: Set<Int>], _ answers: [Int: String]) -> [Int] {
+        required.filter { (picks[$0] ?? []).isEmpty && (answers[$0] ?? "").isEmpty }
     }
 }
 
@@ -106,13 +111,13 @@ extension Asks {
 struct AskStrip: View {
     let asks: Asks
     let picks: [Int: Set<Int>]
-    /// Something is typed in the reply box (it answers the questions that have no choices)
-    let typed: Bool
+    /// What you typed under the questions that have no choices
+    let answers: [Int: String]
     let show: (Int) -> Void
 
     var body: some View {
         let required = asks.required
-        let open = asks.open(picks, typed: typed)
+        let open = asks.open(picks, answers)
         Button {
             if let i = open.first ?? required.first { show(i) }
         } label: {

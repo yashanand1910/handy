@@ -55,8 +55,8 @@ struct RowView: View {
     /// What this message asks you (Claude's last one, when it asks something), and your picks
     var asks: Asks? = nil
     var picks: Binding<[Int: Set<Int>]> = .constant([:])
-    /// Opens the keyboard, for a question you answer by typing
-    var type: () -> Void = {}
+    /// And what you typed under the questions that have no choices
+    var answers: Binding<[Int: String]> = .constant([:])
 
     var body: some View {
         switch row.role {
@@ -86,7 +86,8 @@ extension RowView {
             AnyView(AskChips(question: asks.questions[i], labelled: labelled,
                              chosen: Binding(get: { picks.wrappedValue[i] ?? [] },
                                              set: { picks.wrappedValue[i] = $0.isEmpty ? nil : $0 }),
-                             type: type)
+                             answer: Binding(get: { answers.wrappedValue[i] ?? "" },
+                                             set: { answers.wrappedValue[i] = $0.isEmpty ? nil : $0 }))
                 .id("ask-\(i)")
                 .transition(.opacity))
         }

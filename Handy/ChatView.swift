@@ -70,6 +70,8 @@ struct ChatView: View {
     @State private var asks: Asks?
     /// Your picks among them: question -> chosen options
     @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
+    /// And what you typed under the questions that have no choices
+    @State private var answers: [Int: String] = [:]
     /// You just sent a reply to an idle session: the strip shows at once, so the input
     /// changes height one time (with your bubble) instead of again when agentd catches up.
     @State private var starting = false
@@ -156,12 +158,7 @@ struct ChatView: View {
                     }
                     ForEach(shown) { row in
                         if row.id == divider { NewDivider() }
-                        RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: $picks, type: {
-                            withAnimation(motion) {
-                                collapsed = false
-                                typing = true
-                            }
-                        })
+                        RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: $picks, answers: $answers)
                             .id(row.id)
                             // Your own message takes the place of its sent bubble: no second entrance
                             .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
@@ -302,7 +299,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
@@ -408,7 +405,14 @@ struct ChatView: View {
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
-        .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
+        .onChange(of: asks?.message) { // new choices, fresh picks
+            if Demo.screen == nil { picks = [:] }
+            answers = [:]
+        }
+        // An answer needs Send: the input comes back if scrolling to the question put it away
+        .onChange(of: picks.isEmpty && answers.isEmpty) { _, none in
+            if !none && collapsed { withAnimation(motion) { collapsed = false } }
+        }
         // The choices come and go inside the message: the chat makes room in the same motion
         .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
