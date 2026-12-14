@@ -83,6 +83,20 @@ struct LinkInfo: Codable, Hashable {
     }
 
     static func tracked(_ url: URL) -> Bool { item(url) != nil }
+
+    /// A few characters for a chip: a ticket's id, a PR's or issue's number, "Run"
+    static func short(_ url: URL) -> String {
+        guard let item = item(url) else { return url.host() ?? "Link" }
+        if item.hasPrefix("linear/") || item.hasPrefix("marshal/") { return String(item.split(separator: "/")[1]) }
+        if item.contains("/actions/runs/") { return "Run" }
+        return "#" + (item.split(separator: "/").last.map(String.init) ?? "")
+    }
+
+    /// The first few distinct things with a status, in order (a PR's page and files are one)
+    static func major(_ urls: [URL], _ n: Int) -> [URL] {
+        var seen = Set<String>()
+        return Array(urls.filter { url in item(url).map { seen.insert($0).inserted } ?? false }.prefix(n))
+    }
 }
 
 /// A site's icon at the start of a link in message text. Its view loads the icon from the
@@ -231,5 +245,40 @@ struct LinkCard: View {
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A session's main link in its row: the site's icon and a few characters, coloured by its
+/// status. Plain fill, not glass: a list cell clips glass.
+struct LinkChip: View {
+    let url: URL
+    @Environment(\.machine) private var machine
+    @State private var info: LinkInfo?
+
+    init(url: URL) {
+        self.url = url
+        _info = State(initialValue: LinkCache.cached(url))
+    }
+
+    var body: some View {
+        Link(destination: url) {
+            HStack(spacing: 4) {
+                Favicon(host: url.host() ?? "", size: 13)
+                Text(LinkCache.short(url)).monospacedDigit()
+                    .foregroundStyle(info.map { ["", "neutral"].contains($0.tone) ? Color.secondary : $0.color } ?? .secondary)
+                    .contentTransition(.opacity)
+            }
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+        .animation(.smooth(duration: 0.35), value: info)
+        .accessibilityLabel(info?.title ?? LinkCache.short(url))
+        .task(id: url) {
+            guard let machine, let new = await LinkCache.info(url, on: machine), new != info else { return }
+            info = new
+        }
     }
 }

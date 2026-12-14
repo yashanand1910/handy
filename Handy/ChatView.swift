@@ -103,10 +103,12 @@ struct ChatView: View {
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
     @State private var linksOpen = false
-    /// Every link the chat mentions, newest first, for the link rail.
+    /// For the link rail: what agentd found the session is about (tickets and PRs mentioned by
+    /// id, its branch's PR), then every link in the chat, newest first.
     private var links: [URL] {
         var seen = Set<URL>()
-        return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
+        let main = (agent?.links ?? []).compactMap(URL.init(string:))
+        return (main + messages.reversed().flatMap { LinkCache.links(in: $0.text) }).filter { seen.insert($0).inserted }
     }
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }

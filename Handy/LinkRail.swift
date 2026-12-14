@@ -5,16 +5,13 @@ import SwiftUI
 /// The button under them (or a swipe down on the column) opens every link in the chat, in a
 /// glass panel the column morphs into; a tap outside it or a swipe up closes it.
 struct LinkRail: View {
-    /// Every link in the chat, newest first
+    /// The session's main links, then every link in the chat, newest first
     let links: [URL]
     @Binding var open: Bool
     @Namespace private var glass
 
     /// The newest three things with a status, one button each (a PR's page and files are one)
-    private var major: [URL] {
-        var seen = Set<String>()
-        return Array(links.filter { url in LinkCache.item(url).map { seen.insert($0).inserted } ?? false }.prefix(3))
-    }
+    private var major: [URL] { LinkCache.major(links, 3) }
 
     private var tracked: [URL] { links.filter(LinkCache.tracked) }
     private var other: [URL] { links.filter { !LinkCache.tracked($0) } }

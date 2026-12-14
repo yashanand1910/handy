@@ -189,6 +189,7 @@ struct AgentsView: View {
                     ForEach(project.agents) { agent in
                         link(Route(host: project.host, id: agent.id, title: agent.name)) {
                             AgentRow(agent: agent, unread: store.unread(agent))
+                                .environment(\.machine, project.host) // its link chips' icons and statuses
                         }
                         // Swipe right to jump in, left (all the way) to close: the row goes
                         // at once and shows up under Recent, while agentd closes it
@@ -499,7 +500,14 @@ struct AgentRow: View {
                 if agent.total > 0 {
                     Text("· \(agent.done)/\(agent.total)").monospacedDigit()
                 }
+                let links = LinkCache.major((agent.links ?? []).compactMap(URL.init(string:)), 2)
+                if !links.isEmpty {
+                    Spacer(minLength: 8)
+                    // Straight to its ticket or PR; the rest of the row opens the chat
+                    ForEach(links, id: \.self) { LinkChip(url: $0).transition(.opacity) }
+                }
             }
+            .animation(.smooth(duration: 0.35), value: agent.links)
             .font(.caption)
             .foregroundStyle(.secondary)
         }

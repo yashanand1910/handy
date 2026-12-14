@@ -1,3 +1,2 @@
-- **Links in message text start with their site's icon**, fetched by your machine like the cards' icons
-- **Your PRs, tickets and runs float under the top-right button:** up to three glass buttons with the site's icon and a dot for their status (green, orange, red, purple), refreshed each minute; long-press for the title and status
-- **Every link in one swipe:** swipe down on those buttons, or tap the chevron under them, and they open into a glass panel with every link in the chat; tap outside or swipe up to close. This replaces the Links button
+- **Tickets and PRs found even when they aren't links:** "CED-2654", "cedana#1014", "PR #12", links a command printed and the session's branch all count, so Linear, GitHub and marshal show up in far more chats
+- **Jump to a session's ticket or PR from the list:** each session's row ends with up to two chips (the site's icon and its id, coloured by status); tap one to open it, the rest of the row still opens the chat
