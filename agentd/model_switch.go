@@ -37,12 +37,22 @@ func pickedModel(id, latest string) (string, bool) {
 }
 
 // handleSetModel switches a session to another model {"ID", "Model"}: any model id of
-// GET /catalog. The session has to be open in nvim (its chat takes the switch).
+// GET /catalog. The session has to be hosted, or open in nvim (its chat takes the switch).
 func (d *daemon) handleSetModel(w http.ResponseWriter, r *http.Request) {
 	body, ok := decode(r)
 	id, model := body["ID"], body["Model"]
 	if !ok || id == "" || model == "" {
 		http.Error(w, "need ID and Model", http.StatusBadRequest)
+		return
+	}
+	if _, hosted := hostedView(id); hosted { // the host reports the model itself
+		if err := hostDo(id, hostCmd{Model: model}); err != nil {
+			log.Printf("model %s: %v", short(id), err)
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		log.Printf("model %s: %s", short(id), model)
+		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
 	var socket string

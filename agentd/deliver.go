@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // errHeld means the reply can't go in right now and should wait in the queue.
@@ -18,6 +17,8 @@ var errHeld = errors.New("held until the session is free")
 // deliver hands a reply to a session that isn't mid-turn, through whatever runs it.
 func deliver(a Agent, text string) error {
 	switch a.Frontend {
+	case "handy":
+		return hostDo(a.ID, hostCmd{Send: text})
 	case "nvim":
 		return avanteSend(a.socket, a.ID, text)
 	case "terminal":
@@ -41,10 +42,8 @@ func tmuxPaste(pane, text string) error {
 	return exec.Command("tmux", "send-keys", "-t", pane, "Enter").Run()
 }
 
-// resume reopens a closed session in a fresh nvim in its directory (see startNvim), loads
-// it into avante, and sends the reply there. It returns once nvim is starting; the rest runs
-// in the background. If the reply doesn't land, the queue's retry finds the session running
-// in that nvim and sends it there, so a retry never opens a second nvim.
+// resume reopens a closed session in a host of its own (host.go) and sends the reply there.
+// If the reply doesn't land, the queue's retry finds the session hosted and sends it there.
 func resume(id, text string) error {
 	t := readTranscript(id)
 	if t.mod.IsZero() {
@@ -54,34 +53,10 @@ func resume(id, text string) error {
 	if st, err := os.Stat(cwd); cwd == "" || err != nil || !st.IsDir() {
 		cwd = home
 	}
-	started := make(chan error, 1)
-	go func() {
-		socket, err := startNvim(cwd)
-		started <- err
-		if err != nil {
-			return
-		}
-		if err := runLua(socket, resumeLua, id, cwd); err != nil {
-			log.Printf("resume %s: %v", short(id), err)
-			return
-		}
-		for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
-			if runLua(socket, loadedLua, id) == nil {
-				if err := avanteSend(socket, id, text); err != nil {
-					log.Printf("resume %s: send: %v", short(id), err)
-				}
-				return
-			}
-		}
-		log.Printf("resume %s: avante didn't finish loading the session", short(id))
-	}()
-	// Wait only for the pane and the nvim command, not for avante
-	select {
-	case err := <-started:
+	if err := startHost(id, cwd, true, ""); err != nil {
 		return err
-	case <-time.After(3 * time.Second):
-		return nil
 	}
+	return hostDo(id, hostCmd{Send: text})
 }
 
 // handleStop interrupts the session's turn. Queued replies then go out as usual.
@@ -92,6 +67,8 @@ func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !ok:
 		err = errors.New("session isn't running")
+	case a.Frontend == "handy":
+		err = hostDo(a.ID, hostCmd{Interrupt: true})
 	case a.Frontend == "nvim":
 		err = avanteStop(a.socket)
 	case a.Frontend == "terminal":
@@ -112,6 +89,8 @@ func (d *daemon) handlePermit(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !ok:
 		err = errors.New("session isn't running")
+	case a.Frontend == "handy":
+		err = hostDo(a.ID, hostCmd{Permit: body["Option"]})
 	case a.Frontend != "nvim":
 		err = errors.New("permissions can only be answered for sessions in nvim")
 	default:
@@ -131,7 +110,9 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 		return // already closed
 	}
 	var err error
-	if a.Frontend == "nvim" {
+	if a.Frontend == "handy" {
+		err = hostDo(a.ID, hostCmd{Close: true})
+	} else if a.Frontend == "nvim" {
 		if err = runLua(a.socket, closeLua, a.ID); err == nil {
 			// The nvim goes too, back to its shell, unless it still has work in it
 			if why := runLua(a.socket, quitLua); why != nil {

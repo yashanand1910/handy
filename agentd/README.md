@@ -1,8 +1,16 @@
 # agentd
 
 Serves this machine's Claude sessions to [Handy](https://github.com/yashanand1910/handy), the
-iPhone/iPad app, and drives its Live Activity. Sessions are Claude Code chats in avante, in
-nvim, in tmux.
+iPhone/iPad app, and drives its Live Activity. It runs Claude Code sessions itself (hosted
+sessions), and also finds the ones started elsewhere: avante in nvim, `claude` in tmux.
+
+- **Hosted sessions** (`host.go`): each runs in its own `agentd host <id>` process, which
+  owns `claude -p` in stream-json mode (the Agent SDK's protocol, run in an interactive zsh
+  for `env.zsh`) and serves `~/.local/state/agentd/hosts/<id>.sock`. Hosts start with
+  `setsid`, so restarting agentd leaves them running, and no window owns them: handy.nvim
+  (`.config/nvim/lua/handy`) and the app are both clients. Replies, Stop, permission
+  answers, model switches and Close go to the host; the reply being written streams to
+  watchers as `live` events. Log: `hosts/<id>.log`.
 
 - **Finding sessions:** Claude Code hooks (`agentd hook`, installed into
   `~/.claude/settings.json`) report every session, however it was started, plus running
@@ -12,13 +20,12 @@ nvim, in tmux.
   use, permission request, stop), else the transcript.
 - **Messages, title and progress:** read from the transcript,
   `~/.claude/projects/*/<id>.jsonl`. Progress comes from the todo list.
-- **Replies:** to the avante chat (nvim), pasted into the tmux pane (terminal `claude`), or,
-  for a closed session, reopened in a fresh nvim (as for new sessions) and loaded into
-  avante. A reply sent mid-turn is held until the turn ends.
+- **Replies:** to the session's host, the avante chat (nvim), or pasted into the tmux pane
+  (terminal `claude`). A closed session is resumed in a new host. A reply sent mid-turn is
+  held until the turn ends.
 - **Notifications:** when a session finishes or needs you, an alert you can reply to.
-- **New sessions:** always a fresh nvim of their own, never a running nvim or session: it
-  starts in a pane with zsh idle in the repo, else in a new pane in the repo's tmux window,
-  else in a new window of the busiest session.
+- **New sessions:** hosted. The app's Jump in lands in the nvim showing the session, else
+  opens nvim on it (`:Handy open <id>`) in a new tmux window.
 - **Closing** a session in nvim quits that nvim too (back to its zsh), unless another chat
   is open in it or a file has unsaved changes.
 - **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
@@ -71,7 +78,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | Endpoint | Does |
 | --- | --- |
 | `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies, `since` (when what it's doing now began, for elapsed times) and `links` (the Linear tickets, GitHub PRs, issues and runs, and marshal integrations it's about, in that order of sites, each site's main one first: the branch's, then one the title names, then live before finished, yours before Claude's, newest first. Found from what you wrote (links, ids like `CED-2654`, `repo#N`, `PR #N`), what its commands act on (gh pr/issue writes and the links `create` prints, commit messages, branches it creates or pushes, Linear API calls), its title's ticket, and its branch's ticket and PR; never from Claude's own words, which name tickets as examples); each op lists `times` (when each step began). `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
-| `GET /events[?session=id]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and `messages` for that session |
+| `GET /events[?session=id[&after=msg][&pane=%N]]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and for that session `messages` plus (hosted) `live` (`{"text"}`: the reply being written, `""` once it's in the messages). `pane`: the tmux pane of the nvim showing it, for Jump in |
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant` or `tool` and `at` is when it was written (a tool step: when it started) |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
@@ -84,11 +91,11 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /releases` | Handy's GitHub releases (`v1.0.<build>`), newest first |
 | `POST /hook` | Claude Code hook events, from `agentd hook` |
 | `POST /seen` | The app was opened: finished sessions leave the Live Activity |
-| `POST /new {"Repo", "Prompt", "Model"?}` | Start a session in a repo under `~/code`, optionally on a model from `/models`; returns `{"id"}` (`""` if Claude was slow to start) |
+| `POST /new {"Repo", "Prompt", "Model"?}` | Start a hosted session in a directory under `~` or `/tmp`, optionally on a model from `/catalog`; returns `{"id"}` once the prompt is in |
 | `GET /sessions/{id}/asks` | Tap-to-answer choices for the session's last message, when it asks something: each question with the line of the message that asks it, and whether it's only an offer (from Haiku; kept per message in `asks.json`) |
 | `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
-| `POST /model {"ID", "Model"}` | Switches a running session to another model (any `id` of `/catalog`), from its next turn. The session must be open in nvim. Until a reply comes from another model, its `modelId` in `/state` is the chosen one |
+| `POST /model {"ID", "Model"}` | Switches a running session to another model (any `id` of `/catalog`), from its next turn. The session must be hosted or open in nvim. Until a reply comes from another model, its `modelId` in `/state` is the chosen one |
 | `GET /catalog` | Every model a session can run through the model gateway, with public benchmark scores: `{models, benches, alerts, updated}`. A model's `id` is what Claude Code runs (`claude-opus-5-5`, `openrouter/<lab>/<model>`), `plan` how it's paid (`claude` or `openrouter`), `scores` by bench key, `variants` the effort a score was measured at. Sources: OpenRouter's model list (which models exist and can use tools), Artificial Analysis (Intelligence, speed; `ARTIFICIAL_ANALYSIS_API_KEY` in `env.zsh`), Terminal-Bench 2.0 and LMArena. Refreshed every 6 h; the list also goes into Claude Code's model picker (`modelPicker` in `~/.claude/settings.json`). A model new since the last refresh that ranks top 10 on Intelligence, Terminal-Bench or Agent Arena joins `alerts` and is announced by notification (`kind: model`), from the online machine whose name sorts first |
 | `POST /catalog/dismiss {"ID"}` | Takes a model off `alerts` |
 | `GET /chatgpt` | This machine's ChatGPT sign-in: `{signedIn, email, models, clientID, idToken}` (the models the plan offers; the registration and identity other machines sign in with) |

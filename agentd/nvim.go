@@ -57,16 +57,6 @@ end
 return "this chat is no longer open in nvim"
 `
 
-// A new chat goes in the current tab unless that tab's chat is mid-turn, then in a new tab.
-const newLua = `
-local text = ...
-local s = require("avante").get(false)
-if s and s.is_generating then vim.cmd("tabnew") end
-return require("avante.api").ask({ question = text, new_chat = true, without_selection = true }) and "" or "avante refused the prompt"
-`
-
-const readyLua = `return package.loaded["avante"] ~= nil and vim.v.vim_did_enter == 1`
-
 func withNvim(socket string, f func(*nvim.Nvim) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -92,11 +82,6 @@ func avanteChats(socket string) map[string]avanteChat {
 		json.Unmarshal([]byte(raw), &chats)
 	}
 	return chats
-}
-
-func avanteReady(socket string) bool {
-	var ok bool
-	return withNvim(socket, func(v *nvim.Nvim) error { return v.ExecLua(readyLua, &ok) }) == nil && ok
 }
 
 func avanteSend(socket, id, text string) error {
@@ -183,26 +168,6 @@ vim.schedule(function() vim.cmd("qa!") end)
 return ""
 `
 
-// Loads a Claude session into avante's sidebar by id (avante replays its conversation).
-const resumeLua = `
-local id, cwd = ...
-require("avante.acp_session_selector").resume(vim.api.nvim_get_current_buf(), { sessionId = id, cwd = cwd })
-return ""
-`
-
-// Empty once the session's chat is open and avante has finished loading it.
-const loadedLua = `
-local id = ...
-for _, s in pairs(require("avante").sidebars) do
-  local h = s.chat_history
-  if h and h.acp_session_id == id then
-    if s.pending_acp_import or h.acp_session_import_pending then return "loading" end
-    return ""
-  end
-end
-return "not open"
-`
-
 // Answers the chat's open permission prompt with one of its options.
 const permitLua = `
 local id, option = ...
@@ -221,10 +186,6 @@ for _, s in pairs(require("avante").sidebars) do
 end
 return "this chat is no longer open in nvim"
 `
-
-func avanteNew(socket, text string) error {
-	return runLua(socket, newLua, text)
-}
 
 func runLua(socket, code string, args ...any) error {
 	var msg string

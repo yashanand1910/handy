@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -74,6 +75,12 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	var lastKey []byte
 	var lastLoad *Load
 	opened := false // the session's first page has gone out
+	// A hosted session's reply as it's written (host.go): its own event, as soon as it moves
+	var live <-chan string
+	if session != "" {
+		ctx := r.Context()
+		live = watchLive(ctx, session, r.URL.Query().Get("pane"))
+	}
 	beat := time.Now()
 	tick := time.NewTicker(700 * time.Millisecond)
 	defer tick.Stop()
@@ -135,8 +142,57 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-tick.C:
+		case text := <-live:
+			b, _ := json.Marshal(map[string]string{"text": text})
+			fmt.Fprintf(w, "event: live\ndata: %s\n\n", b)
+			beat = time.Now()
+			flusher.Flush()
 		}
 	}
+}
+
+// watchLive follows a hosted session's live text until ctx ends, sending only the newest
+// (a slow reader skips steps, not the end). It (re)connects while the session isn't hosted,
+// so a chat opened before a resume still gets it. pane: the tmux pane of the nvim showing it
+// (handy.nvim on this machine), where the app's Jump in lands.
+func watchLive(ctx context.Context, id, pane string) <-chan string {
+	ch := make(chan string, 1)
+	put := func(s string) {
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- s
+	}
+	go func() {
+		for ctx.Err() == nil {
+			c, r, _, err := hostDial(id)
+			if err != nil {
+				select {
+				case <-ctx.Done():
+				case <-time.After(2 * time.Second):
+				}
+				continue
+			}
+			stop := context.AfterFunc(ctx, func() { c.Close() })
+			b, _ := json.Marshal(hostCmd{Watch: true, Pane: pane})
+			c.Write(append(b, '\n'))
+			for {
+				line, err := r.ReadBytes('\n')
+				if err != nil {
+					break
+				}
+				var m hostMsg
+				if json.Unmarshal(line, &m) == nil && m.Live != nil {
+					put(*m.Live)
+				}
+			}
+			stop()
+			c.Close()
+			put("") // the host went away mid-reply: nothing is being written now
+		}
+	}()
+	return ch
 }
 
 // Release is a published Handy build, from the handy repo's GitHub releases.

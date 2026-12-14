@@ -2,11 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/neovim/go-client/nvim"
 )
@@ -63,27 +61,6 @@ func (d *daemon) handleModels(w http.ResponseWriter, r *http.Request) {
 		{"sonnet", "Sonnet", ""}, {"haiku", "Haiku", ""}})
 }
 
-// Opens a new chat and connects Claude without a prompt, so a model can be set first.
-// new_chat matters: a fresh nvim otherwise reopens the project's latest chat, and the
-// prompt would go into that (possibly running) session.
-// The new chat starts unconnected (opening it drops the connection made for the old one),
-// so connect it explicitly.
-const connectLua = `
-if not require("avante.api").ask({ new_chat = true, without_selection = true }) then return "avante refused to open a chat" end
-require("avante").get():handle_submit("")
-return ""
-`
-
-// The chat's session id once Claude is connected and offers its options, else "".
-const connectedLua = `
-local s = require("avante").get()
-local h = s and s.chat_history
-if h and h.acp_session_id and h.acp_session_id ~= "" and s.acp_client and s.acp_client.config_options then
-  return h.acp_session_id
-end
-return ""
-`
-
 // Sets the chat's model; the result lands in vim.g.handy_model ("ok" or the error).
 const setModelLua = `
 local id, model = ...
@@ -101,44 +78,3 @@ return "Claude offers no model choice"
 `
 
 const modelSetLua = `return vim.g.handy_model or ""`
-
-// The prompt, into the chat that's open (the one whose model was just set).
-const askLua = `
-local text = ...
-return require("avante.api").ask({ question = text, without_selection = true }) and "" or "avante refused the prompt"
-`
-
-// startWithModel connects a fresh nvim's chat to Claude, switches it to model, then sends the
-// prompt. It returns the session id.
-func startWithModel(socket, model, prompt string) (string, error) {
-	if err := runLua(socket, connectLua); err != nil {
-		return "", err
-	}
-	id := ""
-	for deadline := time.Now().Add(40 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		if withNvim(socket, func(v *nvim.Nvim) error { return v.ExecLua(connectedLua, &id) }) == nil && id != "" {
-			break
-		}
-	}
-	if id == "" {
-		return "", errors.New("Claude didn't connect in time")
-	}
-	// Never prompt into a session that already exists
-	if len(readTranscript(id).messages) > 0 {
-		return "", errors.New("avante reopened an existing chat instead of a new one; nothing was sent")
-	}
-	if err := runLua(socket, setModelLua, id, model); err != nil {
-		return "", err
-	}
-	result := ""
-	for deadline := time.Now().Add(15 * time.Second); result == "" && time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
-		withNvim(socket, func(v *nvim.Nvim) error { return v.ExecLua(modelSetLua, &result) })
-	}
-	if result != "ok" {
-		if result == "" {
-			result = "Claude didn't confirm the model"
-		}
-		return "", errors.New(result)
-	}
-	return id, runLua(socket, askLua, prompt)
-}

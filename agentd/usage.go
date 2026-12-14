@@ -355,6 +355,16 @@ func (f *fileUsage) count(path string) {
 
 // modelName turns "claude-opus-5-5" into "Opus 5.5".
 func modelName(id string) string {
+	if !strings.HasPrefix(id, "claude-") { // another lab's: the catalog has its name
+		catalog.Lock()
+		defer catalog.Unlock()
+		for _, m := range catalog.c.Models {
+			if m.ID == id {
+				return m.Name
+			}
+		}
+		return id
+	}
 	parts := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
 	if len(parts) == 0 {
 		return id

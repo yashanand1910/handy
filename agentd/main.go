@@ -28,6 +28,9 @@ func main() {
 	case "hook": // run by Claude Code on session events
 		runHook()
 		return
+	case "host": // one session's claude, started by agentd (host.go)
+		runHost(flag.Args()[1:])
+		return
 	case "op": // a spawn or terminate, started by agentd (ops.go)
 		runOp(flag.Arg(1))
 		return

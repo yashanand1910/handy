@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -44,7 +44,7 @@ type Agent struct {
 	// or at a permission prompt: the turn's start. Waiting on background tasks or on your
 	// answer: its last message. 0 when idle.
 	Since    int64  `json:"since,omitempty"`
-	Frontend string `json:"frontend"` // nvim (avante) | terminal | background
+	Frontend string `json:"frontend"` // handy (hosted, host.go) | nvim (avante) | terminal | background
 	// Links: the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest
 	// mention first (see refs.go)
 	Links []string `json:"links,omitempty"`
@@ -292,9 +292,10 @@ func (d *daemon) state() HostState {
 func (d *daemon) scan() []Agent {
 	procs := readProcs()
 	panes := listPanes()
-	paneByPid := map[int]pane{}
+	paneByPid, paneIDs := map[int]pane{}, map[string]bool{}
 	for _, p := range panes {
 		paneByPid[p.pid] = p
+		paneIDs[p.id] = true
 	}
 
 	// Candidates: claude processes started with a session id (avante, headless resumes), and
@@ -355,6 +356,13 @@ func (d *daemon) scan() []Agent {
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}
+		view, hosted := hostedView(id)
+		if hosted {
+			a.Frontend, a.Attach = "handy", hostAttach(id, a.Cwd, view, paneIDs)
+			if view.Model != "" {
+				a.ModelID = view.Model
+			}
+		}
 		a.Links = sessionLinks(id, a.Cwd, t.title, t.refs)
 
 		chats, ok := avante[a.socket]
@@ -363,7 +371,12 @@ func (d *daemon) scan() []Agent {
 			avante[a.socket] = chats
 		}
 		h, hooked := hooks[id]
-		if c, ok := chats[id]; ok {
+		if hosted {
+			a.Status, a.Permit = view.Status, view.Permit
+			if view.Ask != "" {
+				a.Activity = view.Ask
+			}
+		} else if c, ok := chats[id]; ok {
 			switch {
 			case c.Waiting:
 				a.Status, a.Permit = "waiting", c.Options
@@ -378,7 +391,7 @@ func (d *daemon) scan() []Agent {
 		} else if t.midTurn && time.Since(t.mod) < 10*time.Minute {
 			a.Status = "working" // nothing else to ask: trust the transcript
 		}
-		if hooked && h.activity != "" && a.Status != "idle" {
+		if hooked && h.activity != "" && a.Status != "idle" && !(hosted && a.Status == "waiting") {
 			a.Activity = h.activity
 		}
 		if a.Status == "idle" {
@@ -461,120 +474,32 @@ func indexOf(msgs []Message, id string) int {
 	return -1
 }
 
-// handleNew starts a chat in a fresh nvim in the repo (see startNvim). It returns once the
-// prompt is submitted, with the new session's id ("" if it took too long to get one).
+// handleNew starts a hosted session (host.go) in a directory {"Repo", "Prompt", "Model"},
+// and returns its id once the prompt is in. The app sends a checkout under ~/code;
+// handy.nvim sends wherever you're editing (a worktree in /tmp, say).
 func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 	body, ok := decode(r)
-	repo, prompt := filepath.Clean(body["Repo"]), strings.TrimSpace(body["Prompt"])
-	if !ok || prompt == "" || !strings.HasPrefix(repo, filepath.Join(home, "code")+"/") {
-		http.Error(w, "need Repo (under ~/code) and Prompt", http.StatusBadRequest)
+	dir, prompt := filepath.Clean(body["Repo"]), strings.TrimSpace(body["Prompt"])
+	if !ok || prompt == "" || !filepath.IsAbs(dir) {
+		http.Error(w, "need Repo and Prompt", http.StatusBadRequest)
 		return
 	}
-	// Only the checkouts the app is shown, not any directory
-	if !slices.Contains(listRepos(), repo) {
-		http.Error(w, "no such repo "+repo, http.StatusBadRequest)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() ||
+		!(strings.HasPrefix(dir, home+"/") || strings.HasPrefix(dir, "/tmp/")) {
+		http.Error(w, "no such directory "+dir, http.StatusBadRequest)
 		return
 	}
-	socket, err := startNvim(repo)
-	if err != nil {
+	id := newSessionID()
+	if err := startHost(id, dir, false, strings.TrimSpace(body["Model"])); err != nil {
 		http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		return
 	}
-	// A chosen model: connect, switch the model, then prompt
-	if model := strings.TrimSpace(body["Model"]); model != "" && model != "default" {
-		id, err := startWithModel(socket, model, prompt)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		writeJSON(w, map[string]string{"id": id})
-		return
-	}
-	if err := avanteNew(socket, prompt); err != nil {
+	if err := hostDo(id, hostCmd{Send: prompt}); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	// The nvim is fresh, so its only chat is the new one; it gets an id once Claude starts.
-	id := ""
-	for deadline := time.Now().Add(20 * time.Second); id == "" && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		for k := range avanteChats(socket) {
-			id = k
-		}
-	}
+	log.Printf("new %s in %s", short(id), dir)
 	writeJSON(w, map[string]string{"id": id})
-}
-
-// startNvim opens nvim in dir for a session of its own, and returns its socket once avante
-// is loaded. It never reuses a running nvim or session: it takes an idle zsh in dir, else
-// opens a pane for one (see freePane). nvim runs inside that zsh, so quitting it leaves a
-// free shell for the next session.
-func startNvim(dir string) (string, error) {
-	id, pid, err := freePane(dir)
-	if err != nil {
-		return "", err
-	}
-	// Clear anything half-typed at the prompt, then start nvim
-	if out, err := exec.Command("tmux", "send-keys", "-t", id, "C-u", "nvim", "Enter").CombinedOutput(); err != nil {
-		return "", fmt.Errorf("tmux send-keys: %v %s", err, out)
-	}
-	for deadline := time.Now().Add(50 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		if socket := descendantSocket(pid); socket != "" && avanteReady(socket) {
-			return socket, nil
-		}
-	}
-	return "", errors.New("nvim or avante didn't start in time")
-}
-
-// freePane returns a tmux pane (id and shell pid) with zsh idle at its prompt in dir: an
-// existing one, else a new pane in dir's window, else a new window in the busiest session.
-func freePane(dir string) (string, int, error) {
-	panes := listPanes()
-	for _, p := range panes {
-		if p.path == dir && p.command == "zsh" {
-			return p.id, p.pid, nil
-		}
-	}
-	args := []string{"new-window"}
-	for _, wdw := range listWindows() {
-		if wdw.Path == dir {
-			args = []string{"split-window", "-h", "-t", wdw.Target}
-			break
-		}
-	}
-	if len(panes) == 0 {
-		args = []string{"new-session", "-d", "-s", filepath.Base(dir)}
-	} else if args[0] == "new-window" {
-		session, _ := tmux("list-sessions", "-F", "#{session_activity}\t#{session_name}")
-		lines := strings.Split(session, "\n")
-		sort.Strings(lines)
-		args = append(args, "-t", strings.SplitN(lines[len(lines)-1], "\t", 2)[1]+":")
-	}
-	out, err := tmux(append(args, "-P", "-F", "#{pane_id}\t#{pane_pid}", "-c", dir, "zsh")...)
-	f := strings.Split(out, "\t")
-	if err != nil || len(f) != 2 {
-		return "", 0, fmt.Errorf("tmux %s: %v", args[0], err)
-	}
-	pid, err := strconv.Atoi(f[1])
-	return f[0], pid, err
-}
-
-// descendantSocket finds the RPC socket of the nvim running under a pane's pid.
-func descendantSocket(root int) string {
-	procs := readProcs()
-	for _, p := range procs {
-		if p.comm != "nvim" {
-			continue
-		}
-		for pid, depth := p.pid, 0; pid > 1 && depth < 8; pid, depth = procs[pid].ppid, depth+1 {
-			if pid == root {
-				if s := nvimSocket(p.pid); s != "" {
-					return s
-				}
-				break
-			}
-		}
-	}
-	return ""
 }
 
 // asksNow is asksFor without waiting: the choices if they're known, otherwise none yet while
