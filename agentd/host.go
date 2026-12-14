@@ -219,6 +219,7 @@ type host struct {
 	calls    map[string]chan string // control request id -> its error ("" on success)
 	next     int
 	watchers map[*watcher]bool
+	titled   bool // a title was made (or is being made) for the chat
 }
 
 type permitReq struct {
@@ -352,6 +353,12 @@ func (h *host) read(r io.Reader) {
 			}
 		case "result":
 			h.setLive("")
+			h.mu.Lock()
+			if !h.titled {
+				h.titled = true
+				go h.title()
+			}
+			h.mu.Unlock()
 			h.update(func(v *hostView) {
 				if v.Status == "working" {
 					v.Status = "idle"
@@ -369,6 +376,50 @@ func (h *host) read(r io.Reader) {
 			}
 		}
 	}
+}
+
+// title names a new chat. Claude Code writes an ai-title only in interactive and SDK
+// sessions: `claude -p` keeps one it finds but never makes one, so a hosted chat would be
+// titled with whatever you said last. After the first turn, Haiku names it from your first
+// message, once, in a line of the transcript like Claude Code's own (it keeps it from then
+// on, and every client and `claude --resume` shows it).
+func (h *host) title() {
+	t := readTranscript(h.id)
+	first := ""
+	for _, m := range t.messages {
+		if m.Role == "user" {
+			first = m.Text
+			break
+		}
+	}
+	if t.title != "" || first == "" {
+		return
+	}
+	if r := []rune(first); len(r) > 4000 {
+		first = string(r[:4000])
+	}
+	cmd := exec.Command("zsh", "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", "haiku",
+		"--no-session-persistence", "--tools", "", "--settings", `{"disableAllHooks":true}`,
+		"--system-prompt", "You name chats with a coding agent. Reply with a title of 3 to 6 words for the chat that begins with the user's message, and nothing else: no quotes, no full stop.")
+	cmd.Dir, cmd.Stdin = home, strings.NewReader(first)
+	out, err := cmd.Output()
+	title := strings.Trim(firstLine(string(out)), "\"'.` ")
+	if err != nil || title == "" || len([]rune(title)) > 80 {
+		log.Printf("title: %v %q", err, out)
+		h.mu.Lock()
+		h.titled = false // the next turn tries again
+		h.mu.Unlock()
+		return
+	}
+	line, _ := json.Marshal(map[string]string{"type": "ai-title", "aiTitle": title, "sessionId": h.id})
+	f, err := os.OpenFile(transcriptPath(h.id), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		log.Printf("title: %v", err)
+		return
+	}
+	defer f.Close()
+	f.Write(append(line, '\n')) // one write: whole even if claude appends at the same time
+	log.Printf("titled %q", title)
 }
 
 // request handles claude asking agentd something: only permission prompts are expected.
