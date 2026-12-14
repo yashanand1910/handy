@@ -482,6 +482,18 @@ struct API {
 
     func info() async throws -> MachineInfo { try JSONDecoder().decode(MachineInfo.self, from: await call("/info", timeout: 20)) }
 
+    /// What a link points at (a PR, ticket, run…) and its status, read on the machine.
+    func link(_ url: URL) async throws -> LinkInfo {
+        let q = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try JSONDecoder().decode(LinkInfo.self, from: await call("/link?url=\(q)", timeout: 25))
+    }
+
+    /// A site's icon, fetched by the machine: the phone never contacts the site.
+    func favicon(_ host: String) async throws -> Data {
+        let q = host.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: ".-"))) ?? ""
+        return try await call("/favicon?host=\(q)", timeout: 20)
+    }
+
     /// Times a GET /ping: the round trip in milliseconds, and the Cloudflare edge it went
     /// through (the end of cf-ray, e.g. "IAD").
     func ping() async throws -> (ms: Double, edge: String?) {

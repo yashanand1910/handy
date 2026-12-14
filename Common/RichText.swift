@@ -500,36 +500,6 @@ struct CopyButton: View {
     }
 }
 
-/// A link from Claude's reply: where it goes, to open in the browser. Nothing is fetched
-/// for it. Text Claude writes can come from a web page or file it read, so loading a URL
-/// just because it appeared would let that text send data out (or track you) unasked.
-struct LinkCard: View {
-    let url: URL
-
-    var body: some View {
-        Link(destination: url) {
-            HStack(spacing: 10) {
-                Image(systemName: "globe").foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(url.host() ?? url.absoluteString)
-                        .font(.subheadline.weight(.medium)).lineLimit(1)
-                        .foregroundStyle(.primary)
-                    Text(url.path().isEmpty || url.path() == "/" ? url.absoluteString : url.path())
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
-            }
-            .padding(10)
-            .frame(height: 56)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// An image in Claude's reply: loaded only when you tap it (see LinkCard for why).
 struct RemoteImage: View {
     let url: URL

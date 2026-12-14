@@ -102,6 +102,12 @@ struct ChatView: View {
     private var messages: [Message] { store.messages[agentID] ?? [] }
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
+    @State private var linksOpen = false
+    /// Every link the chat mentions, newest first, for the Links sheet.
+    private var links: [URL] {
+        var seen = Set<URL>()
+        return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
+    }
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
     private var title: String { agent?.name ?? route.title ?? "Session" }
@@ -325,6 +331,7 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
+        .sheet(isPresented: $linksOpen) { LinksSheet(links: links, host: host) }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -353,6 +360,11 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
                     .animation(motion, value: link)
                     .animation(motion, value: store.latency(host) == nil)
+                }
+            }
+            if !links.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Links", systemImage: "link") { linksOpen = true }
                 }
             }
             // Both actions need a live session: a closed chat has no menu at all

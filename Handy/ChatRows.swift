@@ -188,11 +188,6 @@ struct PhotoThumb: View {
     }
 }
 
-extension EnvironmentValues {
-    /// The machine the chat is on, for anything in it that fetches from agentd
-    @Entry var machine: Host? = nil
-}
-
 /// Finished tool calls ("Bash: Run tests") folded into "N steps", expandable. Colours follow
 /// TaskState everywhere: finished steps are done (grey), whether one or many.
 struct ToolsView: View {

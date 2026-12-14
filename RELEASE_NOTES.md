@@ -1,1 +1,3 @@
-- **Cloning stays put:** a cloned repo joins the project list instead of opening its new-session page, so you can jump in or pick it yourself
+- **Links show their site's icon:** your machine fetches it, so the phone still never contacts the site
+- **PR, ticket and run status in the chat:** GitHub PRs (checks, review), issues and Actions runs, Linear tickets and marshal integrations show their live state on their cards
+- **Links button in every chat:** one tap lists every link the session mentioned, newest first, statuses on top
