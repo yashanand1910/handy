@@ -13,8 +13,9 @@ struct ChatInput: View {
     let asks: Asks?
     /// Your picks there: question -> chosen options
     @Binding var picks: [Int: Set<Int>]
-    /// And what you typed under the questions that have no choices
-    let answers: [Int: String]
+    /// And what you typed under the questions that have no choices. A binding, like the draft
+    /// and picks, so ⌘↩ (whose action can be a few keystrokes old) reads it as it is now
+    @Binding var answers: [Int: String]
     /// Takes the chat to a question's choices
     let showAsk: (Int) -> Void
     /// A reply just went to an idle session: show the strip before agentd says it's working

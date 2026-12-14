@@ -393,7 +393,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: answers,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: $answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },

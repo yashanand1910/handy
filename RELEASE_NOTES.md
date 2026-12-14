@@ -1,1 +1,1 @@
-- **Effort per chat:** the model menu under a chat's title has Effort (Low to Max) for chats agentd runs. It applies from the next turn on any model: Claude's thinking, and GPT's reasoning effort
+- **⌘↩ sends your whole typed answer:** in a Needs you field, the hardware-keyboard shortcut sent only the first letter you typed; it now sends everything.
