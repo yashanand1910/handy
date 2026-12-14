@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-
-	"github.com/neovim/go-client/nvim"
 )
 
 // Model is one model a new session can start with, as Claude's ACP agent offers them.
@@ -18,40 +16,9 @@ type Model struct {
 
 var modelsFile = filepath.Join(home, ".local/state/agentd/models.json")
 
-// The models a running avante chat offers (its ACP agent's "model" option).
-const modelsLua = `
-local out = {}
-for _, s in pairs(require("avante").sidebars) do
-  local c = s.acp_client
-  if c and c.config_options then
-    for _, o in ipairs(c.config_options) do
-      if o.category == "model" and o.options then
-        for _, v in ipairs(o.options) do out[#out + 1] = { value = v.value, name = v.name, description = v.description or "" } end
-        return vim.json.encode(out)
-      end
-    end
-  end
-end
-return ""
-`
-
-// handleModels lists the models to start a session with: live from a running chat when
-// there is one (and remembered), else the last ones seen, else the usual aliases.
+// handleModels lists Claude Code's model aliases, for the app's names of "default" and co
+// (GET /catalog has every model): the ones last seen (models.json), else the usual aliases.
 func (d *daemon) handleModels(w http.ResponseWriter, r *http.Request) {
-	for _, a := range d.sessions() {
-		if a.socket == "" {
-			continue
-		}
-		var raw string
-		if withNvim(a.socket, func(v *nvim.Nvim) error { return v.ExecLua(modelsLua, &raw) }) == nil && raw != "" {
-			var models []Model
-			if json.Unmarshal([]byte(raw), &models) == nil && len(models) > 0 {
-				os.WriteFile(modelsFile, []byte(raw), 0o600)
-				writeJSON(w, models)
-				return
-			}
-		}
-	}
 	var models []Model
 	if b, err := os.ReadFile(modelsFile); err == nil && json.Unmarshal(b, &models) == nil && len(models) > 0 {
 		writeJSON(w, models)
@@ -60,21 +27,3 @@ func (d *daemon) handleModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, []Model{{"default", "Default (recommended)", ""}, {"opus", "Opus", ""}, {"fable", "Fable", ""},
 		{"sonnet", "Sonnet", ""}, {"haiku", "Haiku", ""}})
 }
-
-// Sets the chat's model; the result lands in vim.g.handy_model ("ok" or the error).
-const setModelLua = `
-local id, model = ...
-local s = require("avante").get()
-vim.g.handy_model = nil
-for _, o in ipairs(s.acp_client.config_options) do
-  if o.category == "model" then
-    s.acp_client:set_session_option(id, o.id, model, function(_, err)
-      vim.schedule(function() vim.g.handy_model = err and (err.message or "failed") or "ok" end)
-    end)
-    return ""
-  end
-end
-return "Claude offers no model choice"
-`
-
-const modelSetLua = `return vim.g.handy_model or ""`

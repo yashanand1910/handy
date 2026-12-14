@@ -27,6 +27,12 @@ var hostDir = filepath.Join(home, ".local/state/agentd/hosts")
 
 func hostSocket(id string) string { return filepath.Join(hostDir, id+".sock") }
 
+// Choice is one answer to a permission prompt.
+type Choice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // hostView is what a host says about its session.
 type hostView struct {
 	Status string   `json:"status"` // working | waiting | idle
@@ -58,7 +64,7 @@ type hostMsg struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// claudeArgs runs claude as avante's sessions run it (auto mode, Grep and Glob opted back
+// claudeArgs runs claude as avante's sessions did (auto mode, Grep and Glob opted back
 // in, no AskUserQuestion: its answers can't come through a permission prompt), inside an
 // interactive zsh so it has the same environment as a terminal: the login token and every
 // key live in env.zsh.

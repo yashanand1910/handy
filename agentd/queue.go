@@ -198,7 +198,7 @@ func (d *daemon) pump(id string) {
 }
 
 // answered says Claude has finished replying to your last message. A reply that just
-// landed reads as idle until Claude starts on it (avante and the hooks lag the transcript),
+// landed reads as idle until Claude starts on it (the hooks lag the transcript),
 // and sending the next queued reply then would interrupt that turn. So a session whose
 // last message from you has no answer yet still counts as busy, for up to two minutes
 // (then the turn most likely died without one).

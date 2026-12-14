@@ -1,4 +1,4 @@
-// agentd serves this machine's Claude sessions (avante in nvim in tmux) to the Handy app
+// agentd runs this machine's Claude sessions and serves them to the Handy app and handy.nvim
 // (github.com/yashanand1910/handy), and drives the app's Live Activity over APNs.
 // It listens on localhost only; cloudflared publishes it as https://handy-<name>.yashanand.dev.
 package main
@@ -56,7 +56,6 @@ func main() {
 	go d.queueLoop()
 	go d.opPushLoop()
 	go fetchLoop()
-	go reapLoop()
 	go d.catalogLoop()
 	go chatgptRefreshLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)

@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -19,8 +18,6 @@ func deliver(a Agent, text string) error {
 	switch a.Frontend {
 	case "handy":
 		return hostDo(a.ID, hostCmd{Send: text})
-	case "nvim":
-		return avanteSend(a.socket, a.ID, text)
 	case "terminal":
 		return tmuxPaste(a.pane, text)
 	default:
@@ -69,8 +66,6 @@ func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("session isn't running")
 	case a.Frontend == "handy":
 		err = hostDo(a.ID, hostCmd{Interrupt: true})
-	case a.Frontend == "nvim":
-		err = avanteStop(a.socket)
 	case a.Frontend == "terminal":
 		err = exec.Command("tmux", "send-keys", "-t", a.pane, "Escape").Run()
 	default:
@@ -91,11 +86,8 @@ func (d *daemon) handlePermit(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("session isn't running")
 	case a.Frontend == "handy":
 		err = hostDo(a.ID, hostCmd{Permit: body["Option"]})
-	case a.Frontend != "nvim":
-		err = errors.New("permissions can only be answered for sessions in nvim")
 	default:
-		err = runLua(a.socket, permitLua, a.ID, body["Option"])
-		scanCache.expire()
+		err = errors.New("permissions can only be answered for sessions agentd runs")
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -112,13 +104,6 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if a.Frontend == "handy" {
 		err = hostDo(a.ID, hostCmd{Close: true})
-	} else if a.Frontend == "nvim" {
-		if err = runLua(a.socket, closeLua, a.ID); err == nil {
-			// The nvim goes too, back to its shell, unless it still has work in it
-			if why := runLua(a.socket, quitLua); why != nil {
-				log.Printf("close %s: kept nvim open: %v", short(a.ID), why)
-			}
-		}
 	} else {
 		err = syscall.Kill(a.pid, syscall.SIGTERM)
 	}

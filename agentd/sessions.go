@@ -45,12 +45,11 @@ type Agent struct {
 	// or at a permission prompt: the turn's start. Waiting on background tasks or on your
 	// answer: its last message. 0 when idle.
 	Since    int64  `json:"since,omitempty"`
-	Frontend string `json:"frontend"` // handy (hosted, host.go) | nvim (avante) | terminal | background
+	Frontend string `json:"frontend"` // handy (hosted, host.go) | terminal (claude in tmux) | background
 	// Links: the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest
 	// mention first (see refs.go)
 	Links []string `json:"links,omitempty"`
 
-	socket string // the owning nvim's RPC socket, if any
 	pane   string // its tmux pane id, if any
 	pid    int
 	// lastRole is who wrote the newest message (user or assistant)
@@ -154,23 +153,6 @@ func sessionID(args []string) string {
 				return args[i+1]
 			}
 		}
-	}
-	return ""
-}
-
-// nvimSocket finds the RPC socket nvim (the --embed server) listens on by default.
-func nvimSocket(pid int) string {
-	dirs := []string{os.Getenv("XDG_RUNTIME_DIR"), fmt.Sprintf("/run/user/%d", os.Getuid())}
-	for _, d := range dirs {
-		if d == "" {
-			continue
-		}
-		if m, _ := filepath.Glob(filepath.Join(d, fmt.Sprintf("nvim.%d.*", pid))); len(m) > 0 {
-			return m[0]
-		}
-	}
-	if m, _ := filepath.Glob(filepath.Join(os.TempDir(), "nvim.*", "*", fmt.Sprintf("nvim.%d.*", pid))); len(m) > 0 {
-		return m[0]
 	}
 	return ""
 }
@@ -299,7 +281,7 @@ func (d *daemon) scan() []Agent {
 		paneIDs[p.id] = true
 	}
 
-	// Candidates: claude processes started with a session id (avante, headless resumes), and
+	// Candidates: claude processes started with a session id (hosts, an editor's agent), and
 	// any session the hooks have seen with its process still alive (e.g. claude in a terminal).
 	pids := map[string]int{}
 	for _, p := range procs {
@@ -316,7 +298,6 @@ func (d *daemon) scan() []Agent {
 		}
 	}
 
-	avante := map[string]map[string]avanteChat{} // socket -> session id -> chat
 	type ranked struct {
 		Agent
 		mod time.Time
@@ -326,30 +307,24 @@ func (d *daemon) scan() []Agent {
 		a := Agent{ID: id, Status: "idle", pid: pid, Frontend: "background"}
 		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
 
-		// Walk up: the first nvim with a socket owns the chat, the first pane pid is its tmux pane.
+		// Walk up to its tmux pane. Claude under an editor (an old avante chat) isn't typed
+		// into: replies wait until it exits, then resume it hosted.
+		inEditor := false
 		for p, depth := pid, 0; p > 1 && depth < 32; p, depth = procs[p].ppid, depth+1 {
-			if a.socket == "" && procs[p].comm == "nvim" {
-				a.socket = nvimSocket(p)
-			}
+			inEditor = inEditor || procs[p].comm == "nvim"
 			if pn, ok := paneByPid[p]; ok {
 				a.Target, a.pane = pn.target, pn.id
 				a.Attach = "tmux attach -t " + pn.id
 				break
 			}
 		}
-		switch {
-		case a.socket != "":
-			a.Frontend = "nvim"
-		case a.pane != "":
+		if a.pane != "" && !inEditor {
 			a.Frontend = "terminal"
 		}
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
 		a.Last, a.Updated, a.Model, a.ModelID = lastID(t.messages), t.mod.Unix(), t.model, t.modelID
-		if p, ok := pickedModel(id, t.modelID); ok {
-			a.ModelID = p
-		}
 		a.Background = t.runningBackground(time.Now())
 		if i := indexOf(t.messages, a.Last); i >= 0 {
 			a.lastRole = t.messages[i].Role
@@ -367,23 +342,11 @@ func (d *daemon) scan() []Agent {
 		}
 		a.Links = sessionLinks(id, a.Cwd, t.title, t.refs)
 
-		chats, ok := avante[a.socket]
-		if !ok && a.socket != "" {
-			chats = avanteChats(a.socket)
-			avante[a.socket] = chats
-		}
 		h, hooked := hooks[id]
 		if hosted {
 			a.Status, a.Permit = view.Status, view.Permit
 			if view.Ask != "" {
 				a.Activity = view.Ask
-			}
-		} else if c, ok := chats[id]; ok {
-			switch {
-			case c.Waiting:
-				a.Status, a.Permit = "waiting", c.Options
-			case c.Generating:
-				a.Status = "working"
 			}
 		} else if hooked {
 			a.Status = h.status

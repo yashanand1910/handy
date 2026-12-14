@@ -2,7 +2,7 @@
 
 Serves this machine's Claude sessions to [Handy](https://github.com/yashanand1910/handy), the
 iPhone/iPad app, and drives its Live Activity. It runs Claude Code sessions itself (hosted
-sessions), and also finds the ones started elsewhere: avante in nvim, `claude` in tmux.
+sessions), and also finds `claude` run in a terminal.
 
 - **Hosted sessions** (`host.go`): each runs in its own `agentd host <id>` process, which
   owns `claude -p` in stream-json mode (the Agent SDK's protocol, run in an interactive zsh
@@ -15,19 +15,18 @@ sessions), and also finds the ones started elsewhere: avante in nvim, `claude` i
 - **Finding sessions:** Claude Code hooks (`agentd hook`, installed into
   `~/.claude/settings.json`) report every session, however it was started, plus running
   `claude` processes started with `--session-id` or `--resume`. Walking up from each process
-  gives its nvim (RPC socket) and its tmux pane.
-- **Status:** avante over nvim RPC when the session is in nvim, else the hooks (prompt, tool
-  use, permission request, stop), else the transcript.
+  gives its tmux pane.
+- **Status:** from the host for hosted sessions, else the hooks (prompt, tool use,
+  permission request, stop), else the transcript.
 - **Messages, title and progress:** read from the transcript,
   `~/.claude/projects/*/<id>.jsonl`. Progress comes from the todo list.
-- **Replies:** to the session's host, the avante chat (nvim), or pasted into the tmux pane
-  (terminal `claude`). A closed session is resumed in a new host. A reply sent mid-turn is
-  held until the turn ends.
+- **Replies:** to the session's host, or pasted into the tmux pane (terminal `claude`). A
+  closed session is resumed in a new host; one still running under an editor (an old avante
+  chat) gets its replies once it exits. A reply sent mid-turn is held until the turn ends.
 - **Notifications:** when a session finishes or needs you, an alert you can reply to.
 - **New sessions:** hosted. The app's Jump in lands in the nvim showing the session, else
   opens nvim on it (`:Handy open <id>`) in a new tmux window.
-- **Closing** a session in nvim quits that nvim too (back to its zsh), unless another chat
-  is open in it or a file has unsaved changes.
+- **Closing** a session ends its host (or its `claude` process); replying resumes it.
 - **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
   and runs `scripts/bootstrap` on them over SSH until their agentd answers; terminates them
   after running `scripts/nuke` on them. Each machine can also update itself (`./update`: dotfiles, tools,
@@ -98,7 +97,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
 | `GET /usage` | Claude's plan limits, this machine's tokens by day, model and project, and `plans`: ChatGPT (tokens this week, `limited` since a request was refused for the plan's limit; OpenAI reports nothing else) and OpenRouter (credit `balance`, `credits`, this week's `spent`) |
 | `POST /effort {"ID", "Effort"}` | Sets a hosted session's effort (`low`, `medium`, `high`, `xhigh`, `max`) from its next request: Claude Code's effort, which the gateway passes to other labs as reasoning effort. `/state` reports it as `effort` |
-| `POST /model {"ID", "Model"}` | Switches a running session to another model (any `id` of `/catalog`), from its next turn. The session must be hosted or open in nvim. Until a reply comes from another model, its `modelId` in `/state` is the chosen one |
+| `POST /model {"ID", "Model"}` | Switches a hosted session to another model (any `id` of `/catalog`), from its next turn. Its `modelId` in `/state` is the model it is on |
 | `GET /catalog` | Every model a session can run through the model gateway, with public benchmark scores: `{models, benches, alerts, updated}`. A model's `id` is what Claude Code runs (`claude-opus-5-5`, `openrouter/<lab>/<model>`), `plan` how it's paid (`claude` or `openrouter`), `scores` by bench key, `variants` the effort a score was measured at. Sources: OpenRouter's model list (which models exist and can use tools), Artificial Analysis (Intelligence, speed; `ARTIFICIAL_ANALYSIS_API_KEY` in `env.zsh`), Terminal-Bench 2.0 and LMArena. Refreshed every 6 h; the list also goes into Claude Code's model picker (`modelPicker` in `~/.claude/settings.json`). A model new since the last refresh that ranks top 10 on Intelligence, Terminal-Bench or Agent Arena joins `alerts` and is announced by notification (`kind: model`), from the online machine whose name sorts first |
 | `POST /catalog/dismiss {"ID"}` | Takes a model off `alerts` |
 | `GET /chatgpt` | This machine's ChatGPT sign-in: `{signedIn, email, models, clientID, idToken}` (the models the plan offers; the registration and identity other machines sign in with) |

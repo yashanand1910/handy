@@ -14,7 +14,7 @@ import (
 
 // Claude Code runs `agentd hook` on session and turn events (installed in
 // ~/.claude/settings.json by install.sh). That's how agentd sees every session, whatever
-// started it (avante, a terminal, a headless resume), and knows its status without asking
+// started it (a host, a terminal), and knows its status without asking
 // the front end.
 
 // hookEvent is the JSON Claude Code passes a hook on stdin, plus the claude process's pid.

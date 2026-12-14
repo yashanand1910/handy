@@ -198,7 +198,7 @@ func (d *daemon) updateCatalog(models []CatalogModel) {
 }
 
 // writePicker lists the catalog in Claude Code's model picker (modelPicker in
-// ~/.claude/settings.json, after its built-in rows), so every session, avante and Handy can
+// ~/.claude/settings.json, after its built-in rows), so every session (its /model) and Handy can
 // pick any of them. It leaves the file alone when the list is the same.
 func writePicker(models []CatalogModel) error {
 	path := filepath.Join(home, ".claude/settings.json")
