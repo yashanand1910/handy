@@ -1,2 +1,1 @@
-- **Your ChatGPT plan, every machine at once:** Settings → ChatGPT plan → Sign in. You approve Handy once, and every online machine signs in within the same sheet. A machine that shows up later signs in with one tap, without asking you again. Signed in, machines run OpenAI's models on your plan instead of OpenRouter credit
-- **Every model's payer:** the model lists say which models run on your Claude or ChatGPT plan, and which on OpenRouter credit
+- **Switch models mid-chat:** tap the model next to the machine under a chat's title. Your plans' best models are right there, and All models opens the ranked list. The switch applies from the next turn, with the same history, instructions and memory

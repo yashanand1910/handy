@@ -106,6 +106,10 @@ struct ChatView: View {
     private var messages: [Message] { store.messages[agentID] ?? [] }
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
+    /// Switching models: the one asked for until the session reports it, and the full list
+    @State private var switching: String?
+    @State private var choosingModel = false
+    @State private var modelError: String?
     @State private var linksOpen = false
     /// For the link rail's stacks: what agentd found the session is about (what you said, what
     /// its commands did, its branch), ranked
@@ -138,6 +142,53 @@ struct ChatView: View {
     /// join the chat once the turn moves on.
     private func running(_ rows: [Row]) -> Row? {
         (agent?.busy == true || finishing) && rows.last?.role == "tools" ? rows.last : nil
+    }
+
+    /// The model the session is on: the one you just chose, else the one it reports.
+    private var currentModel: String? { switching ?? agent?.modelId }
+
+    /// The session's model in the title, as a menu: your plans' best models to switch to, and
+    /// every model ranked. A switch applies from the next turn.
+    private var modelMenu: some View {
+        let name = currentModel.flatMap { store.model($0)?.name } ?? agent?.model ?? "Model"
+        let plans = (store.catalog?.models ?? []).filter(\.onPlan).prefix(6)
+        return Menu {
+            Section("Model for the next turn") {
+                ForEach(Array(plans)) { m in
+                    Button {
+                        Task { await switchModel(m.id) }
+                    } label: {
+                        if m.id == currentModel || m.name == agent?.model && currentModel == nil {
+                            Label(m.name, systemImage: "checkmark")
+                        } else {
+                            Text(m.name)
+                        }
+                        Text(m.payer)
+                    }
+                }
+            }
+            Button("All models…", systemImage: "chart.bar.xaxis") { choosingModel = true }
+        } label: {
+            HStack(spacing: 2) {
+                Text("· \(name)")
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+            }
+            .contentShape(Rectangle())
+            .opacity(switching != nil && switching != agent?.modelId ? 0.5 : 1)
+        }
+        .menuOrder(.fixed)
+        .environment(\.machine, host)
+    }
+
+    private func switchModel(_ model: String) async {
+        guard model != currentModel, model != "default" else { return }
+        withAnimation(motion) { switching = model }
+        do {
+            try await API(host: host).setModel(agentID, model)
+        } catch {
+            withAnimation(motion) { switching = nil }
+            modelError = error.localizedDescription
+        }
     }
 
     var body: some View {
@@ -350,6 +401,13 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
+        .sheet(isPresented: $choosingModel) {
+            ModelsView(pick: Binding(get: { currentModel ?? "default" }, set: { m in Task { await switchModel(m) } }))
+        }
+        .alert("Couldn't switch models", isPresented: Binding(get: { modelError != nil }, set: { if !$0 { modelError = nil } })) {
+        } message: {
+            Text(modelError ?? "")
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -370,7 +428,7 @@ struct ChatView: View {
                             LatencyText(ms: ms, slow: store.slow(host))
                                 .transition(.opacity)
                         }
-                        if let model = agent?.model, !model.isEmpty { Text("· \(model)") }
+                        if agent != nil { modelMenu }
                         if agent == nil && positioned { Text("· closed") }
                         MachineInfoButton(host: host, showing: $infoHost)
                     }
@@ -410,6 +468,8 @@ struct ChatView: View {
         // The choices come and go inside the message: the chat makes room in the same motion
         .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
+        // The session reports a model: the switch went through (or nvim chose another)
+        .onChange(of: agent?.modelId) { withAnimation(motion) { switching = nil } }
         .onChange(of: agent?.busy, initial: true) {
             if agent?.busy == true {
                 starting = false // the real strip took over
