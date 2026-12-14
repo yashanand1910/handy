@@ -500,11 +500,11 @@ struct AgentRow: View {
                 if agent.total > 0 {
                     Text("· \(agent.done)/\(agent.total)").monospacedDigit()
                 }
-                let links = LinkCache.major((agent.links ?? []).compactMap(URL.init(string:)), 2)
+                let links = (agent.links ?? []).compactMap(URL.init(string:))
                 if !links.isEmpty {
                     Spacer(minLength: 8)
                     // Straight to its ticket or PR; the rest of the row opens the chat
-                    ForEach(links, id: \.self) { LinkChip(url: $0).transition(.opacity) }
+                    LinkCluster(links: links).transition(.opacity)
                 }
             }
             .animation(.smooth(duration: 0.35), value: agent.links)

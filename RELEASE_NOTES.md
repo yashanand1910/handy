@@ -1,2 +1,2 @@
-- **Tickets and PRs found even when they aren't links:** "CED-2654", "cedana#1014", "PR #12", links a command printed and the session's branch all count, so Linear, GitHub and marshal show up in far more chats
-- **Jump to a session's ticket or PR from the list:** each session's row ends with up to two chips (the site's icon and its id, coloured by status); tap one to open it, the rest of the row still opens the chat
+- **Links stack by site:** in a chat, Linear, GitHub and marshal each get one floating button, always in that order, with the main one on top (the branch's ticket or PR, then live before finished, what you mentioned before what Claude did) and a count when there's more. Tap to open it, touch and hold to pick another, each with its status
+- **Every session row shows its stacks:** overlapping site icons with status dots and the main ticket's id; tap for a menu of all of them by site

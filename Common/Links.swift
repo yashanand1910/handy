@@ -92,10 +92,31 @@ struct LinkInfo: Codable, Hashable {
         return "#" + (item.split(separator: "/").last.map(String.init) ?? "")
     }
 
-    /// The first few distinct things with a status, in order (a PR's page and files are one)
-    static func major(_ urls: [URL], _ n: Int) -> [URL] {
+    /// Which stack a link joins: one per site whose status agentd reads, nil for any other link
+    static func site(_ url: URL) -> String? {
+        guard let item = item(url) else { return nil }
+        return String(item.prefix { $0 != "/" })
+    }
+
+    static let siteNames = ["linear": "Linear", "github": "GitHub", "marshal": "Marshal"]
+
+    /// The links in stacks, one per site, always in the same order (Linear, GitHub, marshal),
+    /// each in the order given: agentd's ranking puts the main one first. A PR's page and its
+    /// files are one.
+    static func stacks(_ urls: [URL]) -> [[URL]] {
         var seen = Set<String>()
-        return Array(urls.filter { url in item(url).map { seen.insert($0).inserted } ?? false }.prefix(n))
+        let distinct = urls.filter { url in item(url).map { seen.insert($0).inserted } ?? false }
+        return ["linear", "github", "marshal"].map { site in distinct.filter { self.site($0) == site } }.filter { !$0.isEmpty }
+    }
+
+    /// A site's icon at menu size, in its own colours (a menu would tint it otherwise)
+    static func menuIcon(_ host: String) -> UIImage? {
+        guard let icon = icons.object(forKey: host as NSString) else { return nil }
+        let side: CGFloat = 22
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 5).addClip()
+            icon.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }.withRenderingMode(.alwaysOriginal)
     }
 }
 
@@ -248,37 +269,90 @@ struct LinkCard: View {
     }
 }
 
-/// A session's main link in its row: the site's icon and a few characters, coloured by its
-/// status. Plain fill, not glass: a list cell clips glass.
-struct LinkChip: View {
+/// A link in a menu: its title (a ticket's or PR's, else a few characters), its status under
+/// it, its site's icon. Read from the cache: whoever shows the menu loads the statuses.
+struct LinkMenuItem: View {
     let url: URL
-    @Environment(\.machine) private var machine
-    @State private var info: LinkInfo?
+    @Environment(\.openURL) private var openURL
 
-    init(url: URL) {
-        self.url = url
-        _info = State(initialValue: LinkCache.cached(url))
+    var body: some View {
+        let info = LinkCache.cached(url).flatMap { $0.kind.isEmpty ? nil : $0 }
+        Button { openURL(url) } label: {
+            Label {
+                Text(info?.title ?? LinkCache.short(url))
+                let status = [info?.state ?? "", info?.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !status.isEmpty { Text(status) }
+            } icon: {
+                if let icon = LinkCache.menuIcon(url.host() ?? "") { Image(uiImage: icon) } else { Image(systemName: "link") }
+            }
+        }
+    }
+}
+
+/// A session's links in its row: each site's icon, overlapping (Linear, GitHub, marshal), with a
+/// dot for its main item's status, and the main ticket's id. A tap opens a menu with a section
+/// per site, main item first. Plain, not glass: a list cell clips glass.
+struct LinkCluster: View {
+    let stacks: [[URL]]
+    @Environment(\.machine) private var machine
+    @State private var infos: [URL: LinkInfo] = [:]
+
+    init(links: [URL]) {
+        stacks = LinkCache.stacks(links)
+        var known: [URL: LinkInfo] = [:]
+        for url in stacks.joined() { known[url] = LinkCache.cached(url) }
+        _infos = State(initialValue: known)
+    }
+
+    private func dot(_ url: URL) -> Color? {
+        guard let info = infos[url], !["", "neutral"].contains(info.tone) else { return nil }
+        return info.color
     }
 
     var body: some View {
-        Link(destination: url) {
-            HStack(spacing: 4) {
-                Favicon(host: url.host() ?? "", size: 13)
-                Text(LinkCache.short(url)).monospacedDigit()
-                    .foregroundStyle(info.map { ["", "neutral"].contains($0.tone) ? Color.secondary : $0.color } ?? .secondary)
-                    .contentTransition(.opacity)
+        Menu {
+            ForEach(stacks, id: \.self) { stack in
+                Section(LinkCache.site(stack[0]).flatMap { LinkCache.siteNames[$0] } ?? "") {
+                    ForEach(stack, id: \.self) { LinkMenuItem(url: $0) }
+                }
             }
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+        } label: {
+            HStack(spacing: 5) {
+                HStack(spacing: -5) {
+                    ForEach(stacks.map { (LinkCache.site($0[0]) ?? "", $0) }, id: \.0) { _, stack in
+                        Favicon(host: stack[0].host() ?? "", size: 16)
+                            .clipShape(Circle())
+                            .padding(1.5)
+                            .background(Circle().fill(Color(.systemBackground)))
+                            .overlay(alignment: .bottomTrailing) {
+                                if let dot = dot(stack[0]) {
+                                    Circle().fill(dot).frame(width: 6, height: 6).offset(x: 1, y: 1).transition(.scale)
+                                }
+                            }
+                    }
+                }
+                if let main = stacks.first?.first {
+                    Text(LinkCache.short(main)).monospacedDigit()
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(dot(main) ?? .secondary)
+                }
+            }
+            .padding(.leading, 3)
+            .padding(.trailing, 7)
+            .padding(.vertical, 2)
             .background(Color(.tertiarySystemFill), in: Capsule())
+            .contentShape(Capsule())
         }
+        .menuOrder(.fixed)
         .buttonStyle(.borderless)
-        .animation(.smooth(duration: 0.35), value: info)
-        .accessibilityLabel(info?.title ?? LinkCache.short(url))
-        .task(id: url) {
-            guard let machine, let new = await LinkCache.info(url, on: machine), new != info else { return }
-            info = new
+        .animation(.smooth(duration: 0.35), value: infos)
+        .accessibilityLabel("Links")
+        // Mains first (their dots), then the rest for the menu
+        .task(id: stacks) {
+            guard let machine else { return }
+            for url in stacks.compactMap(\.first) + stacks.flatMap({ $0.dropFirst() }) {
+                if let info = await LinkCache.info(url, on: machine), infos[url] != info { infos[url] = info }
+            }
         }
     }
 }
