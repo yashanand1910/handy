@@ -1,2 +1,1 @@
-- **ChatGPT and OpenRouter in Usage:** the usage card shows OpenRouter's credit left and ChatGPT's tokens this week beside Claude's rings, and the Usage sheet has both in full with links to manage them. OpenAI doesn't report how much of the plan is left, so ChatGPT shows "Limit reached" once a limit is hit
-- **Widgets warn about other plans:** the Usage and bars lock-screen widgets add a line when ChatGPT's limit is reached or OpenRouter credit runs low
+- **Effort per chat:** the model menu under a chat's title has Effort (Low to Max) for chats agentd runs. It applies from the next turn on any model: Claude's thinking, and GPT's reasoning effort

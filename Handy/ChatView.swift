@@ -168,6 +168,7 @@ struct ChatView: View {
                 }
             }
             Button("All models…", systemImage: "chart.bar.xaxis") { choosingModel = true }
+            if agent?.frontend == "handy" { effortMenu }
         } label: {
             HStack(spacing: 2) {
                 Text("· \(name)")
@@ -180,6 +181,36 @@ struct ChatView: View {
         .environment(\.machine, host)
         // The session reports a model: the switch went through (or nvim chose another)
         .onChange(of: agent?.modelId) { withAnimation(motion) { switching = nil } }
+    }
+
+    /// How hard it thinks from the next turn, for any model (agentd's sessions only).
+    private var effortMenu: some View {
+        Menu {
+            ForEach(Self.efforts, id: \.self) { e in
+                Button {
+                    Task { await setEffort(e) }
+                } label: {
+                    if e == agent?.effort {
+                        Label(e.capitalized, systemImage: "checkmark")
+                    } else {
+                        Text(e.capitalized)
+                    }
+                }
+            }
+        } label: {
+            Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+            Text(agent?.effort?.capitalized ?? "Default")
+        }
+    }
+
+    private static let efforts = ["low", "medium", "high", "xhigh", "max"]
+
+    private func setEffort(_ effort: String) async {
+        do {
+            try await API(host: host).setEffort(agentID, effort)
+        } catch {
+            modelError = error.localizedDescription
+        }
     }
 
     private func isCurrent(_ m: Catalog.Entry) -> Bool {
@@ -964,7 +995,7 @@ private struct ModelSwitching: ViewModifier {
             .sheet(isPresented: $choosing) {
                 ModelsView(pick: Binding(get: { current }, set: pick))
             }
-            .alert("Couldn't switch models", isPresented: shown) {
+            .alert("Couldn't change the model", isPresented: shown) {
             } message: {
                 Text(error ?? "")
             }

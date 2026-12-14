@@ -46,6 +46,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let frontend: String? // nvim | terminal | background
     var model: String? = nil // of the latest reply, e.g. "Fable 5.2"
     var modelId: String? = nil // the model it's on: the latest reply's, or the one just chosen
+    var effort: String? = nil  // sessions agentd runs: the effort chosen for it; nil for the default
     var permit: [Choice]? = nil // answers to its open permission prompt
     var asks: String? = nil // its turn ended on a question for you: it, in a few words
     var background: [String]? = nil // tasks it left running in the background, oldest first
@@ -527,6 +528,8 @@ struct API {
 
     /// Switches a running session to another model, from its next turn.
     func setModel(_ id: String, _ model: String) async throws { _ = try await call("/model", ["ID": id, "Model": model], timeout: 30) }
+    /// How hard a session agentd runs thinks from its next request (low ... max), whatever the model.
+    func setEffort(_ id: String, _ effort: String) async throws { _ = try await call("/effort", ["ID": id, "Effort": effort], timeout: 30) }
 
     /// Recent sessions, running or not: in one project, or everywhere.
     func history(cwd: String? = nil, limit: Int = 30) async throws -> [Past] {
