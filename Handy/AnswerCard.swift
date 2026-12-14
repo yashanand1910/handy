@@ -1,86 +1,79 @@
 import SwiftUI
 
-/// Answer without typing: when Claude's last message asks something, each question gets
-/// its choices as chips. Pick one per question (several where it says so), then send;
-/// anything typed in the reply box goes along with the picks. A question with no choices
-/// wants a typed answer, so it shows only what it asks.
-struct AnswerCard: View {
-    let asks: Asks
-    /// Question index -> chosen option indexes
-    @Binding var picks: [Int: Set<Int>]
-    let dismiss: () -> Void
-    @State private var height: CGFloat = 60
+/// Answer without typing: one question's choices as chips, in Claude's message right under
+/// where it asks. Pick one (several where it says so), then send; anything typed in the reply
+/// box goes along with the picks. A question with no choices wants a typed answer, so its
+/// chip opens the keyboard.
+struct AskChips: View {
+    let question: Asks.Question
+    /// The text above doesn't say which question these answer: its name goes on top
+    let labelled: Bool
+    @Binding var chosen: Set<Int>
+    let type: () -> Void
 
-    var body: some View {
-        // As tall as its questions, up to a cap; past that it scrolls
-        ScrollView {
-            questions.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(height, 340))
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 12)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .sensoryFeedback(.selection, trigger: picks)
+    /// Orange while it waits on you, the accent colour once answered; an offer stays quiet
+    private var bar: AnyShapeStyle {
+        if !chosen.isEmpty { return AnyShapeStyle(.tint) }
+        return question.optional == true ? AnyShapeStyle(.quaternary) : AnyShapeStyle(TaskState.attention.color)
     }
 
-    private var questions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(asks.questions.enumerated()), id: \.offset) { i, q in
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(q.question).font(.caption.weight(.semibold))
-                        if q.multi { Text("pick any").font(.caption2).foregroundStyle(.tertiary) }
-                        Spacer(minLength: 0)
-                        if i == 0 {
-                            Button(action: dismiss) {
-                                Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
-                                    .frame(width: 22, height: 22).contentShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Hide choices")
-                        }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if labelled || question.multi {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if labelled { Text(question.question).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                    if question.multi { Text("pick any").font(.caption2).foregroundStyle(.tertiary) }
+                }
+            }
+            FlowLayout(spacing: 6) {
+                // No choices: it wants something only you can type (a code, a name)
+                if question.options.isEmpty {
+                    Button(action: type) {
+                        Label("Type your answer", systemImage: "keyboard").chip(on: false)
                     }
-                    .foregroundStyle(.secondary)
-                    // No choices: it wants something only you can type (a code, a name)
-                    if q.options.isEmpty {
-                        Label("Type it below", systemImage: "keyboard")
-                            .font(.subheadline).foregroundStyle(.tertiary)
-                    } else {
-                        FlowLayout(spacing: 6) {
-                            ForEach(Array(q.options.enumerated()), id: \.offset) { j, option in
-                                let on = picks[i]?.contains(j) == true
-                                Button { toggle(i, j, multi: q.multi) } label: {
-                                    Text(option)
-                                        .font(.subheadline.weight(on ? .semibold : .regular))
-                                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                                        .multilineTextAlignment(.leading)
-                                        .padding(.horizontal, 12).padding(.vertical, 7)
-                                        .background(on ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(.tertiarySystemFill)),
-                                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(Array(question.options.enumerated()), id: \.offset) { j, option in
+                    let on = chosen.contains(j)
+                    Button { toggle(j) } label: { Text(option).chip(on: on) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }
+        .padding(.leading, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.snappy(duration: 0.18), value: picks)
+        // Like a quote's bar: these belong to the paragraph above
+        .overlay(alignment: .leading) { Capsule().fill(bar).frame(width: 3) }
+        .padding(.vertical, 2)
+        .animation(.snappy(duration: 0.18), value: chosen)
+        .sensoryFeedback(.selection, trigger: chosen)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(question.question)
     }
 
-    private func toggle(_ q: Int, _ option: Int, multi: Bool) {
-        var chosen = picks[q] ?? []
+    private func toggle(_ option: Int) {
         if chosen.contains(option) {
             chosen.remove(option)
-        } else if multi {
+        } else if question.multi {
             chosen.insert(option)
         } else {
             chosen = [option]
         }
-        picks[q] = chosen.isEmpty ? nil : chosen
+    }
+}
+
+extension View {
+    /// The one chip for a choice you tap, wherever it is: an answer under a question, a
+    /// permission's allow or reject. Filled with `tint` when it's the one picked.
+    func chip(on: Bool, tint: Color = .accentColor, ink: Color = .primary) -> some View {
+        font(.subheadline.weight(on ? .semibold : .regular))
+            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(ink))
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Color(.tertiarySystemFill)),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -98,24 +91,82 @@ extension Asks {
     }
 }
 
-/// Claude is waiting for permission: its own choices (allow, always allow, reject) as buttons.
-struct PermitRow: View {
+extension Asks {
+    /// The questions it waits on you for (not the offers), by index.
+    var required: [Int] { questions.indices.filter { questions[$0].optional != true } }
+
+    /// Of those, the ones still open: nothing picked, or (one you type) nothing typed.
+    func open(_ picks: [Int: Set<Int>], typed: Bool) -> [Int] {
+        required.filter { questions[$0].options.isEmpty ? !typed : (picks[$0] ?? []).isEmpty }
+    }
+}
+
+/// Claude's last message waits on your answers: how many are left and which is next, latched
+/// onto the input like the task strip. Tap it and the chat goes to that question's choices.
+struct AskStrip: View {
+    let asks: Asks
+    let picks: [Int: Set<Int>]
+    /// Something is typed in the reply box (it answers the questions that have no choices)
+    let typed: Bool
+    let show: (Int) -> Void
+
+    var body: some View {
+        let required = asks.required
+        let open = asks.open(picks, typed: typed)
+        Button {
+            if let i = open.first ?? required.first { show(i) }
+        } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if open.isEmpty {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                    } else {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(TaskState.attention.color)
+                            .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 2)))
+                    }
+                }
+                .font(.body.weight(.semibold))
+                .frame(width: 22)
+                .contentTransition(.symbolEffect(.replace))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(open.isEmpty ? "Ready to send" : "Needs you").font(.subheadline.weight(.semibold))
+                    Text(open.first.map { asks.questions[$0].question } ?? "Add a note, or send your answers")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.interpolate)
+                }
+                Spacer(minLength: 0)
+                if required.count > 1 {
+                    Text("\(required.count - open.count)/\(required.count)")
+                        .font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(open.isEmpty ? .regular.interactive() : .regular.tint(.orange.opacity(0.25)).interactive(),
+                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .animation(motion, value: open)
+        .accessibilityHint("Shows the question in the chat")
+    }
+}
+
+/// Claude is waiting for permission: its own choices (allow, always allow, reject), in the
+/// strip that says what it wants to do.
+struct PermitChips: View {
     let choices: [Choice]
     let permit: (Choice) -> Void
 
     var body: some View {
-        FlowLayout(spacing: gutter) {
+        FlowLayout(spacing: 6) {
             ForEach(choices) { c in
                 let reject = ["reject", "deny", "no"].contains { c.name.lowercased().contains($0) }
                 Button { permit(c) } label: {
-                    Text(c.name).font(.subheadline.weight(.semibold))
-                        .foregroundStyle(reject ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-                        .padding(.horizontal, 16)
-                        .frame(height: MarkdownEditor.lineHeight)
-                        .contentShape(Capsule())
+                    Text(c.name).chip(on: !reject, tint: .orange, ink: .red)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(reject ? Glass.regular.interactive() : Glass.regular.tint(.orange.opacity(0.3)).interactive(), in: Capsule())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

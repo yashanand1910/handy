@@ -68,6 +68,8 @@ struct ChatView: View {
     @State private var queueOpen = false
     /// Tap-to-answer choices for Claude's last message, when it asks something.
     @State private var asks: Asks?
+    /// Your picks among them: question -> chosen options
+    @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
     /// You just sent a reply to an idle session: the strip shows at once, so the input
     /// changes height one time (with your bubble) instead of again when agentd catches up.
     @State private var starting = false
@@ -154,7 +156,12 @@ struct ChatView: View {
                     }
                     ForEach(shown) { row in
                         if row.id == divider { NewDivider() }
-                        RowView(row: row)
+                        RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: $picks, type: {
+                            withAnimation(motion) {
+                                collapsed = false
+                                typing = true
+                            }
+                        })
                             .id(row.id)
                             // Your own message takes the place of its sent bubble: no second entrance
                             .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
@@ -295,7 +302,8 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: asks, starting: starting || finishing, room: room, host: host, link: link,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks,
+                      showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
                       permit: { c in Task { await permit(c) } })
@@ -400,6 +408,9 @@ struct ChatView: View {
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
+        .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
+        // The choices come and go inside the message: the chat makes room in the same motion
+        .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
         .onChange(of: agent?.busy, initial: true) {
             if agent?.busy == true {
@@ -458,11 +469,11 @@ struct ChatView: View {
 
     /// Scrolls you to a message, holding off following until it lands; then follows the end
     /// only if that's where you are.
-    private func jump(to id: String) {
+    private func jump(to id: String, anchor: UnitPoint = .top) {
         jumping = true
         atBottom = false
         halt()
-        withAnimation(motion) { proxy?.scrollTo(id, anchor: .top) }
+        withAnimation(motion) { proxy?.scrollTo(id, anchor: anchor) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             jumping = false
             atBottom = nearBottom
@@ -608,6 +619,8 @@ struct ChatView: View {
         withAnimation(motion) {
             outbox.append(item)
             if agent != nil && agent?.busy != true { starting = true }
+            // Answered (or passed over): the choices leave with the reply
+            if agent?.busy != true { asks = nil }
         }
         Task { await deliver(item.id) }
         Task { // if Claude never starts (the send failed), let go of the strip
@@ -638,6 +651,12 @@ struct ChatView: View {
             }
         }
         outbox.removeAll { $0.id == item.id }
+    }
+
+    /// What Claude's last message asks, while it's still yours to answer: not once it's busy again.
+    private var liveAsks: Asks? {
+        guard let asks, !asks.questions.isEmpty, agent?.busy != true, !starting, !finishing else { return nil }
+        return asks
     }
 
     /// The message choices would answer, once the turn is over: Claude's, and the latest.

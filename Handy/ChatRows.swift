@@ -52,6 +52,11 @@ struct OutgoingView: View {
 
 struct RowView: View {
     let row: Row
+    /// What this message asks you (Claude's last one, when it asks something), and your picks
+    var asks: Asks? = nil
+    var picks: Binding<[Int: Set<Int>]> = .constant([:])
+    /// Opens the keyboard, for a question you answer by typing
+    var type: () -> Void = {}
 
     var body: some View {
         switch row.role {
@@ -65,10 +70,25 @@ struct RowView: View {
         case "tools":
             ToolsView(tools: row.messages)
         default:
-            RichText(text: row.messages[0].text)
+            RichText(text: row.messages[0].text, asks: asks, ask: asks.map(chips))
                 .messageMenu(behind: Color.clear.contentShape(.rect)) {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
                 }
+        }
+    }
+}
+
+extension RowView {
+    /// One question's choices, for RichText to put under the paragraph that asks it. The chat
+    /// scrolls to them by "ask-<question>".
+    fileprivate func chips(_ asks: Asks) -> (Int, Bool) -> AnyView {
+        { i, labelled in
+            AnyView(AskChips(question: asks.questions[i], labelled: labelled,
+                             chosen: Binding(get: { picks.wrappedValue[i] ?? [] },
+                                             set: { picks.wrappedValue[i] = $0.isEmpty ? nil : $0 }),
+                             type: type)
+                .id("ask-\(i)")
+                .transition(.opacity))
         }
     }
 }

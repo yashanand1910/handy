@@ -9,7 +9,12 @@ struct ChatInput: View {
     /// What's running now, shown in the strip until it's done.
     let steps: [Message]
     let queue: [Queued]
+    /// What Claude's last message asks, while it waits for your answer (its choices are in the chat)
     let asks: Asks?
+    /// Your picks there: question -> chosen options
+    @Binding var picks: [Int: Set<Int>]
+    /// Takes the chat to a question's choices
+    let showAsk: (Int) -> Void
     /// A reply just went to an idle session: show the strip before agentd says it's working
     let starting: Bool
     /// The chat's visible height above the input: the open queue fits in it, scrolling beyond
@@ -25,10 +30,6 @@ struct ChatInput: View {
     let stop: () -> Void
     let cancel: (Queued) -> Void
     let permit: (Choice) -> Void
-    /// Your picks in the answer card: question -> chosen options
-    @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
-    /// The message whose choices you hid
-    @State private var hidden: String?
     @State private var queueHeight: CGFloat = 0
     /// A reply you just queued, warping from the reply box into the clock.
     @State private var flying: Flight?
@@ -60,7 +61,8 @@ struct ChatInput: View {
                 // The current task, with the queue beside it (above the send button)
                 if let agent, agent.busy || starting || agent.inBackground || agent.todos?.contains(where: { $0.status != "completed" }) == true {
                     HStack(spacing: gutter) {
-                        ActivityStrip(agent: agent, steps: steps, starting: starting, open: $stripOpen, canStop: canSend, stop: stop)
+                        ActivityStrip(agent: agent, steps: steps, starting: starting, open: $stripOpen, canStop: canSend, stop: stop,
+                                      choices: canSend ? agent.permit ?? [] : [], permit: permit)
                         if !queue.isEmpty { queueButton }
                     }
                     .overlay(alignment: .topTrailing) { openQueue }
@@ -69,14 +71,9 @@ struct ChatInput: View {
                     HStack { Spacer(); queueButton }
                         .overlay(alignment: .topTrailing) { openQueue }
                 }
-                // Claude is waiting for permission: its choices, one tap
-                if let choices = agent?.permit, !choices.isEmpty, canSend {
-                    PermitRow(choices: choices, permit: permit)
-                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
-                }
-                // Claude's last message asks something: its choices
-                if let asks = shownAsks {
-                    AnswerCard(asks: asks, picks: $picks, dismiss: { withAnimation(motion) { hidden = asks.message } })
+                // Claude's last message waits on your answers: what's left, and the way to it
+                if let asks, !asks.required.isEmpty, !collapsed {
+                    AskStrip(asks: asks, picks: picks, typed: !draft.wrappedValue.isEmpty, show: showAsk)
                         .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
                 }
                 // The machine's state lives in the header only; here, sending just locks
@@ -113,12 +110,11 @@ struct ChatInput: View {
                 }
             }
         }
-        .onChange(of: asks?.message) { if Demo.screen == nil { picks = [:] } } // new choices, fresh picks
         .animation(motion, value: agent?.busy)
         .animation(motion, value: agent?.inBackground)
         .animation(motion, value: starting)
         .animation(motion, value: agent?.permit)
-        .animation(motion, value: shownAsks)
+        .animation(motion, value: asks?.required.isEmpty)
         .animation(motion, value: collapsed)
         .animation(motion, value: queue)
         .animation(motion, value: canSend)
@@ -174,22 +170,16 @@ struct ChatInput: View {
             }
     }
 
-    /// The answer card, unless you hid it, put the input away, or Claude is busy again.
-    private var shownAsks: Asks? {
-        guard let asks, !asks.questions.isEmpty, asks.message != hidden, !collapsed, agent?.busy != true, !starting else { return nil }
-        return asks
-    }
-
     /// Your picks first, then whatever you typed, then the photos' paths: the reply as it
     /// stands right now.
     private var reply: String {
         let typed = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let picked = shownAsks?.reply(picks) ?? ""
+        let picked = asks?.reply(picks) ?? ""
         return [picked, typed, photos.wrappedValue.paths].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private var replyRow: some View {
-        let picked = shownAsks?.reply(picks) ?? ""
+        let picked = asks?.reply(picks) ?? ""
         return ReplyBox(text: draft, focused: $typing, placeholder: picked.isEmpty ? placeholder : "Add a note (optional)",
                         enabled: canSend && !reply.isEmpty && photos.wrappedValue.uploaded,
                         label: agent?.busy == true ? "Queue" : "Send",
@@ -209,11 +199,9 @@ struct ChatInput: View {
                             let text = reply
                             guard !text.isEmpty, photos.wrappedValue.uploaded else { return }
                             // Everything that changes the input's height goes now, together
-                            // with the new bubble: the text, the card (and the strip, in send)
-                            hidden = asks?.message
+                            // with the new bubble: the text (and the strips and choices, in send)
                             draft.wrappedValue = ""
                             photos.wrappedValue = []
-                            picks = [:]
                             send(text)
                         },
                         icon: {
@@ -304,6 +292,9 @@ struct ActivityStrip: View {
     @Binding var open: Bool
     let canStop: Bool
     let stop: () -> Void
+    /// Claude is waiting for permission: its answers, right under what it wants to do
+    var choices: [Choice] = []
+    var permit: (Choice) -> Void = { _ in }
 
     private var busy: Bool { agent.busy || starting }
     private var todos: [Todo] { agent.todos ?? [] }
@@ -340,7 +331,9 @@ struct ActivityStrip: View {
                             // Always a second line while working, so the strip keeps one height
                             // from the moment you send to the last step
                             if let a = [background ? agent.background?.joined(separator: " · ") : nil, agent.activity, steps.last?.text, busy && !waiting ? "Thinking…" : nil].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
-                                Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                // What it wants permission for, readable before you allow it
+                                Text(a).font(.caption).foregroundStyle(.secondary).lineLimit(waiting ? 4 : 1)
+                                    .multilineTextAlignment(.leading)
                                     .contentTransition(.interpolate)
                             }
                         }
@@ -375,6 +368,11 @@ struct ActivityStrip: View {
                     .accessibilityLabel("Stop")
                 }
             }
+            if waiting && !choices.isEmpty {
+                PermitChips(choices: choices, permit: permit)
+                    .padding(.leading, 32) // under the words, past the icon's column
+                    .transition(.opacity)
+            }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
                     if !steps.isEmpty { Timeline(items: TimelineItem.steps(steps, running: busy), column: 22, spacing: 10) }
@@ -395,6 +393,7 @@ struct ActivityStrip: View {
         .glassEffect(waiting ? .regular.tint(.orange.opacity(0.25)).interactive() : .regular.interactive(),
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(motion, value: agent.activity)
+        .animation(motion, value: choices)
         .animation(motion, value: agent.background)
         .animation(motion, value: agent.done)
         .animation(motion, value: steps.count)

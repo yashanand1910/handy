@@ -88,10 +88,36 @@ struct Asks: Codable, Hashable {
         let question: String
         let options: [String]
         let multi: Bool
+        /// The line of the message's text that asks it (from 1): its choices go right under
+        /// that paragraph. nil or 0: after the message (and from an older agentd)
+        var line: Int? = nil
+        /// Only an offer made in passing: it has choices, but the session doesn't need you for it
+        var optional: Bool? = nil
     }
 
     let message: String // the message they answer; "" when it asks nothing
     let questions: [Question]
+
+    /// Where a question is asked is marked in the message's text itself, so the Markdown is
+    /// parsed once, as written: question i's mark is this private-use character plus i, at
+    /// the end of its line. MarkdownBlocks takes the marks out and puts `.ask(i)` after the
+    /// paragraph each was in.
+    static let mark: UInt32 = 0xE000
+    static let marks = 64
+
+    static func index(of scalar: Unicode.Scalar) -> Int? {
+        scalar.value >= mark && scalar.value < mark + UInt32(marks) ? Int(scalar.value - mark) : nil
+    }
+
+    func marked(_ text: String) -> String {
+        // Lines as agentd counts them: split at every "\n"
+        var lines = text.components(separatedBy: "\n")
+        for (i, q) in questions.enumerated().prefix(Self.marks) {
+            guard let n = q.line, n >= 1, n <= lines.count, let scalar = Unicode.Scalar(Self.mark + UInt32(i)) else { continue }
+            lines[n - 1].unicodeScalars.append(scalar)
+        }
+        return lines.joined(separator: "\n")
+    }
 }
 
 /// A model a new session can start on (GET /models).

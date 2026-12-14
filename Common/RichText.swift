@@ -8,11 +8,29 @@ struct RichText: View {
     var links = true
     /// Paints the plain text another colour (white on a failed bubble)
     var color: UIColor? = nil
+    /// What the message asks you, and the view for one question's choices: drawn right under
+    /// the paragraph that asks it. `labelled`: the text above doesn't say which question the
+    /// choices answer (two asked in one paragraph, or no line known), so they need its name.
+    var asks: Asks? = nil
+    var ask: ((_ question: Int, _ labelled: Bool) -> AnyView)? = nil
+    @Environment(\.lifted) private var lifted
 
     var body: some View {
+        let blocks = MarkdownBlocks.parse(asks?.marked(text) ?? text)
+        let placed: [Int?] = blocks.map { if case .ask(let i) = $0 { return i }; return nil }
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(MarkdownBlocks.parse(text).enumerated()), id: \.offset) { _, block in
-                BlockView(block: block, color: color)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { n, block in
+                if case .ask(let i) = block {
+                    if let ask, !lifted {
+                        ask(i, (n > 0 && placed[n - 1] != nil) || (n + 1 < placed.count && placed[n + 1] != nil))
+                    }
+                } else {
+                    BlockView(block: block, color: color)
+                }
+            }
+            // Questions with no line to go under: after the message
+            if let asks, let ask, !lifted {
+                ForEach(asks.questions.indices.filter { !placed.contains($0) }, id: \.self) { ask($0, true) }
             }
             if links {
                 ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
@@ -53,6 +71,8 @@ enum Block {
     case table(header: [AttributedString], rows: [[AttributedString]])
     case image(URL)
     case rule
+    /// The choices for question i of what the message asks, after the paragraph that asks it
+    case ask(Int)
 }
 
 /// One paragraph of a prose run as plain SwiftUI draws it, for the message menu's lifted copy
@@ -88,6 +108,9 @@ enum MarkdownBlocks {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let doc = try? AttributedString(markdown: text, options: options) else {
+            var plain = String.UnicodeScalarView()
+            plain.append(contentsOf: text.unicodeScalars.filter { Asks.index(of: $0) == nil })
+            let text = String(plain)
             return [.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]
         }
         var blocks: [Block] = []
@@ -121,6 +144,20 @@ enum MarkdownBlocks {
             var content = styleInline(AttributedString(doc[range]))
             let comps = intent?.components ?? []
             let kind = comps.first?.kind
+
+            // A question asked here (see Asks.mark): its choices come right after this block.
+            // (Not inside a table, which would end there: those go after the message.)
+            var asked: [Int] = []
+            while let at = content.unicodeScalars.firstIndex(where: { Asks.index(of: $0) != nil }) {
+                if let i = Asks.index(of: content.unicodeScalars[at]) { asked.append(i) }
+                content.removeSubrange(at..<content.unicodeScalars.index(after: at))
+            }
+            defer {
+                if !asked.isEmpty && table == nil {
+                    flush()
+                    blocks += asked.map { .ask($0) }
+                }
+            }
 
             if case .tableCell = kind {
                 guard let tableID = comps.first(where: { if case .table = $0.kind { return true }; return false })?.identity else { continue }
@@ -282,6 +319,8 @@ struct BlockView: View {
             RemoteImage(url: url)
         case .rule:
             Divider().padding(.vertical, 4)
+        case .ask:
+            EmptyView() // RichText draws it: it knows what the message asks
         }
     }
 }
