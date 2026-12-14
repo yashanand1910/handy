@@ -1,1 +1,1 @@
-- **⌘↩ sends your whole typed answer:** in a Needs you field, the hardware-keyboard shortcut sent only the first letter you typed; it now sends everything.
+- **Send without opening the reply box:** when the box is folded away and your picked answers (or a draft) make a reply, its Send button stays beside it, so one tap sends

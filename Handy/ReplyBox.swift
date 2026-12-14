@@ -66,9 +66,11 @@ struct ReplyBox<Icon: View>: View {
                     }
                 }
                 .glassEffect(.regular.interactive(), in: shape)
-            if !collapsed {
+            // Folded away, Send stays while there's something to send (picked answers, a
+            // draft): one tap, not a tap to open the box and another to send
+            if !collapsed || enabled {
                 VStack(spacing: gutter) {
-                    if let photos, !photos.wrappedValue.isEmpty {
+                    if !collapsed, let photos, !photos.wrappedValue.isEmpty {
                         PhotoStack(photos: photos)
                             .transition(.opacity.combined(with: .scale(0.5, anchor: .bottom)))
                     }
@@ -78,6 +80,7 @@ struct ReplyBox<Icon: View>: View {
             }
         }
         .animation(motion, value: photos?.wrappedValue)
+        .animation(motion, value: !collapsed || enabled)
     }
 
     private func sendButton(_ line: CGFloat) -> some View {
