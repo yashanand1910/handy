@@ -1,2 +1,1 @@
-- **Links stack by site:** in a chat, Linear, GitHub and marshal each get one floating button, always in that order, with the main one on top (the branch's ticket or PR, then live before finished, what you mentioned before what Claude did) and a count when there's more. Tap to open it, touch and hold to pick another, each with its status
-- **Every session row shows its stacks:** overlapping site icons with status dots and the main ticket's id; tap for a menu of all of them by site
+- **A link stack's count shows again:** the number on a Linear, GitHub or marshal button sits on top of its glass instead of under it

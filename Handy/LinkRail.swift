@@ -144,8 +144,30 @@ private struct StackButton: View {
             Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = main }
             ShareLink(item: main)
         } label: {
+            // The dot and count are the label's, so they draw over the glass (put on the
+            // button, the glass covered them)
             Favicon(host: main.host() ?? "", size: 22)
                 .frame(width: 44, height: 44)
+                .overlay(alignment: .bottomTrailing) {
+                    if let dot {
+                        Circle().fill(dot).frame(width: 10, height: 10)
+                            .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                            .offset(x: 1, y: 1)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if stack.count > 1 {
+                        Text("\(stack.count)").font(.system(size: 10, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Color(.systemGray), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                            .offset(x: 3, y: -3)
+                            .contentTransition(.numericText())
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
                 .contentShape(Circle())
         } primaryAction: {
             openURL(main)
@@ -153,25 +175,6 @@ private struct StackButton: View {
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Circle())
-        .overlay(alignment: .bottomTrailing) {
-            if let dot {
-                Circle().fill(dot).frame(width: 10, height: 10)
-                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
-                    .offset(x: 1, y: 1)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if stack.count > 1 {
-                Text("\(stack.count)").font(.system(size: 10, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 15, minHeight: 15)
-                    .background(Color.secondary, in: Capsule())
-                    .offset(x: 3, y: -3)
-                    .contentTransition(.numericText())
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
         .animation(.smooth(duration: 0.35), value: dot)
         .animation(.smooth(duration: 0.35), value: stack.count)
         .animation(.smooth(duration: 0.35), value: main)
