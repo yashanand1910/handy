@@ -158,7 +158,7 @@ struct ChatView: View {
                     Button {
                         Task { await switchModel(m.id) }
                     } label: {
-                        if m.id == currentModel || m.name == agent?.model && currentModel == nil {
+                        if isCurrent(m) {
                             Label(m.name, systemImage: "checkmark")
                         } else {
                             Text(m.name)
@@ -174,10 +174,22 @@ struct ChatView: View {
                 Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
             }
             .contentShape(Rectangle())
-            .opacity(switching != nil && switching != agent?.modelId ? 0.5 : 1)
+            .opacity(switchPending ? 0.5 : 1)
         }
         .menuOrder(.fixed)
         .environment(\.machine, host)
+        // The session reports a model: the switch went through (or nvim chose another)
+        .onChange(of: agent?.modelId) { withAnimation(motion) { switching = nil } }
+    }
+
+    private func isCurrent(_ m: Catalog.Entry) -> Bool {
+        if let currentModel { return m.id == currentModel }
+        return m.name == agent?.model
+    }
+
+    private var switchPending: Bool {
+        guard let switching else { return false }
+        return switching != agent?.modelId
     }
 
     private func switchModel(_ model: String) async {
@@ -401,13 +413,9 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
-        .sheet(isPresented: $choosingModel) {
-            ModelsView(pick: Binding(get: { currentModel ?? "default" }, set: { m in Task { await switchModel(m) } }))
-        }
-        .alert("Couldn't switch models", isPresented: Binding(get: { modelError != nil }, set: { if !$0 { modelError = nil } })) {
-        } message: {
-            Text(modelError ?? "")
-        }
+        .modifier(ModelSwitching(choosing: $choosingModel, error: $modelError, current: currentModel ?? "default") { m in
+            Task { await switchModel(m) }
+        })
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -468,8 +476,6 @@ struct ChatView: View {
         // The choices come and go inside the message: the chat makes room in the same motion
         .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
-        // The session reports a model: the switch went through (or nvim chose another)
-        .onChange(of: agent?.modelId) { withAnimation(motion) { switching = nil } }
         .onChange(of: agent?.busy, initial: true) {
             if agent?.busy == true {
                 starting = false // the real strip took over
@@ -943,5 +949,28 @@ struct EnclosingScrollView: UIViewRepresentable {
             while let v = view, !(v is UIScrollView) { view = v.superview }
             if let scroll = view as? UIScrollView { DispatchQueue.main.async { self.found(scroll) } }
         }
+    }
+}
+
+/// The chat's model switching: every model to pick from, and why a switch failed.
+private struct ModelSwitching: ViewModifier {
+    @Binding var choosing: Bool
+    @Binding var error: String?
+    let current: String
+    let pick: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $choosing) {
+                ModelsView(pick: Binding(get: { current }, set: pick))
+            }
+            .alert("Couldn't switch models", isPresented: shown) {
+            } message: {
+                Text(error ?? "")
+            }
+    }
+
+    private var shown: Binding<Bool> {
+        Binding(get: { error != nil }, set: { if !$0 { error = nil } })
     }
 }
