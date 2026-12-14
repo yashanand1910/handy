@@ -27,6 +27,7 @@ type Message struct {
 type transcript struct {
 	cwd, title, prompt, activity string
 	model                        string // of the latest reply, e.g. "Fable 5.2"
+	modelID                      string // and its id, e.g. claude-fable-5-2, chatgpt/gpt-6.3-astra
 	done, total                  int
 	todos                        []Todo
 	background                   []bgTask // tasks it left running in the background, oldest first
@@ -413,7 +414,7 @@ func (p *parser) feed(r *bufio.Reader) {
 					}
 					if e.Type == "assistant" {
 						if m := e.Message.Model; m != "" && !strings.HasPrefix(m, "<") { // not "<synthetic>"
-							t.model = modelName(m)
+							t.model, t.modelID = modelName(m), m
 						}
 						t.unanswered = false
 						t.midTurn = e.Message.StopReason != "end_turn"

@@ -28,10 +28,11 @@ type Agent struct {
 	Activity string   `json:"activity,omitempty"`
 	Done     int      `json:"done"`
 	Total    int      `json:"total"`
-	Model    string   `json:"model,omitempty"`  // of the latest reply, e.g. "Fable 5.2"
-	Permit   []Choice `json:"permit,omitempty"` // answers to the open permission prompt
-	Queued   []string `json:"queued,omitempty"` // replies held until the turn ends
-	Failed   []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
+	Model    string   `json:"model,omitempty"`   // of the latest reply, e.g. "Fable 5.2"
+	ModelID  string   `json:"modelId,omitempty"` // the model it's on: the latest reply's, or the one just chosen
+	Permit   []Choice `json:"permit,omitempty"`  // answers to the open permission prompt
+	Queued   []string `json:"queued,omitempty"`  // replies held until the turn ends
+	Failed   []string `json:"failed,omitempty"`  // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
 	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
 	Asks     string   `json:"asks,omitempty"` // the turn ended on a question for you: it, in a few words
@@ -343,7 +344,10 @@ func (d *daemon) scan() []Agent {
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
-		a.Last, a.Updated, a.Model = lastID(t.messages), t.mod.Unix(), t.model
+		a.Last, a.Updated, a.Model, a.ModelID = lastID(t.messages), t.mod.Unix(), t.model, t.modelID
+		if p, ok := pickedModel(id, t.modelID); ok {
+			a.ModelID = p
+		}
 		a.Background = t.runningBackground(time.Now())
 		if i := indexOf(t.messages, a.Last); i >= 0 {
 			a.lastRole = t.messages[i].Role
