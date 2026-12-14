@@ -382,10 +382,8 @@ func (d *daemon) scan() []Agent {
 			// Ended on a question for you (the chat's tap-to-answer choices): it needs you
 			// until you reply. Recent turns only, so a restart doesn't ask the model about old ones.
 			if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && !t.midTurn &&
-				time.Since(t.mod) < 24*time.Hour && asking.MatchString(t.messages[i].Text) {
-				if q := asksNow(a.Last, t.messages[i].Text); len(q) > 0 {
-					a.Asks = q[0].Question
-				}
+				time.Since(t.mod) < 24*time.Hour && mayAsk(t.messages[i].Text) {
+				a.Asks = needsYou(asksNow(a.Last, t.messages[i].Text))
 			}
 		}
 		switch i := indexOf(t.messages, a.Last); {

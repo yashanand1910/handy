@@ -289,3 +289,34 @@ func TestSummaryBackground(t *testing.T) {
 		t.Fatalf("row %+v", l)
 	}
 }
+
+// A question's line is kept only where the app can put choices under it; "?" in code or a
+// link alone doesn't send a message to the model; offers don't make a session need you.
+func TestAsks(t *testing.T) {
+	text := "Done.\n\n```\ncurl x?y=1\n```\n| a | b |\n---\n1. Push to main?\n2. I can also tag it if you'd like."
+	got := tidyAsks(text, []Question{
+		{Question: "In code", Line: 4, Options: []string{"a"}},
+		{Question: "In a table", Line: 6}, {Question: "A rule", Line: 7}, {Question: "Past the end", Line: 40},
+		{Question: " Push to main? ", Line: 8, Options: []string{"Yes", "No", "c", "d", "e"}},
+		{Question: ""}, {Question: "Tag it?", Line: 9, Options: []string{"Yes", "No"}, Optional: true},
+	})
+	lines := []int{}
+	for _, q := range got {
+		lines = append(lines, q.Line)
+	}
+	if fmt.Sprint(lines) != "[0 0 0 0 8 9]" || len(got[0].Options) != 0 || len(got[4].Options) != 4 || got[4].Question != "Push to main?" {
+		t.Errorf("tidied: %+v", got)
+	}
+	if needsYou(got[5:]) != "" || needsYou(got[4:]) != "Push to main?" {
+		t.Error("only a question that isn't an offer needs you")
+	}
+	if mayAsk("Ran `curl x?y=1`, see https://a.b/c?d=1\n```\nwhich foo?\n```") || !mayAsk("Say if you want it.") || !mayAsk("Ship it?") {
+		t.Error("mayAsk")
+	}
+	if n := numbered("a\nb"); n != "1| a\n2| b\n" {
+		t.Errorf("numbered: %q", n)
+	}
+	if n := numbered(strings.Repeat("x", 30000) + "\n" + strings.Repeat("y", 30000) + "\nz"); !strings.HasPrefix(n, "2| y") {
+		t.Errorf("a long message keeps its end and its numbers: %.10q", n)
+	}
+}
