@@ -56,7 +56,7 @@ type CatalogModel struct {
 	Context  int                `json:"context"`
 	In       float64            `json:"in"`   // $ per million input tokens at OpenRouter's price
 	Out      float64            `json:"out"`  // and output
-	Plan     string             `json:"plan"` // claude: your Claude plan; openrouter: paid from its credit
+	Plan     string             `json:"plan"` // claude or chatgpt: your plan; openrouter: paid from its credit
 	Open     bool               `json:"open,omitempty"`
 	Scores   map[string]float64 `json:"scores"`
 	Variants map[string]string  `json:"variants,omitempty"` // the effort a score was measured at
@@ -143,7 +143,21 @@ func (d *daemon) catalogLoop() {
 		} else {
 			d.updateCatalog(models)
 		}
-		time.Sleep(6 * time.Hour)
+		select {
+		case <-time.After(6 * time.Hour):
+		case <-catalogKick:
+		}
+	}
+}
+
+// catalogKick rebuilds the catalog now, e.g. once ChatGPT signs in or out (its models move
+// between your plan and OpenRouter).
+var catalogKick = make(chan struct{}, 1)
+
+func refreshCatalogSoon() {
+	select {
+	case catalogKick <- struct{}{}:
+	default:
 	}
 }
 
@@ -205,6 +219,8 @@ func writePicker(models []CatalogModel) error {
 		}
 		if m.Plan == "claude" {
 			parts = append(parts, "Claude plan")
+		} else if m.Plan == "chatgpt" {
+			parts = append(parts, "ChatGPT plan")
 		} else {
 			parts = append(parts, fmt.Sprintf("$%g/$%g per M", m.In, m.Out))
 		}
@@ -368,6 +384,14 @@ func buildCatalog() ([]CatalogModel, error) {
 		log.Printf("catalog: artificial analysis: %v", err)
 	}
 
+	// OpenAI's models on your ChatGPT plan, when this machine is signed in
+	onPlan := map[string]bool{}
+	if plan, err := chatgptModels(); err == nil {
+		for _, m := range plan {
+			onPlan[m.Slug] = true
+		}
+	}
+
 	var models []CatalogModel
 	for _, x := range or.Data {
 		lab, slug, _ := strings.Cut(x.ID, "/")
@@ -383,6 +407,9 @@ func buildCatalog() ([]CatalogModel, error) {
 			Context: x.ContextLength, Plan: "openrouter", Open: x.Open, Scores: map[string]float64{}, Variants: map[string]string{}}
 		if lab == "anthropic" {
 			m.ID, m.Plan = strings.ReplaceAll(slug, ".", "-"), "claude"
+		}
+		if lab == "openai" && onPlan[slug] {
+			m.ID, m.Plan = "chatgpt/"+slug, "chatgpt"
 		}
 		m.In, _ = strconv.ParseFloat(x.Pricing.Prompt, 64)
 		m.Out, _ = strconv.ParseFloat(x.Pricing.Completion, 64)

@@ -55,6 +55,7 @@ func main() {
 	go fetchLoop()
 	go reapLoop()
 	go d.catalogLoop()
+	go chatgptRefreshLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()
@@ -79,6 +80,11 @@ func main() {
 	mux.HandleFunc("GET /models", d.handleModels)
 	mux.HandleFunc("GET /catalog", d.handleCatalog)
 	mux.HandleFunc("POST /catalog/dismiss", d.handleCatalogDismiss)
+	mux.HandleFunc("GET /chatgpt", d.handleChatGPT)
+	mux.HandleFunc("POST /chatgpt/login", d.handleChatGPTLogin)
+	mux.HandleFunc("POST /chatgpt/callback", d.handleChatGPTCallback)
+	mux.HandleFunc("POST /chatgpt/logout", d.handleChatGPTLogout)
+	mux.HandleFunc("/chatgpt/v1/", d.handleChatGPTProxy)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
 	mux.HandleFunc("GET /regions", d.handleRegions)
@@ -103,7 +109,11 @@ func main() {
 			return
 		}
 		noteClient(r.UserAgent())
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // replies and hook events are small
+		limit := int64(1 << 20) // replies and hook events are small
+		if strings.HasPrefix(r.URL.Path, "/chatgpt/v1/") {
+			limit = 64 << 20 // a session's whole context, on its way to ChatGPT
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	}
 	log.Printf("agentd %q on %s", name, *addr)
