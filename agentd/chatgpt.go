@@ -23,8 +23,9 @@ import (
 )
 
 // ChatGPT: sessions run OpenAI's models on your ChatGPT plan, through OpenAI's "Sign in with
-// ChatGPT" for open-source, self-hosted apps. Each machine registers as its own app ("Handy
-// on <name>") and keeps its own tokens: refresh tokens rotate, so machines can't share them.
+// ChatGPT" for open-source, self-hosted apps. One app registration ("Handy") serves every
+// machine, so you approve it once; each machine signs in with its own host id and keeps its
+// own tokens (refresh tokens rotate, so machines can't share them).
 // The gateway sends chatgpt/<model> here (/chatgpt/v1), and this passes it to OpenAI's API
 // with the current token, within the plan's rules (stored nothing, streamed, no unsupported
 // fields).
@@ -63,6 +64,7 @@ var chatgpt struct {
 
 type chatgptLogin struct {
 	state, nonce, verifier string
+	client                 string // the registration it signs in with ("" for a new one)
 	at                     time.Time
 }
 
@@ -77,6 +79,10 @@ type ChatGPTStatus struct {
 	SignedIn bool           `json:"signedIn"`
 	Email    string         `json:"email,omitempty"`
 	Models   []ChatGPTModel `json:"models"`
+	// The app registration and identity, which the other machines sign in with: one
+	// registration serves them all, so you approve Handy once
+	ClientID string `json:"clientID,omitempty"`
+	IDToken  string `json:"idToken,omitempty"`
 }
 
 // loadChatGPT reads the saved credentials (call with chatgpt locked).
@@ -121,6 +127,9 @@ func (d *daemon) handleChatGPT(w http.ResponseWriter, r *http.Request) {
 	chatgpt.Unlock()
 	st := ChatGPTStatus{SignedIn: c.Refresh != "", Email: c.Email, Models: []ChatGPTModel{}}
 	if st.SignedIn {
+		st.ClientID, st.IDToken = c.ClientID, c.IDToken
+	}
+	if st.SignedIn {
 		if m, err := chatgptModels(); err == nil {
 			st.Models = m
 		}
@@ -129,12 +138,20 @@ func (d *daemon) handleChatGPT(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleChatGPTLogin starts a sign-in: {"url"} to open in a browser on a device that serves
-// the callback on 127.0.0.1:1455 (Handy does, while it shows the sign-in).
+// the callback on 127.0.0.1:1455 (Handy does, while it shows the sign-in). With
+// {"ClientID", "IDToken", "Email"} of another machine's sign-in, it signs in with that
+// registration and account, which ChatGPT doesn't ask you to approve again.
 func (d *daemon) handleChatGPTLogin(w http.ResponseWriter, r *http.Request) {
+	from, _ := decode(r)
 	chatgpt.Lock()
 	defer chatgpt.Unlock()
 	loadChatGPT()
-	l := &chatgptLogin{state: randomString(), nonce: randomString(), verifier: randomString(), at: time.Now()}
+	l := &chatgptLogin{state: randomString(), nonce: randomString(), verifier: randomString(), at: time.Now(),
+		client: chatgpt.creds.ClientID}
+	hint, email := chatgpt.creds.IDToken, chatgpt.creds.Email
+	if from["ClientID"] != "" {
+		l.client, hint, email = from["ClientID"], from["IDToken"], from["Email"]
+	}
 	chatgpt.pending = l
 	sum := sha256.Sum256([]byte(l.verifier))
 	q := url.Values{
@@ -148,13 +165,15 @@ func (d *daemon) handleChatGPTLogin(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_method": {"S256"},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 	}
-	if chatgpt.creds.ClientID == "" {
+	if l.client == "" {
 		q.Set("client_id", "dynamic_agent_client")
-		q.Set("agent_name_hint", "Handy on "+d.name)
+		q.Set("agent_name_hint", "Handy")
 	} else {
-		q.Set("client_id", chatgpt.creds.ClientID)
-		if chatgpt.creds.Email != "" {
-			q.Set("login_hint", chatgpt.creds.Email)
+		q.Set("client_id", l.client)
+		if hint != "" {
+			q.Set("id_token_hint", hint) // skips choosing the account
+		} else if email != "" {
+			q.Set("login_hint", email)
 		}
 	}
 	writeJSON(w, map[string]string{"url": chatgptAuth + "?" + q.Encode()})
@@ -192,7 +211,7 @@ func finishChatGPTLogin(q url.Values) error {
 	if q.Get("state") != l.state {
 		return errors.New("that link belongs to another sign-in; start again")
 	}
-	client := chatgpt.creds.ClientID
+	client := l.client
 	if got := q.Get("client_id"); got != "" {
 		if client != "" && got != client {
 			return errors.New("ChatGPT answered for another app registration")
