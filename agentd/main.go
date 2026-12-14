@@ -54,6 +54,7 @@ func main() {
 	go d.opPushLoop()
 	go fetchLoop()
 	go reapLoop()
+	go d.catalogLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()
@@ -76,6 +77,8 @@ func main() {
 	mux.HandleFunc("GET /releases", d.handleReleases)
 	mux.HandleFunc("GET /usage", d.handleUsage)
 	mux.HandleFunc("GET /models", d.handleModels)
+	mux.HandleFunc("GET /catalog", d.handleCatalog)
+	mux.HandleFunc("POST /catalog/dismiss", d.handleCatalogDismiss)
 	mux.HandleFunc("GET /machines", d.handleMachines)
 	mux.HandleFunc("GET /events", d.handleEvents)
 	mux.HandleFunc("GET /regions", d.handleRegions)
