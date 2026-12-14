@@ -1,1 +1,2 @@
-- **A link stack's count shows again:** the number on a Linear, GitHub or marshal button sits on top of its glass instead of under it
+- **Stacks show only what a session is about:** tickets and PRs you mentioned, the ones its commands worked on (commits, PRs it opened or merged, branches, Linear edits), and its title's and branch's. Tickets Claude only talked about no longer pile up; they're still in the links panel
+- **The links panel scrolls:** scrolling the list no longer closes it; swipe up on its header (or tap outside) to close

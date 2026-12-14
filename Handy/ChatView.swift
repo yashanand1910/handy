@@ -103,12 +103,13 @@ struct ChatView: View {
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
     @State private var linksOpen = false
-    /// For the link rail: what agentd found the session is about (tickets and PRs mentioned by
-    /// id, its branch's PR), then every link in the chat, newest first.
+    /// For the link rail's stacks: what agentd found the session is about (what you said, what
+    /// its commands did, its branch), ranked
+    private var mainLinks: [URL] { (agent?.links ?? []).compactMap(URL.init(string:)) }
+    /// Every link in the chat's text, newest first, for the rail's panel
     private var links: [URL] {
         var seen = Set<URL>()
-        let main = (agent?.links ?? []).compactMap(URL.init(string:))
-        return (main + messages.reversed().flatMap { LinkCache.links(in: $0.text) }).filter { seen.insert($0).inserted }
+        return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
     }
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online }
@@ -235,13 +236,13 @@ struct ChatView: View {
         .overlay { if !positioned { ProgressView() } }
         // The chat's PRs, tickets and runs float under the bar's buttons (under the queue's blur)
         .overlay {
-            let links = self.links
-            if positioned && !links.isEmpty {
-                LinkRail(links: links, open: $linksOpen)
+            let main = mainLinks, links = self.links
+            if positioned && !(main.isEmpty && links.isEmpty) {
+                LinkRail(main: main, links: links, open: $linksOpen)
                     .transition(.scale(0.6, anchor: .topTrailing).combined(with: .opacity))
             }
         }
-        .animation(motion, value: positioned && !links.isEmpty)
+        .animation(motion, value: positioned && !(mainLinks.isEmpty && links.isEmpty))
         // The open queue blurs the chat behind it; tap the chat to close it
         .overlay {
             if queueOpen {

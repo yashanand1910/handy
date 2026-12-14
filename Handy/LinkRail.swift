@@ -5,17 +5,22 @@ import SwiftUI
 /// branch's, then the live one you talked about: agentd ranks them) with a dot for its status
 /// and a count when there's more. A tap opens the main item, a long press lists the whole stack.
 /// The button under them (or a swipe down on the column) opens every link in the chat, in a
-/// glass panel the column morphs into; a tap outside it or a swipe up closes it.
+/// glass panel the column morphs into; a tap outside it or a swipe up on its header closes it.
 struct LinkRail: View {
-    /// The session's main links, then every link in the chat, newest first
+    /// What the session is about, ranked by agentd (main one first per site): the stacks
+    let main: [URL]
+    /// Every link in the chat's text, newest first: the panel lists those that aren't stacked
     let links: [URL]
     @Binding var open: Bool
     @Namespace private var glass
 
-    private var other: [URL] { links.filter { !LinkCache.tracked($0) } }
+    private var other: [URL] {
+        let stacked = Set(main.compactMap(LinkCache.item))
+        return links.filter { url in LinkCache.item(url).map { !stacked.contains($0) } ?? true }
+    }
 
     var body: some View {
-        let stacks = LinkCache.stacks(links)
+        let stacks = LinkCache.stacks(main)
         ZStack(alignment: .topTrailing) {
             if open {
                 // Tapping anywhere else closes it
@@ -35,7 +40,7 @@ struct LinkRail: View {
                         Button { toggle(true) } label: {
                             Group {
                                 if stacks.isEmpty {
-                                    Label("\(links.count)", systemImage: "link").labelStyle(.titleAndIcon)
+                                    Label("\(other.count)", systemImage: "link").labelStyle(.titleAndIcon)
                                 } else {
                                     Image(systemName: "chevron.down")
                                 }
@@ -75,9 +80,12 @@ struct LinkRail: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 4)
+            // Swiping up closes it from the header only: on the list, that's a scroll
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height < -30 { toggle(false) } })
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(LinkCache.stacks(links), id: \.self) { stack in
+                    ForEach(LinkCache.stacks(main), id: \.self) { stack in
                         section(LinkCache.site(stack[0]).flatMap { LinkCache.siteNames[$0] } ?? "", stack)
                     }
                     section("Links", other)
@@ -92,7 +100,6 @@ struct LinkRail: View {
         .fixedSize(horizontal: false, vertical: true)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .glassEffectID("panel", in: glass)
-        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height < -40 { toggle(false) } })
     }
 
     @ViewBuilder private func section(_ title: String, _ urls: [URL]) -> some View {
