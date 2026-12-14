@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -88,16 +90,16 @@ var refsResolved = struct {
 // sessionLinks is a session's main links, newest first. Resolving them takes network calls,
 // so it runs in the background: until it's done (and while a re-resolve runs every few
 // minutes, for a branch's new PR) the session's last answer stands.
-func sessionLinks(id, cwd string, refs []string) []string {
+func sessionLinks(id, cwd, title string, refs []string) []string {
 	branch := gitBranch(cwd)
-	key := cwd + "\x00" + branch + "\x00" + strings.Join(refs, " ")
+	key := cwd + "\x00" + branch + "\x00" + title + "\x00" + strings.Join(refs, " ")
 	refsResolved.Lock()
 	defer refsResolved.Unlock()
 	links, ok := refsResolved.links[key]
 	if (!ok || time.Since(refsResolved.at[key]) > 5*time.Minute) && !refsResolved.pending[key] {
 		refsResolved.pending[key] = true
 		go func() {
-			out := resolveRefs(cwd, branch, refs)
+			out := resolveRefs(cwd, branch, title, refs)
 			refsResolved.Lock()
 			defer refsResolved.Unlock()
 			if len(refsResolved.links) > 500 {
@@ -134,43 +136,71 @@ func gitBranch(dir string) string {
 	return ""
 }
 
-func resolveRefs(cwd, branch string, refs []string) []string {
+// candidate is a link a session's references resolve to, with what ranks it in its stack.
+type candidate struct {
+	url, site string // site: linear, github or marshal, one stack each in the app
+	ticket    string // a Linear ticket's or marshal integration's id
+	order     int    // of mention, 0 the newest; the branch's come last
+	branch    bool   // what the session's branch is about
+	named     bool   // the session's title names it ("CED-2711 Token Factory docs")
+	you       bool   // you mentioned it, not only Claude or a command
+	live      bool   // not merged, closed, done or cancelled
+}
+
+// stacks is the app's order: one stack per site, always in the same place.
+var stacks = []string{"linear", "github", "marshal"}
+
+// resolveRefs turns a session's references into its main links: stack by stack (Linear,
+// GitHub, marshal), each with its main one first. The main one is what the branch is about,
+// else what the session's title names, else the live ones before the finished, what you mentioned before what only Claude did,
+// then the newest. The marshal stack follows Linear's: the main ticket's integration leads.
+func resolveRefs(cwd, branch, title string, refs []string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	// The branch is what the session works on, but it's the oldest fact: mentions come first
-	refs = append([]string(nil), refs...)
+	var fromBranch []string
 	if m := branchKey.FindStringSubmatch(branch); m != nil {
-		refs = append(refs, "ticket:"+strings.ToUpper(m[1]))
+		fromBranch = append(fromBranch, "ticket:"+strings.ToUpper(m[1]))
 	}
 	if branch != "" && !isDefaultBranch(branch) {
 		if pr := branchPull(ctx, cwd, branch); pr != "" {
-			refs = append(refs, pr)
+			fromBranch = append(fromBranch, pr)
 		}
 	}
 	keys, workspace := linearTeams(ctx)
-	var out []string
-	add := func(u string) {
-		if u != "" && !containsStr(out, u) {
-			out = append(out, u)
+	var cands []candidate
+	index := map[string]int{}
+	add := func(c candidate) {
+		if c.url == "" {
+			return
 		}
+		c.named = c.ticket != "" && strings.Contains(strings.ToUpper(title), c.ticket)
+		if i, ok := index[c.url]; ok { // mentioned again (or the branch's): it gains, keeps its place
+			cands[i].you = cands[i].you || c.you
+			cands[i].branch = cands[i].branch || c.branch
+			return
+		}
+		index[c.url] = len(cands)
+		cands = append(cands, c)
 	}
-	for _, r := range refs {
-		kind, v, _ := strings.Cut(r, ":")
+	for i, r := range append(append([]string(nil), refs...), fromBranch...) {
+		you := strings.HasPrefix(r, "+")
+		kind, v, _ := strings.Cut(strings.TrimPrefix(r, "+"), ":")
+		gh := candidate{site: "github", order: i, you: you, branch: i >= len(refs)}
 		switch kind {
 		case "pull":
 			o, n, _ := strings.Cut(v, "#")
-			add("https://github.com/" + o + "/pull/" + n)
+			gh.url = "https://github.com/" + o + "/pull/" + n
 		case "issue":
 			o, n, _ := strings.Cut(v, "#")
-			add("https://github.com/" + o + "/issues/" + n)
+			gh.url = "https://github.com/" + o + "/issues/" + n
 		case "run":
 			parts := strings.Split(v, "/")
-			add(fmt.Sprintf("https://github.com/%s/%s/actions/runs/%s", parts[0], parts[1], parts[2]))
+			gh.url = fmt.Sprintf("https://github.com/%s/%s/actions/runs/%s", parts[0], parts[1], parts[2])
 		case "ref":
-			add(githubRef(ctx, v))
+			gh.url = githubRef(ctx, v)
 		case "pr":
 			if repo := cwdRepo(ctx, cwd); repo != "" {
-				add(githubRef(ctx, repo+"#"+v)) // only if it's there: "PR #1014" may be another repo's
+				gh.url = githubRef(ctx, repo+"#"+v) // only if it's there: "PR #1014" may be another repo's
 			}
 		case "ticket", "marshal":
 			team, _, _ := strings.Cut(v, "-")
@@ -178,28 +208,77 @@ func resolveRefs(cwd, branch string, refs []string) []string {
 				continue // UTF-8, SHA-256…: not a ticket
 			}
 			if kind == "ticket" && workspace != "" {
-				add("https://linear.app/" + workspace + "/issue/" + v)
+				add(candidate{url: "https://linear.app/" + workspace + "/issue/" + v, site: "linear", ticket: v,
+					order: i, you: you, branch: gh.branch})
 			}
 			for host, org := range marshals {
 				if kind == "marshal" || marshalHas(ctx, org, v) {
-					add("https://" + host + "/integrations/" + v)
+					add(candidate{url: "https://" + host + "/integrations/" + v, site: "marshal", ticket: v,
+						order: i, you: you, branch: gh.branch})
 				}
 			}
 		}
-		if len(out) == 8 {
-			break
+		add(gh)
+	}
+
+	var out []string
+	mainTicket := ""
+	for _, site := range stacks {
+		var stack []candidate
+		for _, c := range cands {
+			if c.site == site {
+				stack = append(stack, c)
+			}
+		}
+		// The branch's first, then the newest: only these few are looked up and kept
+		sort.SliceStable(stack, func(i, j int) bool { return stack[i].branch && !stack[j].branch })
+		stack = stack[:min(len(stack), 5)]
+		for i := range stack {
+			stack[i].live = true
+			if site != "marshal" { // its order follows Linear's
+				if u, err := url.Parse(stack[i].url); err == nil {
+					if info, err := cachedLink(ctx, u); err == nil {
+						stack[i].live = !finished(info)
+					}
+				}
+			}
+		}
+		sort.SliceStable(stack, func(i, j int) bool {
+			a, b := stack[i], stack[j]
+			if site == "marshal" && mainTicket != "" && (a.ticket == mainTicket) != (b.ticket == mainTicket) {
+				return a.ticket == mainTicket
+			}
+			if a.branch != b.branch {
+				return a.branch
+			}
+			if a.named != b.named {
+				return a.named
+			}
+			if a.live != b.live {
+				return a.live
+			}
+			if a.you != b.you {
+				return a.you
+			}
+			return a.order < b.order
+		})
+		if site == "linear" && len(stack) > 0 {
+			mainTicket = stack[0].ticket
+		}
+		for _, c := range stack {
+			out = append(out, c.url)
 		}
 	}
 	return out
 }
 
-func containsStr(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
+// finished: merged, closed, done or cancelled. Nothing more to watch.
+func finished(i LinkInfo) bool {
+	switch i.State {
+	case "Closed", "Not planned", "Canceled", "Cancelled", "Duplicate":
+		return true
 	}
-	return false
+	return i.Tone == "done"
 }
 
 func isDefaultBranch(b string) bool {

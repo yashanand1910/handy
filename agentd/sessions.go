@@ -351,7 +351,7 @@ func (d *daemon) scan() []Agent {
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}
-		a.Links = sessionLinks(id, a.Cwd, t.refs)
+		a.Links = sessionLinks(id, a.Cwd, t.title, t.refs)
 
 		chats, ok := avante[a.socket]
 		if !ok && a.socket != "" {

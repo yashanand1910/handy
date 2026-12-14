@@ -56,27 +56,37 @@ func (d *daemon) handleLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need url", http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	info, err := cachedLink(ctx, u)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, info)
+}
+
+// cachedLink is describeLink, kept a minute: the app asks for each link it shows, and
+// ranking a session's links (refs.go) asks too.
+func cachedLink(ctx context.Context, u *url.URL) (LinkInfo, error) {
 	key := u.String()
 	linkCacheMu.Lock()
 	e, ok := linkCache[key]
 	linkCacheMu.Unlock()
-	if !ok || time.Since(e.at) > time.Minute {
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		info, err := describeLink(ctx, u)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		e = linkEntry{info, time.Now()}
-		linkCacheMu.Lock()
-		if len(linkCache) > 500 {
-			clear(linkCache)
-		}
-		linkCache[key] = e
-		linkCacheMu.Unlock()
+	if ok && time.Since(e.at) < time.Minute {
+		return e.info, nil
 	}
-	writeJSON(w, e.info)
+	info, err := describeLink(ctx, u)
+	if err != nil {
+		return info, err
+	}
+	linkCacheMu.Lock()
+	if len(linkCache) > 500 {
+		clear(linkCache)
+	}
+	linkCache[key] = linkEntry{info, time.Now()}
+	linkCacheMu.Unlock()
+	return info, nil
 }
 
 func describeLink(ctx context.Context, u *url.URL) (LinkInfo, error) {

@@ -35,7 +35,7 @@ type transcript struct {
 	messages                     []Message
 	mod                          time.Time
 	turnStart                    time.Time // when the latest turn began: your message, or what woke it
-	refs                         []string  // what it mentions that has a status (see refs.go), newest first
+	refs                         []string  // what it mentions that has a status (see refs.go), newest first; "+" before what you mentioned
 }
 
 type entry struct {
@@ -232,18 +232,22 @@ type parser struct {
 	offset    int64           // bytes consumed: complete lines only
 	bash      map[string]bool // Bash tool calls whose result may print a link (gh pr create), by tool_use id
 	refs      map[string]int  // each reference's latest mention, by order of mention
+	yours     map[string]bool // references you mentioned (not only Claude or a command)
 	seq       int
 }
 
 // mention notes the references in a text: in what you or Claude wrote all kinds, in a
 // command's output only full links (a file it read can quote anything).
-func (p *parser) mention(text string, linksOnly bool) {
+func (p *parser) mention(text string, linksOnly, you bool) {
 	if p.refs == nil {
-		p.refs = map[string]int{}
+		p.refs, p.yours = map[string]int{}, map[string]bool{}
 	}
 	for _, r := range findRefs(text, linksOnly) {
 		p.seq++
 		p.refs[r] = p.seq
+		if you {
+			p.yours[r] = true
+		}
 	}
 }
 
@@ -313,19 +317,19 @@ func (p *parser) feed(r *bufio.Reader) {
 							t.unanswered = false
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
 							t.messages = append(t.messages, Message{id, "user", b.Text, at})
-							p.mention(b.Text, false)
+							p.mention(b.Text, false, true)
 							t.unanswered = true
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
-							p.mention(b.Text, false)
+							p.mention(b.Text, false, false)
 						case e.Type == "user" && b.Type == "tool_result":
 							if p.bash[b.ToolUseID] {
 								delete(p.bash, b.ToolUseID)
 								out := resultText(b.Content)
-								p.mention(out[:min(len(out), 8<<10)], true)
+								p.mention(out[:min(len(out), 8<<10)], true, false)
 							}
 							if l, ok := p.launches[b.ToolUseID]; ok {
 								delete(p.launches, b.ToolUseID)
@@ -450,6 +454,11 @@ func (p *parser) result() transcript {
 	}
 	sort.Slice(t.refs, func(i, j int) bool { return p.refs[t.refs[i]] > p.refs[t.refs[j]] })
 	t.refs = t.refs[:min(len(t.refs), 16)]
+	for i, r := range t.refs {
+		if p.yours[r] {
+			t.refs[i] = "+" + r
+		}
+	}
 	t.background = nil
 	for _, id := range p.bgOrder {
 		if b, ok := p.bg[id]; ok {
