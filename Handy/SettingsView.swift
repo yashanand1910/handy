@@ -38,6 +38,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("New machines show up by themselves once scripts/bootstrap sets them up.")
                 }
+                ChatGPTSection()
                 Section("Jump in") {
                     // Pushed, not a second sheet: one over Settings waits for Settings to go
                     NavigationLink {

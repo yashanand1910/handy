@@ -1,4 +1,2 @@
-- **Every model, ranked:** the new chart button on Home lists every model your machines can run, ranked by Intelligence, Terminal-Bench, Agent Arena, WebDev and Text Arena, speed, price or release date. Tap one for its scores and where it places
-- **Compare:** pick two to four models to see them side by side, a chart per benchmark with the leader crowned, plus price and context size
-- **Choose any model for a new session:** the model button in New session opens the same ranked list
-- **New models find you:** when a new model lands in the top 10, you get a notification and a card at the top of Home to try it or compare it
+- **Your ChatGPT plan:** sign a machine in to ChatGPT in Settings, and OpenAI's models run on your plan instead of OpenRouter credit. Each machine signs in on its own
+- **Every model's payer:** the model lists say which models run on your Claude or ChatGPT plan, and which on OpenRouter credit

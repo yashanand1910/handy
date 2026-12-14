@@ -147,7 +147,7 @@ struct Catalog: Codable, Hashable {
         let context: Int
         let priceIn: Double  // $ per million tokens
         let priceOut: Double
-        let plan: String     // claude (your Claude plan) | openrouter (its credit)
+        let plan: String     // claude or chatgpt (your plans) | openrouter (its credit)
         let open: Bool?
         let scores: [String: Double]
         let variants: [String: String]?
@@ -159,13 +159,25 @@ struct Catalog: Codable, Hashable {
 
         var releasedAt: Date { Date(timeIntervalSince1970: released) }
         var isNew: Bool { releasedAt > .now.addingTimeInterval(-14 * 86400) }
-        var onPlan: Bool { plan == "claude" }
+        var onPlan: Bool { plan != "openrouter" }
+        /// Who pays: "Claude plan", "ChatGPT plan" or "OpenRouter credit"
+        var payer: String { plan == "claude" ? "Claude plan" : plan == "chatgpt" ? "ChatGPT plan" : "OpenRouter credit" }
     }
 
     let models: [Entry]
     let benches: [Bench]
     let alerts: [String]?
     let updated: Double
+}
+
+/// A machine's ChatGPT sign-in (GET /chatgpt): its models run on your ChatGPT plan.
+struct ChatGPTStatus: Codable, Hashable {
+    struct Model: Codable, Hashable {
+        let slug, name: String
+    }
+    let signedIn: Bool
+    let email: String?
+    let models: [Model]
 }
 
 /// A machine's Claude usage (GET /usage): its account's plan limits, and its own tokens.
@@ -500,6 +512,23 @@ struct API {
     func catalog() async throws -> Catalog { try JSONDecoder().decode(Catalog.self, from: await call("/catalog", timeout: 20)) }
 
     func dismissModel(_ id: String) async throws { _ = try await call("/catalog/dismiss", ["ID": id]) }
+
+    func chatgpt() async throws -> ChatGPTStatus { try JSONDecoder().decode(ChatGPTStatus.self, from: await call("/chatgpt", timeout: 20)) }
+
+    /// The ChatGPT sign-in page to open; it sends the browser back to 127.0.0.1:1455.
+    func chatgptLogin() async throws -> URL {
+        let d = try JSONDecoder().decode([String: String].self, from: await call("/chatgpt/login", [:], timeout: 20))
+        guard let u = d["url"].flatMap(URL.init(string:)) else { throw APIError(errorDescription: "agentd gave no sign-in page") }
+        return u
+    }
+
+    func chatgptCallback(_ url: URL) async throws -> ChatGPTStatus {
+        try JSONDecoder().decode(ChatGPTStatus.self, from: await call("/chatgpt/callback", ["URL": url.absoluteString], timeout: 30))
+    }
+
+    func chatgptLogout() async throws -> ChatGPTStatus {
+        try JSONDecoder().decode(ChatGPTStatus.self, from: await call("/chatgpt/logout", [:], timeout: 30))
+    }
 
     func usage() async throws -> Usage { try JSONDecoder().decode(Usage.self, from: await call("/usage", timeout: 20)) }
 

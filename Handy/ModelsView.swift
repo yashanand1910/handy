@@ -100,7 +100,7 @@ struct ModelsView: View {
                     Section {
                         row(nil)
                     } footer: {
-                        Text("Claude Code's own choice, which follows your Claude plan.")
+                        Text("Claude Code's own choice, on your Claude plan.")
                     }
                 }
                 Section {
@@ -192,7 +192,7 @@ extension Catalog.Entry {
     var blendedPrice: Double { (3 * priceIn + priceOut) / 4 }
 
     /// "$4 / $20" per million tokens, or the plan that pays for it
-    var priceLine: String { onPlan ? "Claude plan" : "\(Self.dollars(priceIn)) / \(Self.dollars(priceOut))" }
+    var priceLine: String { onPlan ? payer : "\(Self.dollars(priceIn)) / \(Self.dollars(priceOut))" }
 
     static func dollars(_ v: Double) -> String { v < 1 ? String(format: "$%.2f", v) : String(format: "$%g", (v * 100).rounded() / 100) }
 
@@ -353,7 +353,7 @@ struct ModelDetail: View {
             Section("Price and size") {
                 LabeledContent("Input", value: Catalog.Entry.dollars(model.priceIn) + " per M tokens")
                 LabeledContent("Output", value: Catalog.Entry.dollars(model.priceOut) + " per M tokens")
-                LabeledContent("Paid by", value: model.onPlan ? "Your Claude plan" : "OpenRouter credit")
+                LabeledContent("Paid by", value: model.payer)
                 LabeledContent("Context", value: model.contextLine + " tokens")
                 LabeledContent("Released") { Text(model.releasedAt, format: .dateTime.day().month().year()) }
             }
