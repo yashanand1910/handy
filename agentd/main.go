@@ -65,6 +65,7 @@ func main() {
 	mux.HandleFunc("GET /state", d.handleState)
 	mux.HandleFunc("GET /sessions/{id}/messages", d.handleMessages)
 	mux.HandleFunc("GET /sessions/{id}/asks", d.handleAsks)
+	mux.HandleFunc("GET /sessions/{id}/edits", d.handleEdits)
 	mux.HandleFunc("POST /permit", d.handlePermit)
 	mux.HandleFunc("POST /send", d.handleSend)
 	mux.HandleFunc("POST /upload", handleUpload)

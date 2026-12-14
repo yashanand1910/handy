@@ -325,3 +325,22 @@ func TestAsks(t *testing.T) {
 		t.Errorf("a long message keeps its end and its numbers: %.10q", n)
 	}
 }
+
+func TestUnpatch(t *testing.T) {
+	before := "a\nb\nc\nd\ne\n"
+	now := "a\nB\nc\nd\ne\nf\n"
+	hunks := []hunk{
+		{OldStart: 1, NewStart: 1, Lines: []string{" a", "-b", "+B", " c"}},
+		{OldStart: 4, NewStart: 4, Lines: []string{" d", " e", "+f"}},
+	}
+	if got, err := unpatch(now, hunks); err != nil || got != before {
+		t.Fatalf("unpatch = %q, %v", got, err)
+	}
+	// Lines added above since: found further down
+	if got, err := unpatch("x\ny\n"+now, hunks); err != nil || got != "x\ny\n"+before {
+		t.Fatalf("shifted unpatch = %q, %v", got, err)
+	}
+	if _, err := unpatch("nothing like it\n", hunks); err == nil {
+		t.Fatal("unpatch of an unrelated file should fail")
+	}
+}
