@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +29,21 @@ type Usage struct {
 	Days     []UsageDay   `json:"days"`     // the last 7 days, oldest first (UTC)
 	Models   []UsageCount `json:"models"`   // this week, most first
 	Projects []UsageCount `json:"projects"` // this week, most first
+	// Plans: what the other plans have left, beside Claude's limits (ChatGPT, OpenRouter)
+	Plans []PlanUsage `json:"plans"`
+}
+
+// PlanUsage is one other plan's state. Neither has Claude's percent limits: ChatGPT reports
+// only that a limit was hit, and OpenRouter is prepaid credit.
+type PlanUsage struct {
+	Plan    string     `json:"plan"`              // chatgpt | openrouter
+	Name    string     `json:"name"`              // "ChatGPT", "OpenRouter"
+	Tokens  int        `json:"tokens"`            // this week, by this machine's sessions
+	Limited *time.Time `json:"limited,omitempty"` // ChatGPT: refused for the plan's limit since then
+	Balance *float64   `json:"balance,omitempty"` // OpenRouter: dollars of credit left
+	Credits float64    `json:"credits,omitempty"` // OpenRouter: dollars bought
+	Spent   float64    `json:"spent,omitempty"`   // OpenRouter: dollars this week (the whole account)
+	Manage  string     `json:"manage"`            // where to see or change it
 }
 
 // UsageLimit is one of the plan's limits, as Claude Code's /usage shows them.
@@ -69,6 +85,7 @@ type fileUsage struct {
 	project string
 	days    map[string]int
 	models  map[string]map[string]int // day -> model -> tokens
+	plans   map[string]map[string]int // day -> plan (claude, chatgpt, openrouter) -> tokens
 }
 
 func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +94,6 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	u.Account, u.Email = a.UUID, a.Email
 
 	usageCache.Lock()
-	defer usageCache.Unlock()
 	if usageCache.limits == nil { // after a restart: the last limits, until a fetch works
 		var saved struct {
 			Limits []UsageLimit
@@ -101,7 +117,10 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	if u.Limits == nil {
 		u.Limits = []UsageLimit{}
 	}
-	u.Days, u.Models, u.Projects = countTokens()
+	var tokens map[string]int
+	u.Days, u.Models, u.Projects, tokens = countTokens()
+	usageCache.Unlock()
+	u.Plans = otherPlans(tokens) // may ask OpenRouter: not while holding the cache
 	writeJSON(w, u)
 }
 
@@ -243,7 +262,7 @@ func tokenLimits() ([]UsageLimit, error) {
 
 // countTokens adds up the last 7 days of every transcript here (input, output and cache
 // writes; cache reads are cheap re-reads and would drown the rest). Call with usageCache held.
-func countTokens() (days []UsageDay, models, projects []UsageCount) {
+func countTokens() (days []UsageDay, models, projects []UsageCount, plans map[string]int) {
 	if usageCache.files == nil {
 		usageCache.files = map[string]fileUsage{}
 	}
@@ -265,7 +284,7 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 			continue
 		}
 		if !ok || st.Size() < f.offset { // new, or rewritten: start over
-			f = fileUsage{days: map[string]int{}, models: map[string]map[string]int{}, counted: map[string]bool{}}
+			f = fileUsage{days: map[string]int{}, models: map[string]map[string]int{}, plans: map[string]map[string]int{}, counted: map[string]bool{}}
 		}
 		f.count(p)
 		f.mod, f.size = st.ModTime(), st.Size()
@@ -278,7 +297,15 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 	}
 
 	byDay, byModel, byProject := map[string]int{}, map[string]int{}, map[string]int{}
+	plans = map[string]int{}
 	for _, f := range usageCache.files {
+		for day, m := range f.plans {
+			if day >= since.Format("2006-01-02") {
+				for p, n := range m {
+					plans[p] += n
+				}
+			}
+		}
 		for day, n := range f.days {
 			byDay[day] += n
 			if day >= since.Format("2006-01-02") {
@@ -298,7 +325,82 @@ func countTokens() (days []UsageDay, models, projects []UsageCount) {
 		day := since.AddDate(0, 0, i).Format("2006-01-02")
 		days = append(days, UsageDay{day, byDay[day]})
 	}
-	return days, ranked(byModel), ranked(byProject)
+	return days, ranked(byModel), ranked(byProject), plans
+}
+
+// planOf is who pays for a model: its route in the gateway (gateway/config.yaml).
+func planOf(model string) string {
+	switch {
+	case strings.HasPrefix(model, "chatgpt/"):
+		return "chatgpt"
+	case strings.HasPrefix(model, "openrouter/"):
+		return "openrouter"
+	}
+	return "claude"
+}
+
+var openrouterUsage struct {
+	sync.Mutex
+	at                    time.Time
+	credits, used, weekly float64
+	ok                    bool
+}
+
+// otherPlans is ChatGPT's and OpenRouter's state, for the plans set up on this machine.
+// OpenRouter is asked at most every five minutes.
+func otherPlans(tokens map[string]int) []PlanUsage {
+	plans := []PlanUsage{}
+	chatgpt.Lock()
+	loadChatGPT()
+	signedIn := chatgpt.creds.Refresh != ""
+	chatgpt.Unlock()
+	if signedIn || tokens["chatgpt"] > 0 {
+		p := PlanUsage{Plan: "chatgpt", Name: "ChatGPT", Tokens: tokens["chatgpt"], Manage: "https://chatgpt.com/settings/usage"}
+		if t := chatgptLimited(); !t.IsZero() {
+			p.Limited = &t
+		}
+		plans = append(plans, p)
+	}
+	key := ""
+	for _, kv := range zshEnv("OPENROUTER_API_KEY") {
+		if v, ok := strings.CutPrefix(kv, "OPENROUTER_API_KEY="); ok {
+			key = v
+		}
+	}
+	if key == "" {
+		return plans
+	}
+	o := &openrouterUsage
+	o.Lock()
+	defer o.Unlock()
+	if time.Since(o.at) > 5*time.Minute {
+		o.at = time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		auth := map[string]string{"Authorization": "Bearer " + key}
+		var credits struct {
+			Data struct {
+				Total float64 `json:"total_credits"`
+				Used  float64 `json:"total_usage"`
+			} `json:"data"`
+		}
+		var k struct {
+			Data struct {
+				Weekly float64 `json:"usage_weekly"`
+			} `json:"data"`
+		}
+		if getJSON(ctx, "https://openrouter.ai/api/v1/credits", auth, &credits) == nil &&
+			getJSON(ctx, "https://openrouter.ai/api/v1/key", auth, &k) == nil {
+			o.credits, o.used, o.weekly, o.ok = credits.Data.Total, credits.Data.Used, k.Data.Weekly, true
+		}
+	}
+	p := PlanUsage{Plan: "openrouter", Name: "OpenRouter", Tokens: tokens["openrouter"],
+		Manage: "https://openrouter.ai/settings/credits"}
+	if o.ok {
+		left := o.credits - o.used
+		p.Balance, p.Credits, p.Spent = &left, o.credits, o.weekly
+	}
+	return append(plans, p)
 }
 
 // count adds the transcript's complete lines after f.offset.
@@ -350,6 +452,10 @@ func (f *fileUsage) count(path string) {
 			f.models[day] = map[string]int{}
 		}
 		f.models[day][modelName(e.Message.Model)] += n
+		if f.plans[day] == nil {
+			f.plans[day] = map[string]int{}
+		}
+		f.plans[day][planOf(e.Message.Model)] += n
 	}
 }
 

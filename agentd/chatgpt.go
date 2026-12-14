@@ -491,15 +491,20 @@ func (d *daemon) handleChatGPTProxy(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(resp.StatusCode)
 		f, _ := w.(http.Flusher)
 		buf := make([]byte, 32<<10)
+		limited := false
 		for {
 			n, err := resp.Body.Read(buf)
 			if n > 0 {
+				limited = limited || bytes.Contains(buf[:n], []byte(chatgptLimitCode))
 				w.Write(buf[:n])
 				if f != nil {
 					f.Flush()
 				}
 			}
 			if err != nil {
+				if strings.HasSuffix(path, "/responses") {
+					noteChatGPTLimit(limited, resp.StatusCode == http.StatusOK)
+				}
 				return
 			}
 		}
@@ -521,10 +526,12 @@ func (d *daemon) handleChatGPTProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		switch ev.Type {
 		case "response.completed", "response.incomplete":
+			noteChatGPTLimit(false, true)
 			w.Header().Set("Content-Type", "application/json")
 			w.Write(ev.Response)
 			return
 		case "response.failed", "error":
+			noteChatGPTLimit(strings.Contains(data, chatgptLimitCode), false)
 			fail(http.StatusBadGateway, "ChatGPT: "+data)
 			return
 		}
@@ -551,4 +558,33 @@ func (d *daemon) handleChatGPTLogout(w http.ResponseWriter, r *http.Request) {
 	chatgpt.Unlock()
 	go refreshCatalogSoon()
 	d.handleChatGPT(w, r)
+}
+
+// The plan's limits can't be read (OpenAI reports none, nor when they reset): a request
+// refused with this code is the only sign, until one goes through again.
+const chatgptLimitCode = "subscription_sharing_usage_limit_exceeded"
+
+var chatgptLimit struct {
+	sync.Mutex
+	since time.Time // when a request was first refused for the limit; zero when not limited
+}
+
+// noteChatGPTLimit records a reply: refused for the plan's limit, or one that went through.
+func noteChatGPTLimit(limited, ok bool) {
+	chatgptLimit.Lock()
+	defer chatgptLimit.Unlock()
+	switch {
+	case limited && chatgptLimit.since.IsZero():
+		chatgptLimit.since = time.Now()
+		log.Printf("chatgpt: the plan's limit is reached")
+	case ok && !limited && !chatgptLimit.since.IsZero():
+		chatgptLimit.since = time.Time{}
+		log.Printf("chatgpt: under the limit again")
+	}
+}
+
+func chatgptLimited() time.Time {
+	chatgptLimit.Lock()
+	defer chatgptLimit.Unlock()
+	return chatgptLimit.since
 }
