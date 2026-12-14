@@ -30,6 +30,7 @@ type Agent struct {
 	Total    int      `json:"total"`
 	Model    string   `json:"model,omitempty"`   // of the latest reply, e.g. "Fable 5.2"
 	ModelID  string   `json:"modelId,omitempty"` // the model it's on: the latest reply's, or the one just chosen
+	Effort   string   `json:"effort,omitempty"`  // hosted: the effort chosen for it (low ... max); "" for the default
 	Permit   []Choice `json:"permit,omitempty"`  // answers to the open permission prompt
 	Queued   []string `json:"queued,omitempty"`  // replies held until the turn ends
 	Failed   []string `json:"failed,omitempty"`  // replies that never arrived; retry or delete
@@ -362,6 +363,7 @@ func (d *daemon) scan() []Agent {
 			if view.Model != "" {
 				a.ModelID = view.Model
 			}
+			a.Effort = view.Effort
 		}
 		a.Links = sessionLinks(id, a.Cwd, t.title, t.refs)
 

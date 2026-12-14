@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -96,4 +97,27 @@ func setChatModel(socket, id, model string) error {
 		return errors.New("Claude didn't confirm the model")
 	}
 	return errors.New(result)
+}
+
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// handleSetEffort sets a hosted session's effort {"ID", "Effort"} from its next request:
+// how hard Claude thinks, and (through the gateway) other labs' reasoning effort.
+func (d *daemon) handleSetEffort(w http.ResponseWriter, r *http.Request) {
+	body, ok := decode(r)
+	id, effort := body["ID"], body["Effort"]
+	if !ok || id == "" || !slices.Contains(efforts, effort) {
+		http.Error(w, "need ID and Effort (low, medium, high, xhigh or max)", http.StatusBadRequest)
+		return
+	}
+	if _, hosted := hostedView(id); !hosted {
+		http.Error(w, "effort can only be set for sessions agentd runs", http.StatusNotFound)
+		return
+	}
+	if err := hostDo(id, hostCmd{Effort: effort}); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	log.Printf("effort %s: %s", short(id), effort)
+	writeJSON(w, map[string]bool{"ok": true})
 }

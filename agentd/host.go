@@ -31,6 +31,7 @@ func hostSocket(id string) string { return filepath.Join(hostDir, id+".sock") }
 type hostView struct {
 	Status string   `json:"status"` // working | waiting | idle
 	Model  string   `json:"model,omitempty"`
+	Effort string   `json:"effort,omitempty"` // chosen here (low ... max); "" for the settings' default
 	Permit []Choice `json:"permit,omitempty"` // answers to the open permission prompt
 	Ask    string   `json:"ask,omitempty"`    // what it asks permission for, e.g. "Allow Bash: git push?"
 	Panes  []string `json:"panes,omitempty"`  // tmux panes of the nvims watching it, newest first
@@ -41,6 +42,7 @@ type hostCmd struct {
 	Send      string `json:"send,omitempty"`
 	Interrupt bool   `json:"interrupt,omitempty"`
 	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"` // low | medium | high | xhigh | max
 	Permit    string `json:"permit,omitempty"` // allow | always | deny
 	Close     bool   `json:"close,omitempty"`
 	Watch     bool   `json:"watch,omitempty"` // keep the connection, and stream state and live text
@@ -491,6 +493,13 @@ func (h *host) do(c hostCmd, cmd *exec.Cmd) error {
 			return err
 		}
 		h.update(func(v *hostView) { v.Model = c.Model })
+		return nil
+	case c.Effort != "":
+		// Claude Code's effort; the gateway turns it into other labs' reasoning effort
+		if err := h.control(map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": c.Effort}}); err != nil {
+			return err
+		}
+		h.update(func(v *hostView) { v.Effort = c.Effort })
 		return nil
 	case c.Permit != "":
 		return h.permit(c.Permit)
