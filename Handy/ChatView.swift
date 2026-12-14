@@ -178,7 +178,7 @@ struct ChatView: View {
                 }
                 .scrollTargetLayout()
                 .background(EnclosingScrollView { flinger = $0 })
-                .padding(.horizontal)
+                .edgeMargin()
                 .padding(.top, 8)
                 // The finished steps join the chat in step with the strip leaving
                 .animation(motion, value: agent?.busy)
@@ -291,7 +291,7 @@ struct ChatView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 12)
+            .edgeMargin(.leading)
             .padding(.bottom, gutter)
             .animation(motion, value: unseenReplies.count)
             .animation(motion, value: pill)
@@ -321,6 +321,7 @@ struct ChatView: View {
         .animation(motion, value: agent?.inBackground)
         .animation(motion, value: agent?.permit)
         .animation(motion, value: finishing)
+        .task { if Demo.screen != nil { try? await Task.sleep(for: .seconds(2)); Demo.logBars() } }
         .onAppear {
             LinkCache.source = host
             if !messages.isEmpty { position() } else if !canSend { positioned = true } // nothing to wait for

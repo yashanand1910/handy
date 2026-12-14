@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The gap between the chat's floating pieces: the current task, the reply box, its button.
-let gutter: CGFloat = 8
-
 /// The one motion for everything in a chat (messages, scrolling, the input, the task strip,
 /// the queue), so changes that happen together move together.
 /// (`-demo slow` runs it six times slower, so CI's frames catch it mid-flight.)

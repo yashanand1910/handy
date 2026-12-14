@@ -27,11 +27,13 @@ struct LinkRail: View {
                 Color.clear.contentShape(Rectangle()).ignoresSafeArea()
                     .onTapGesture { toggle(false) }
             }
-            GlassEffectContainer(spacing: 10) {
+            // Closer than the container's blend distance: the stacks flow together as one
+            // piece of liquid glass, and pull apart and merge as they come and go
+            GlassEffectContainer(spacing: 24) {
                 if open {
                     panel
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: gutter) {
                         // By site: a stack whose items change stays the same button
                         ForEach(stacks.map { (LinkCache.site($0[0]) ?? "", $0) }, id: \.0) { site, stack in
                             StackButton(stack: stack).glassEffectID(site, in: glass)
@@ -56,13 +58,18 @@ struct LinkRail: View {
                         .accessibilityLabel("All links")
                     }
                     .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height > 30 { toggle(true) } })
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+                        if Demo.screen != nil {
+                            layoutLog.notice("rail minX \(Double(f.minX), format: .fixed(precision: 1)) maxX \(Double(f.maxX), format: .fixed(precision: 1)) minY \(Double(f.minY), format: .fixed(precision: 1))")
+                        }
+                    }
                     .animation(.smooth(duration: 0.35), value: stacks.map(\.count))
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .padding(.top, 6)
-        .padding(.trailing, 14)
+        .padding(.top, gutter)
+        .edgeMargin(.trailing) // under the bar's buttons, on the same margin
         .sensoryFeedback(.selection, trigger: open)
     }
 

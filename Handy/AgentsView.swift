@@ -238,7 +238,7 @@ struct AgentsView: View {
         }
         .safeAreaInset(edge: .top) {
             if let update = store.update {
-                UpdateBanner(release: update).padding(.horizontal).transition(.move(edge: .top).combined(with: .opacity))
+                UpdateBanner(release: update).edgeMargin().transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.spring(duration: 0.4), value: store.update)

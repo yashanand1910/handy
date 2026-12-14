@@ -22,7 +22,7 @@ enum Demo {
     static let load = Load(cpu: 72, mem: 38, disk: 9, gpus: [.init(util: 94, mem: 61)])
 
     static func agent(busy: Bool, last: String = "m6") -> Agent {
-        Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
+        var a = Agent(id: "s1", cwd: "/home/me/code/handy", target: "main:1.0", title: "Fix flaky reconnect test",
               attach: "tmux attach -t %1", status: busy ? "working" : "idle", prompt: nil,
               activity: busy ? "Running the test suite" : nil, done: busy ? 2 : 4, total: 4,
               queued: nil, failed: nil, last: last,
@@ -33,6 +33,10 @@ enum Demo {
                   Todo(text: "Write it up", status: busy ? "pending" : "completed"),
               ],
               updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim", model: "Fable 5.2")
+        // Stacks in the rail and the row: Linear (two), GitHub, marshal
+        a.links = ["https://linear.app/acme/issue/ENG-42", "https://linear.app/acme/issue/ENG-17",
+                   "https://github.com/yashanand1910/handy/pull/12", "https://marshal.cedana.ai/integrations/ENG-42"]
+        return a
     }
 
     static func state(busy: Bool, last: String = "m6", background: Bool = false) -> HostState {
@@ -274,5 +278,29 @@ struct MachineActivityDemo: View {
                 Spacer().frame(height: 120)
             }
         }
+    }
+}
+
+extension Demo {
+    /// For layout.log: where the navigation bar puts its buttons (its margins, and each button's
+    /// frame on screen), to check the app's margin against it.
+    @MainActor static func logBars() {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        func walk(_ v: UIView) {
+            if let bar = v as? UINavigationBar {
+                let m = bar.directionalLayoutMargins
+                layoutLog.notice("bar margins \(Double(m.leading), format: .fixed(precision: 1)) \(Double(m.trailing), format: .fixed(precision: 1)) width \(Double(bar.bounds.width), format: .fixed(precision: 1))")
+                func buttons(_ u: UIView) {
+                    if u is UIControl, u.bounds.width > 20, u.bounds.width < 120 {
+                        let f = u.convert(u.bounds, to: window)
+                        layoutLog.notice("bar button minX \(Double(f.minX), format: .fixed(precision: 1)) maxX \(Double(f.maxX), format: .fixed(precision: 1)) w \(Double(f.width), format: .fixed(precision: 1)) right gap \(Double(window.bounds.width - f.maxX), format: .fixed(precision: 1))")
+                    }
+                    u.subviews.forEach(buttons)
+                }
+                buttons(bar)
+            }
+            v.subviews.forEach(walk)
+        }
+        walk(window)
     }
 }

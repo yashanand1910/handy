@@ -1,3 +1,2 @@
-- **Type an answer where it's asked:** a question with no choices now has its own field right under it, instead of a chip that sent you to the reply box. What you type there goes out with your picks
-- **The Needs you strip stays put:** scrolling the chat no longer hides it (it left whenever the reply box was put away)
-- **Send comes back when you answer:** picking a choice or typing an answer brings the reply box back if scrolling had put it away
+- **One margin everywhere:** the chat, the link stacks, the scroll-down button, the reply box and the bottom bars all sit on the same margin from the screen's edge as the bar's back and menu buttons (16 pt on iPhone, 20 on iPad)
+- **Link stacks flow together:** the floating Linear, GitHub and marshal buttons are close enough to blend into one piece of liquid glass, and merge and split as stacks come and go

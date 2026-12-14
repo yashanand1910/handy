@@ -95,8 +95,8 @@ struct NewMachineView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(!ready)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+                .edgeMargin()
+                .padding(.bottom, gutter)
             }
             .task { await loadRegions() }
             .task(id: region) { await loadTypes() }

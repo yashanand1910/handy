@@ -33,7 +33,7 @@ struct WhatsNewView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(releases) { r in ReleaseEntry(release: r) }
                 }
-                .padding()
+                .edgeMargin(.all)
             }
             .navigationTitle("What's new")
             .toolbar { Button("Done", systemImage: "checkmark") { dismiss() }.buttonStyle(.glassProminent) }

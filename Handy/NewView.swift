@@ -277,7 +277,7 @@ struct ProjectView: View {
                     if starting { ProgressView() } else { Image(systemName: online ? "arrow.up" : "lock.fill") }
                 }
             }
-            .padding(.horizontal).padding(.bottom, 8)
+            .edgeMargin().padding(.bottom, gutter)
         }
         .task { past = await store.history(cwd: repo.path, on: repo.host).map(\.1) }
         .task { models = (try? await API(host: repo.host).models()) ?? [] }

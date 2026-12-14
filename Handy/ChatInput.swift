@@ -87,7 +87,7 @@ struct ChatInput: View {
                 }
                 replyRow
             }
-            .padding(.horizontal, 12)
+            .edgeMargin()
             .padding(.vertical, gutter)
         }
         // A reply being queued, above the glass
