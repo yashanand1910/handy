@@ -1,2 +1,2 @@
-- **Your ChatGPT plan:** sign a machine in to ChatGPT in Settings, and OpenAI's models run on your plan instead of OpenRouter credit. Each machine signs in on its own
+- **Your ChatGPT plan, every machine at once:** Settings → ChatGPT plan → Sign in. You approve Handy once, and every online machine signs in within the same sheet. A machine that shows up later signs in with one tap, without asking you again. Signed in, machines run OpenAI's models on your plan instead of OpenRouter credit
 - **Every model's payer:** the model lists say which models run on your Claude or ChatGPT plan, and which on OpenRouter credit

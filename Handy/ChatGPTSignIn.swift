@@ -2,14 +2,20 @@ import AuthenticationServices
 import Network
 import SwiftUI
 
-/// Settings' ChatGPT section: each machine signs in to your ChatGPT plan on its own (OpenAI's
-/// Sign in with ChatGPT for self-hosted apps), and then runs OpenAI's models on it.
+/// Settings' ChatGPT section: your machines run OpenAI's models on your ChatGPT plan once
+/// signed in (OpenAI's Sign in with ChatGPT for self-hosted apps). One sign-in signs in every
+/// online machine: you approve Handy once, and the rest reuse that approval.
 struct ChatGPTSection: View {
     @Environment(Store.self) private var store
     @Environment(\.webAuthenticationSession) private var webAuth
     @State private var status: [String: ChatGPTStatus] = [:]
-    @State private var busy: String?
+    @State private var busy: Set<String> = []
     @State private var error: String?
+
+    /// Online machines not signed in yet
+    private var waiting: [Host] { store.hosts.filter { $0.online && status[$0.name]?.signedIn == false } }
+    /// A signed-in machine's registration, which the others sign in with
+    private var registration: ChatGPTStatus? { status.values.first { $0.signedIn && $0.clientID != nil } }
 
     var body: some View {
         Section {
@@ -21,17 +27,22 @@ struct ChatGPTSection: View {
                             .contentTransition(.interpolate)
                     }
                     Spacer()
-                    if busy == host.name {
+                    if busy.contains(host.name) {
                         ProgressView()
-                    } else if let s = status[host.name], host.online {
-                        Button(s.signedIn ? "Sign out" : "Sign in") {
-                            Task { if s.signedIn { await signOut(host) } else { await signIn(host) } }
-                        }
-                        .buttonStyle(.borderless)
-                        .tint(s.signedIn ? .red : .accentColor)
+                    } else if status[host.name]?.signedIn == true, host.online {
+                        Button("Sign out") { Task { await signOut(host) } }
+                            .buttonStyle(.borderless).tint(.red)
                     }
                 }
                 .animation(motion, value: status[host.name])
+            }
+            if !waiting.isEmpty && busy.isEmpty {
+                Button {
+                    Task { await signIn(waiting) }
+                } label: {
+                    Text(registration == nil ? "Sign in to ChatGPT"
+                         : waiting.count == 1 ? "Sign in \(waiting[0].name)" : "Sign in \(waiting.count) more machines")
+                }
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
@@ -39,7 +50,7 @@ struct ChatGPTSection: View {
         } header: {
             Text("ChatGPT plan")
         } footer: {
-            Text("A signed-in machine runs OpenAI's models on your ChatGPT plan instead of OpenRouter credit. Each machine signs in on its own.")
+            Text("Signed-in machines run OpenAI's models on your ChatGPT plan instead of OpenRouter credit. You approve Handy once; every machine then signs in with that approval.")
         }
         .task { await load() }
     }
@@ -57,35 +68,37 @@ struct ChatGPTSection: View {
         }
     }
 
-    /// Opens ChatGPT's sign-in. It sends the browser back to 127.0.0.1:1455, which is this
-    /// phone: Handy listens there meanwhile, hands what came back to the machine (which holds
-    /// the rest of the sign-in), and sends the browser on to close itself.
-    private func signIn(_ host: Host) async {
-        busy = host.name
+    /// Signs the machines in, one after another in a single ChatGPT sheet. ChatGPT sends the
+    /// browser back to 127.0.0.1:1455, which is this phone: Handy listens there meanwhile,
+    /// hands each answer to its machine (which holds the rest of its sign-in), and sends the
+    /// browser on to the next machine's sign-in, which reuses the registration you approved.
+    private func signIn(_ targets: [Host]) async {
+        guard !targets.isEmpty else { return }
+        busy = Set(targets.map(\.name))
         error = nil
-        defer { busy = nil }
+        defer { busy = [] }
+        let chain = SignInChain(targets: targets, registration: registration)
+        chain.done = { name, s in status[name] = s; busy.remove(name) }
+        chain.failed = { name, e in error = "\(name): \(e.localizedDescription)"; busy.remove(name) }
         let catcher = LoopbackCatcher()
         do {
-            let url = try await API(host: host).chatgptLogin()
+            guard let url = try await chain.first() else { return }
+            catcher.handler = { await chain.next(after: $0) }
             try catcher.start()
             defer { catcher.stop() }
             _ = try await webAuth.authenticate(using: url, callback: .customScheme(LoopbackCatcher.scheme),
                                                preferredBrowserSession: .shared, additionalHeaderFields: [:])
-            guard let back = catcher.received else {
-                throw APIError(errorDescription: "ChatGPT didn't send the sign-in back to Handy")
-            }
-            status[host.name] = try await API(host: host).chatgptCallback(back)
-            await store.loadCatalog(force: true)
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             // You closed it
         } catch {
-            self.error = "\(host.name): \(error.localizedDescription)"
+            self.error = error.localizedDescription
         }
+        await store.loadCatalog(force: true)
     }
 
     private func signOut(_ host: Host) async {
-        busy = host.name
-        defer { busy = nil }
+        busy = [host.name]
+        defer { busy = [] }
         do {
             status[host.name] = try await API(host: host).chatgptLogout()
             await store.loadCatalog(force: true)
@@ -95,13 +108,60 @@ struct ChatGPTSection: View {
     }
 }
 
-/// A one-request web server on 127.0.0.1:1455, where ChatGPT's sign-in sends the browser back.
-/// It keeps that URL and redirects the browser to handy-signin://done, which ends the sign-in
-/// sheet.
+/// The machines of one sign-in, in turn: the first one's ChatGPT page, then for each answer
+/// that comes back, the next machine's page (nil when they're all done).
+@MainActor
+final class SignInChain {
+    private var queue: [Host]
+    private var current: Host?
+    private var registration: ChatGPTStatus?
+    var done: (String, ChatGPTStatus) -> Void = { _, _ in }
+    var failed: (String, Error) -> Void = { _, _ in }
+
+    init(targets: [Host], registration: ChatGPTStatus?) {
+        queue = targets
+        self.registration = registration
+    }
+
+    func first() async throws -> URL? {
+        let host = queue.removeFirst()
+        current = host
+        return try await API(host: host).chatgptLogin(registration)
+    }
+
+    func next(after back: URL) async -> URL? {
+        if let host = current {
+            do {
+                let s = try await API(host: host).chatgptCallback(back)
+                done(host.name, s)
+                if registration == nil, s.clientID != nil { registration = s }
+            } catch {
+                failed(host.name, error)
+                if registration == nil { return nil } // without a registration, the rest would each ask you
+            }
+        }
+        current = nil
+        while !queue.isEmpty {
+            let host = queue.removeFirst()
+            do {
+                let u = try await API(host: host).chatgptLogin(registration)
+                current = host
+                return u
+            } catch {
+                failed(host.name, error)
+            }
+        }
+        return nil
+    }
+}
+
+/// A small web server on 127.0.0.1:1455, where ChatGPT's sign-in sends the browser back.
+/// Each answer goes to the handler, and the browser on to the URL it returns; with none,
+/// to handy-signin://done, which ends the sign-in sheet.
 final class LoopbackCatcher: @unchecked Sendable {
     static let scheme = "handy-signin"
     private var listener: NWListener?
-    private(set) var received: URL?
+    var handler: @MainActor (URL) async -> URL? = { _ in nil }
 
     func start() throws {
         let params = NWParameters.tcp
@@ -113,12 +173,19 @@ final class LoopbackCatcher: @unchecked Sendable {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 64 << 10) { data, _, _, _ in
                 let line = data.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
                 let parts = line.split(separator: " ")
-                var reply = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                if parts.count >= 2, parts[1].hasPrefix("/auth/callback"), let u = URL(string: "http://127.0.0.1:1455" + parts[1]) {
-                    self?.received = u
-                    reply = "HTTP/1.1 302 Found\r\nLocation: \(Self.scheme)://done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                func reply(_ head: String) {
+                    conn.send(content: Data((head + "Content-Length: 0\r\nConnection: close\r\n\r\n").utf8),
+                              completion: .contentProcessed { _ in conn.cancel() })
                 }
-                conn.send(content: Data(reply.utf8), completion: .contentProcessed { _ in conn.cancel() })
+                guard parts.count >= 2, parts[1].hasPrefix("/auth/callback"), let back = URL(string: "http://127.0.0.1:1455" + parts[1]),
+                      let handler = self?.handler else {
+                    reply("HTTP/1.1 404 Not Found\r\n")
+                    return
+                }
+                Task { @MainActor in
+                    let next = await handler(back)
+                    reply("HTTP/1.1 302 Found\r\nLocation: \(next?.absoluteString ?? Self.scheme + "://done")\r\n")
+                }
             }
         }
         l.start(queue: .main)

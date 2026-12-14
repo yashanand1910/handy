@@ -178,6 +178,9 @@ struct ChatGPTStatus: Codable, Hashable {
     let signedIn: Bool
     let email: String?
     let models: [Model]
+    /// The app registration and identity the other machines sign in with
+    let clientID: String?
+    let idToken: String?
 }
 
 /// A machine's Claude usage (GET /usage): its account's plan limits, and its own tokens.
@@ -516,8 +519,13 @@ struct API {
     func chatgpt() async throws -> ChatGPTStatus { try JSONDecoder().decode(ChatGPTStatus.self, from: await call("/chatgpt", timeout: 20)) }
 
     /// The ChatGPT sign-in page to open; it sends the browser back to 127.0.0.1:1455.
-    func chatgptLogin() async throws -> URL {
-        let d = try JSONDecoder().decode([String: String].self, from: await call("/chatgpt/login", [:], timeout: 20))
+    /// With another machine's registration, it signs in without asking you to approve again.
+    func chatgptLogin(_ with: ChatGPTStatus? = nil) async throws -> URL {
+        var body: [String: String] = [:]
+        if let with, let client = with.clientID {
+            body = ["ClientID": client, "IDToken": with.idToken ?? "", "Email": with.email ?? ""]
+        }
+        let d = try JSONDecoder().decode([String: String].self, from: await call("/chatgpt/login", body, timeout: 20))
         guard let u = d["url"].flatMap(URL.init(string:)) else { throw APIError(errorDescription: "agentd gave no sign-in page") }
         return u
     }
