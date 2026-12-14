@@ -70,7 +70,7 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies and `since` (when what it's doing now began, for elapsed times); each op lists `times` (when each step began). `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
+| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies, `since`, and `links` (the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest mention first: links, ids like `CED-2654`, `repo#N` and `PR #N` in the chat, links a command printed, and its branch's ticket and PR) (when what it's doing now began, for elapsed times); each op lists `times` (when each step began). `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
 | `GET /events[?session=id]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and `messages` for that session |
 | `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
 | `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant` or `tool` and `at` is when it was written (a tool step: when it started) |

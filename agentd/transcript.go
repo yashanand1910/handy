@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ type transcript struct {
 	messages                     []Message
 	mod                          time.Time
 	turnStart                    time.Time // when the latest turn began: your message, or what woke it
+	refs                         []string  // what it mentions that has a status (see refs.go), newest first
 }
 
 type entry struct {
@@ -227,7 +229,22 @@ type parser struct {
 	launches  map[string]bgTask // tool calls that may start a background task, by tool_use id
 	bg        map[string]bgTask // running background tasks, by task id
 	bgOrder   []string
-	offset    int64 // bytes consumed: complete lines only
+	offset    int64           // bytes consumed: complete lines only
+	bash      map[string]bool // Bash tool calls whose result may print a link (gh pr create), by tool_use id
+	refs      map[string]int  // each reference's latest mention, by order of mention
+	seq       int
+}
+
+// mention notes the references in a text: in what you or Claude wrote all kinds, in a
+// command's output only full links (a file it read can quote anything).
+func (p *parser) mention(text string, linksOnly bool) {
+	if p.refs == nil {
+		p.refs = map[string]int{}
+	}
+	for _, r := range findRefs(text, linksOnly) {
+		p.seq++
+		p.refs[r] = p.seq
+	}
 }
 
 func parseTranscript(r *bufio.Reader) transcript {
@@ -296,13 +313,20 @@ func (p *parser) feed(r *bufio.Reader) {
 							t.unanswered = false
 						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
 							t.messages = append(t.messages, Message{id, "user", b.Text, at})
+							p.mention(b.Text, false)
 							t.unanswered = true
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
+							p.mention(b.Text, false)
 						case e.Type == "user" && b.Type == "tool_result":
+							if p.bash[b.ToolUseID] {
+								delete(p.bash, b.ToolUseID)
+								out := resultText(b.Content)
+								p.mention(out[:min(len(out), 8<<10)], true)
+							}
 							if l, ok := p.launches[b.ToolUseID]; ok {
 								delete(p.launches, b.ToolUseID)
 								if all := launched.FindAllStringSubmatch(resultText(b.Content), -1); all != nil {
@@ -326,6 +350,12 @@ func (p *parser) feed(r *bufio.Reader) {
 								}
 								json.Unmarshal(b.Input, &in)
 								delete(p.bg, in.TaskID)
+							}
+							if b.Name == "Bash" {
+								if p.bash == nil {
+									p.bash = map[string]bool{}
+								}
+								p.bash[b.ID] = true
 							}
 							p.lastTool = toolSummary(b)
 							t.messages = append(t.messages, Message{id, "tool", p.lastTool, at})
@@ -414,6 +444,12 @@ func (p *parser) result() transcript {
 	if t.activity == "" {
 		t.activity = p.lastTool
 	}
+	t.refs = make([]string, 0, len(p.refs))
+	for r := range p.refs {
+		t.refs = append(t.refs, r)
+	}
+	sort.Slice(t.refs, func(i, j int) bool { return p.refs[t.refs[i]] > p.refs[t.refs[j]] })
+	t.refs = t.refs[:min(len(t.refs), 16)]
 	t.background = nil
 	for _, id := range p.bgOrder {
 		if b, ok := p.bg[id]; ok {

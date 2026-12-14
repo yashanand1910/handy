@@ -44,6 +44,9 @@ type Agent struct {
 	// answer: its last message. 0 when idle.
 	Since    int64  `json:"since,omitempty"`
 	Frontend string `json:"frontend"` // nvim (avante) | terminal | background
+	// Links: the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest
+	// mention first (see refs.go)
+	Links []string `json:"links,omitempty"`
 
 	socket string // the owning nvim's RPC socket, if any
 	pane   string // its tmux pane id, if any
@@ -348,6 +351,7 @@ func (d *daemon) scan() []Agent {
 		if a.Cwd == "" {
 			a.Cwd = t.cwd
 		}
+		a.Links = sessionLinks(id, a.Cwd, t.refs)
 
 		chats, ok := avante[a.socket]
 		if !ok && a.socket != "" {
