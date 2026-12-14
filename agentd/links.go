@@ -6,6 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/srwiley/oksvg"
+	"github.com/srwiley/rasterx"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -409,6 +413,9 @@ func (d *daemon) handleFavicon(w http.ResponseWriter, r *http.Request) {
 	os.MkdirAll(faviconDir, 0o755)
 	b := fetchFavicon(r.Context(), host)
 	if b == nil {
+		if r.Context().Err() != nil {
+			return // the app gave up (a chat asks for many at once): not a miss
+		}
 		os.WriteFile(miss, nil, 0o644)
 		http.Error(w, "no icon", http.StatusNotFound)
 		return
@@ -425,12 +432,12 @@ func serveIcon(w http.ResponseWriter, b []byte) {
 }
 
 // fetchFavicon tries the icons the home page names (the largest apple-touch-icon looks best
-// on a phone), then /favicon.ico. SVG is skipped: the app can't draw it from data.
+// on a phone), then /favicon.ico, then the SVG ones, drawn here as PNG (the app can't draw
+// SVG from data).
 func fetchFavicon(ctx context.Context, host string) []byte {
 	base, _ := url.Parse("https://" + host + "/")
-	candidates := []string{}
+	var touch, icons, svgs []string
 	if page := get(ctx, base.String(), 1<<20); page != nil {
-		var touch, icons []string
 		for _, tag := range iconLink.FindAllString(string(page), -1) {
 			rel, href := "", ""
 			for _, m := range attr.FindAllStringSubmatch(tag, -1) {
@@ -441,7 +448,7 @@ func fetchFavicon(ctx context.Context, host string) []byte {
 					href = v
 				}
 			}
-			if href == "" || strings.HasSuffix(strings.ToLower(strings.SplitN(href, "?", 2)[0]), ".svg") {
+			if href == "" {
 				continue
 			}
 			ref, err := base.Parse(strings.ReplaceAll(href, "&amp;", "&"))
@@ -449,16 +456,17 @@ func fetchFavicon(ctx context.Context, host string) []byte {
 				continue
 			}
 			switch {
+			case !strings.Contains(rel, "icon"):
+			case strings.HasSuffix(strings.ToLower(ref.Path), ".svg"):
+				svgs = append(svgs, ref.String())
 			case strings.Contains(rel, "apple-touch-icon"):
 				touch = append(touch, ref.String())
-			case strings.Contains(rel, "icon"):
+			default:
 				icons = append(icons, ref.String())
 			}
 		}
-		candidates = append(touch, icons...)
 	}
-	candidates = append(candidates, base.String()+"favicon.ico")
-	for _, c := range candidates {
+	for _, c := range append(append(touch, icons...), base.String()+"favicon.ico") {
 		b := get(ctx, c, 512<<10)
 		if b == nil {
 			continue
@@ -467,7 +475,36 @@ func fetchFavicon(ctx context.Context, host string) []byte {
 			return b
 		}
 	}
+	for _, c := range svgs {
+		if b := svgToPNG(get(ctx, c, 512<<10), 128); b != nil {
+			return b
+		}
+	}
 	return nil
+}
+
+// svgToPNG draws an SVG icon as a size-pixel square PNG; nil if it can't.
+func svgToPNG(svg []byte, size int) []byte {
+	if len(svg) == 0 {
+		return nil
+	}
+	icon, err := oksvg.ReadIconStream(bytes.NewReader(svg), oksvg.IgnoreErrorMode)
+	if err != nil || icon.ViewBox.W <= 0 || icon.ViewBox.H <= 0 {
+		return nil
+	}
+	icon.SetTarget(0, 0, float64(size), float64(size))
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	icon.Draw(rasterx.NewDasher(size, size, rasterx.NewScannerGV(size, size, img, img.Bounds())), 1)
+	var out bytes.Buffer
+	if png.Encode(&out, img) != nil {
+		return nil
+	}
+	for i := 3; i < len(img.Pix); i += 4 { // any pixel not transparent
+		if img.Pix[i] != 0 {
+			return out.Bytes()
+		}
+	}
+	return nil // drew nothing (an SVG oksvg can't follow)
 }
 
 // get fetches a public https URL, up to max bytes; nil on any failure.
