@@ -241,7 +241,8 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 		last, known := d.lastMsg[a.ID]
 		d.lastMsg[a.ID] = a.Last
 		quick := before == "idle" && known && a.Last != last && a.lastRole == "assistant"
-		if a.Status == "idle" && ((before != "" && before != "idle") || quick) {
+		// Not while it waits on its background tasks: it isn't done until they wake it
+		if a.Status == "idle" && len(a.Background) == 0 && ((before != "" && before != "idle") || quick) {
 			// Not if you've read its reply already (the app can get it before this look)
 			if d.read[a.ID] != a.Last {
 				d.unseen[a.ID] = a.name()
@@ -384,8 +385,12 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 		s.Title = firstLine(s.Title)
 		s.Step, s.Done, s.Total = lead.Activity, lead.Done, lead.Total
 	}
-	for id := range unseen { // a finished one that needs you counts once, as needing you
-		if !slices.ContainsFunc(agents, func(a Agent) bool { return a.ID == id && a.Asks != "" }) {
+	// A finished one that needs you counts once, as needing you; one waiting on background
+	// tasks, once, as background
+	for id := range unseen {
+		if !slices.ContainsFunc(agents, func(a Agent) bool {
+			return a.ID == id && (a.Asks != "" || a.Status == "idle" && len(a.Background) > 0)
+		}) {
 			s.Finished++
 		}
 	}
