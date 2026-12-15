@@ -4,6 +4,7 @@ import SwiftUI
 struct WelcomeView: View {
     @Environment(Store.self) private var store
     @State private var manual = false
+    @State private var subscribe = false
 
     private let install = "curl -fsSL https://handy.yashanand.dev/install | sh"
     private let setup = "agentd setup https://<your machine>"
@@ -34,9 +35,11 @@ struct WelcomeView: View {
                 Section {
                     Button("Enter URL and token", systemImage: "keyboard") { manual = true }
                     Button("Try the demo", systemImage: "play.rectangle") { store.startDemo() }
+                    Button("Start your free week", systemImage: "sparkles") { subscribe = true }
                 }
             }
             .sheet(isPresented: $manual) { PairView() }
+            .sheet(isPresented: $subscribe) { PaywallView() }
         }
     }
 }
