@@ -6,6 +6,12 @@ your coding agents work: it runs Claude Code sessions itself (hosted sessions), 
 [handy.nvim](https://github.com/yashanand1910/handy.nvim) over HTTP, behind a token. It also
 sends their notifications and Live Activities.
 
+<p align="center">
+  <img src="../docs/images/list.png" width="29%" alt="Live sessions grouped by project">
+  <img src="../docs/images/machine.png" width="29%" alt="Machine status and resource usage">
+  <img src="../docs/images/new.png" width="29%" alt="Choosing a repo and machine">
+</p>
+
 Install and pair: see [Getting started](../docs/README.md). In short:
 
 ```sh

@@ -2,7 +2,7 @@
 (free), the listing (subtitle, description, keywords, URLs, category, review notes) and its
 screenshots. Run by the store workflow; steps: listing, screenshots (default: both), and
 unsubscribe (once: removes the subscription from before Handy went free).
-Things the API can't do (App Privacy, the Paid Apps Agreement) are printed at the end."""
+Use status to check the draft, build:NUMBER to attach a processed build without submitting."""
 import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 import jwt
@@ -95,13 +95,16 @@ def upload(kind, path, **rels):
         "uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}}})
 
 
-def version():
+def version(*, create_missing=True):
     """The version being prepared (1.0 until it's live)."""
     versions = get_all(f"/v1/apps/{APP}/appStoreVersions", **{"filter[platform]": "IOS"})
     editable = [v for v in versions if v["attributes"]["appStoreState"] in
                 ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")]
-    if editable:
-        return editable[0]
+    for draft in editable:
+        if draft["attributes"]["versionString"] == LISTING["version"]:
+            return draft
+    if not create_missing or editable:
+        raise SystemExit("No editable iOS version " + LISTING["version"])
     return create("appStoreVersions", {"platform": "IOS", "versionString": LISTING["version"]}, app=ref("apps", APP))
 
 
@@ -159,11 +162,44 @@ def screenshots():
         print(f"{display}: {len(files)} screenshots")
 
 
+def draft(number=None):
+    """Check the draft or attach a specific build. Never replace a selection or submit."""
+    v = version(create_missing=False)
+    path = f"/v1/appStoreVersions/{v['id']}"
+    build = call("GET", path + "/build").get("data")
+    if number:
+        if not number.isdecimal():
+            raise SystemExit("Expected a numeric build number")
+        if build and build["attributes"]["version"] != number:
+            raise SystemExit("A different build is already attached. Review it in App Store Connect.")
+        if not build:
+            candidates = get_all("/v1/builds", **{"filter[app]": APP, "filter[version]": number,
+                                                   "filter[preReleaseVersion.version]": LISTING["version"]})
+            if len(candidates) != 1 or candidates[0]["attributes"]["processingState"] != "VALID" or candidates[0]["attributes"]["expired"]:
+                raise SystemExit("Expected one processed, unexpired build for this version")
+            call("PATCH", path + "/relationships/build", {"data": ref("builds", candidates[0]["id"])})
+            build = call("GET", path + "/build")["data"]
+            if not build or build["attributes"]["version"] != number:
+                raise SystemExit("Build selection not confirmed")
+    print("draft:", v["attributes"]["versionString"], v["attributes"]["appStoreState"],
+          "build:", build["attributes"]["version"] if build else "none")
+    for info in get_all(f"/v1/apps/{APP}/appInfos"):
+        print("age rating:", info["attributes"].get("appStoreAgeRating") or "not reported")
+    loc = next(l for l in get_all(path + "/appStoreVersionLocalizations") if l["attributes"]["locale"] == "en-US")
+    print("listing matches:", all(loc["attributes"].get(k) == LISTING[k] for k in ("description", "keywords", "promotionalText")))
+    for group in get_all(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets"):
+        images = get_all(f"/v1/appScreenshotSets/{group['id']}/appScreenshots")
+        print(group["attributes"]["screenshotDisplayType"], len(images),
+              [image["attributes"]["assetDeliveryState"]["state"] for image in images])
+
+
 steps = sys.argv[1:] or ["listing", "screenshots"]
 for step in steps:
     print(f"== {step}", flush=True)
-    {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots}[step]()
+    if step.startswith("build:"):
+        draft(step.removeprefix("build:"))
+    else:
+        {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots, "status": draft}[step]()
 for t in todo:
     print("To do by hand:", t)
-print("\nStill by hand in App Store Connect: App Privacy (Data Not Collected), the age rating "
-      "questionnaire, then Add for Review.")
+print("Confirm App Privacy and age rating in App Store Connect. This workflow never submits for review.")

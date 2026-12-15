@@ -2,7 +2,7 @@
 
 agentd listens on `127.0.0.1:7787` only. Your phone needs an HTTPS URL that ends there.
 Every request carries agentd's token, and the app only ever sends it to the machines you
-paired.
+paired or that belong to their [discovery group](machines.md).
 
 ## Tailscale (simplest)
 
@@ -18,7 +18,8 @@ The URL works only inside your tailnet, so the Tailscale app must be connected o
 
 ## Cloudflare tunnel
 
-With a domain on Cloudflare, a tunnel gives a public HTTPS URL without opening a port:
+With a domain on Cloudflare, `cloudflared` and `jq`, a tunnel gives a public HTTPS URL
+without opening a port:
 
 ```sh
 cloudflared tunnel login
@@ -33,6 +34,11 @@ ingress:
   - service: http_status:404
 YML
 cloudflared tunnel --config ~/.cloudflared/handy.yml run   # or as a service
+```
+
+Leave the tunnel running. In a second terminal:
+
+```sh
 agentd setup https://handy-mybox.example.dev
 ```
 

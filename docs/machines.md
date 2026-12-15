@@ -1,10 +1,12 @@
 # Several machines
 
-Every machine uses the same token. Install agentd on the next machine, copy
-`~/.config/agentd/token` over from the first, and run `systemctl --user restart agentd`.
-Give each machine a name in `~/.config/agentd/name` (default: its hostname).
+Install agentd on each machine. Give each a unique name in `~/.config/agentd/name`
+(default: its hostname). Restart agentd after changing a name or setting.
 
 ## Automatic, with Cloudflare tunnels
+
+Automatic discovery requires a shared token within your group. On each new machine,
+use the same `~/.config/agentd/token` as the first before restarting agentd.
 
 If each machine's tunnel is named `handy-<name>` (the same `<name>` as in
 `~/.config/agentd/name`) and published as `handy-<name>.<domain>`, set the domain on every
@@ -22,5 +24,6 @@ themselves.
 
 ## Any other way
 
-Pair each machine in the app (its own QR code from `agentd setup <url>`). Machines that
+Keep a separate token on each machine and scan each QR code from `agentd setup <url>`.
+The app and widgets combine the results. Machines that
 aren't tunnels don't know about each other, so handy.nvim shows only the machine it runs on.

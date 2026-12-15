@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "ci/store.py steps (listing screenshots, or unsubscribe), empty for listing and screenshots"
+        description: "Steps: listing, screenshots, build:NUMBER (attach only), status. Default: listing screenshots."
         required: false
         default: ""
 
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   shots:
+    if: inputs.steps == '' || contains(inputs.steps, 'screenshots')
     runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,12 +56,14 @@ jobs:
 
   asc:
     needs: shots
+    if: ${{ !cancelled() && (needs.shots.result == 'success' || needs.shots.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - if: needs.shots.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: store
           path: store/

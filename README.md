@@ -32,8 +32,8 @@ keep them moving from wherever you are:
   prompts and questions with a tap; send photos.
 - **Notifications and a Live Activity** when a session finishes or needs you, with replies
   right from the notification.
-- **Start sessions** in any repo on any machine (it clones from GitHub for you),, and
-  switch models and effort mid-chat.
+- **Start sessions** in any repo on any machine. Handy can clone the repo from GitHub
+  for you, and you can switch models and effort mid-chat.
 - **Usage and limits** for your plans, on Home and on the Lock Screen.
 - **Jump in** to a session's terminal (tmux, through Rootshell) when you want the full view.
 
@@ -77,7 +77,7 @@ shows up as a suggestion in the app and in `:checkhealth handy`, with the comman
 
 ## Free
 
-Handy is free on the App Store, with no account, ads or tracking. Everything is open
+Handy is free, with no Handy account, ads or tracking. Everything is open
 source: you can also build the app yourself with your own Apple developer account (see
 [Building](docs/building.md)).
 

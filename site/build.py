@@ -23,7 +23,7 @@ def md(name):
     text = open(os.path.join(ROOT, "docs", name)).read()
     # Links between docs: reach.md -> /docs/reach, README.md -> /docs/
     text = re.sub(r"\]\((\w+)\.md(#[^)]*)?\)", lambda m: "](/docs/%s%s)" % ("" if m[1] == "README" else m[1], m[2] or ""), text)
-    text = text.replace("](images/", "](/images/")
+    text = text.replace("](images/", "](/images/").replace('src="images/', 'src="/images/')
     body = markdown.markdown(text, extensions=["fenced_code", "tables", "toc"])
     title = re.match(r"# (.*)", text)[1]
     return title, body
@@ -44,8 +44,8 @@ write("support/index.html", "Support · Handy", '<article class="doc"><h1>Suppor
       '<a href="https://github.com/yashanand1910/handy/issues">open an issue on GitHub</a>. The '
       '<a href="/docs/">docs</a> cover setting up agentd and pairing the app.</p></article>')
 write("app/index.html", "Handy on the App Store",
-      '<article class="doc"><h1>Handy on the App Store</h1><p>Coming soon. Meanwhile, the <a href="/docs/">docs</a> '
-      'and <a href="https://github.com/yashanand1910/handy">source</a>.</p></article>' if not APP_STORE else
+      '<article class="doc"><h1>Handy — Dev</h1><p>Coming soon to the App Store. Read the <a href="/docs/">setup guide</a> '
+      'or <a href="https://github.com/yashanand1910/handy">browse the source</a>.</p></article>' if not APP_STORE else
       f'<meta http-equiv="refresh" content="0; url={APP_STORE}"><p><a href="{APP_STORE}">App Store</a></p>')
 
 shutil.copy(os.path.join(ROOT, "agentd", "install.sh"), os.path.join(OUT, "install"))

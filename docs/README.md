@@ -3,6 +3,12 @@
 Handy has two halves: **agentd**, a small server on each machine where your coding agents
 run, and a client: the **Handy** app on iPhone and iPad, or **handy.nvim** in Neovim.
 
+<p align="center">
+  <img src="images/list.png" width="30%" alt="Sessions on Home">
+  <img src="images/chat.png" width="30%" alt="Reading a session and replying">
+  <img src="images/asks.png" width="30%" alt="Answering a question">
+</p>
+
 ## 1. Install agentd
 
 On a Linux machine (x86-64 or ARM64) where [Claude Code](https://claude.com/claude-code) is
@@ -19,10 +25,14 @@ The installer downloads agentd to `~/.local/bin`, checks its checksum, and runs
 - installs Claude Code hooks, so sessions you start in a terminal show up too,
 - starts agentd as a systemd user service (`systemctl --user status agentd`).
 
-Run `loginctl enable-linger` once if agentd should keep running after you log out.
+Without systemd, start `agentd` under your service manager instead. On systemd,
+run `loginctl enable-linger` once if agentd should keep running after you log out.
 
 Prefer to build it? `go install github.com/yashanand1910/handy/agentd@latest` (Go 1.27),
 then `agentd setup`.
+
+**Neovim only?** Install [handy.nvim](https://github.com/yashanand1910/handy.nvim) on this
+machine and run `:checkhealth handy`. Skip the phone setup below.
 
 ## 2. Reach it from your phone
 
@@ -38,9 +48,6 @@ agentd setup https://my-machine.example.ts.net
 It prints a QR code. Scan it with your iPhone's Camera and Handy opens, paired. You can also
 type the URL and token in the app (Welcome, then *Enter URL and token*). Pairings sync to
 your other devices through iCloud Keychain.
-
-In Neovim, install [handy.nvim](https://github.com/yashanand1910/handy.nvim); on the same
-machine it needs nothing else.
 
 ## 4. Fill the gaps
 
