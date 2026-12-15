@@ -15,10 +15,10 @@ Watch your Claude Code sessions, answer them and start new ones, on any of your 
 </p>
 
 <p align="center">
-  <img src="docs/images/list-light.png" width="23%" alt="Sessions">
-  <img src="docs/images/chat-light.png" width="23%" alt="A chat">
-  <img src="docs/images/activity-dark.png" width="23%" alt="Live Activity">
-  <img src="docs/images/new-dark.png" width="23%" alt="New session">
+  <img src="docs/images/list.png" width="23%" alt="Sessions">
+  <img src="docs/images/chat.png" width="23%" alt="A chat">
+  <img src="docs/images/asks.png" width="23%" alt="Answering a question">
+  <img src="docs/images/new.png" width="23%" alt="New session">
 </p>
 
 ## What it is
