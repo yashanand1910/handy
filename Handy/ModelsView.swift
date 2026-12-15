@@ -107,7 +107,7 @@ struct ModelsView: View {
                         } header: {
                             Text("Similar to \(current.name)").textCase(nil)
                         } footer: {
-                            Text("Closest on Intelligence, Terminal-Bench and Agent Arena, on plans with room now; a weaker model, a smaller context or a much higher price counts against it.")
+                            Text("Closest in Intelligence, with coding benchmarks to break ties. Shows one version per model family, on plans with room now.")
                         }
                     }
                 }
@@ -203,51 +203,48 @@ struct ModelsView: View {
 }
 
 extension Catalog {
-    /// The benchmarks "similar" weighs, and how much: overall ability most, then the two that
-    /// measure work like a session's (agentic coding in a terminal, coding-agent preference)
-    static let likeness: [(bench: String, weight: Double)] = [("intelligence", 1), ("terminal", 0.7), ("agent", 0.5)]
-
-    /// The models most like `id`, closest first: the ones to switch to when it's stopped by a
-    /// limit or you want another lab's take, without getting a much weaker (or much pricier)
-    /// model by accident. Leaves out `plans` (ones with no room right now) and models with no
-    /// score in common to compare by.
-    ///
-    /// Closeness is the gap on each shared benchmark, as a share of that benchmark's whole
-    /// range (so Elo and percentages weigh alike), weighted by `likeness`. A weaker model's gap
-    /// counts half again (a step down hurts more than a step up), and on top:
-    /// - a smaller context window: it may not hold the conversation
-    /// - paid by credit at over 1.5× the price: more the pricier it is
-    /// - your plans (no extra cost) and the same lab (same habits) edge ahead on a near tie
+    /// Match overall ability first. Coding benchmarks break ties or stand in when the models
+    /// don't share an Intelligence score. The full catalog still lists every version.
     func similar(to id: String, without plans: Set<String> = [], limit: Int = 4) -> [Entry] {
         guard let current = models.first(where: { $0.id == id }) else { return [] }
-        var range: [String: Double] = [:]
-        for (bench, _) in Self.likeness {
-            let all = models.compactMap { $0.scores[bench] }
-            if let low = all.min(), let high = all.max(), high > low { range[bench] = high - low }
+        let codingBenches = [("terminal", 0.7), ("agent", 0.5)]
+        var ranges: [String: Double] = [:]
+        for (bench, _) in codingBenches {
+            let scores = models.compactMap { $0.scores[bench] }
+            if let low = scores.min(), let high = scores.max() { ranges[bench] = max(1, high - low) }
         }
-        func distance(_ m: Entry) -> Double? {
+        func codingDistance(_ m: Entry) -> Double {
             var sum = 0.0, weights = 0.0
-            for (bench, weight) in Self.likeness {
-                guard let mine = current.scores[bench], let theirs = m.scores[bench], let r = range[bench] else { continue }
-                let gap = (theirs - mine) / r
-                sum += weight * abs(gap) * (gap < 0 ? 1.5 : 1)
+            for (bench, weight) in codingBenches {
+                guard let mine = current.scores[bench], let theirs = m.scores[bench], let range = ranges[bench] else { continue }
+                sum += weight * abs(theirs - mine) / range
                 weights += weight
             }
-            guard weights > 0 else { return nil }
-            var d = sum / weights
-            if m.context < current.context { d += 0.1 }
+            guard weights > 0 else { return .infinity }
+            var distance = sum / weights
+            if m.context < current.context { distance += 0.1 }
             if !m.onPlan, current.blendedPrice > 0, m.blendedPrice > current.blendedPrice * 1.5 {
-                d += 0.05 * log2(m.blendedPrice / current.blendedPrice)
+                distance += 0.05 * log2(m.blendedPrice / current.blendedPrice)
             }
-            if m.onPlan { d -= 0.02 }
-            if m.lab == current.lab { d -= 0.02 }
-            return d
+            if m.onPlan { distance -= 0.02 }
+            if m.lab == current.lab { distance -= 0.02 }
+            return distance
         }
-        return models.filter { $0.id != id && !plans.contains($0.plan) }
-            .compactMap { m in distance(m).map { (m, $0) } }
-            .sorted { $0.1 < $1.1 }
+        var families: [String: (model: Entry, intelligence: Double, coding: Double)] = [:]
+        for m in models where !plans.contains(m.plan) {
+            let intelligence = current.scores["intelligence"].flatMap { mine in
+                m.scores["intelligence"].map { abs($0 - mine) }
+            } ?? .infinity
+            let coding = codingDistance(m)
+            guard intelligence.isFinite || coding.isFinite else { continue }
+            let family = m.lab + ":" + m.name.lowercased().replacingOccurrences(of: #"\b[0-9]+(?:\.[0-9]+)*\b"#, with: "", options: .regularExpression)
+            if let previous = families[family], (previous.model.released, previous.model.id) >= (m.released, m.id) { continue }
+            families[family] = (m, intelligence, coding)
+        }
+        return families.values.filter { $0.model.id != id }
+            .sorted { ($0.intelligence, $0.coding, $0.model.id) < ($1.intelligence, $1.coding, $1.model.id) }
             .prefix(limit)
-            .map(\.0)
+            .map(\.model)
     }
 }
 

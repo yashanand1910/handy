@@ -116,7 +116,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /sessions/{id}/asks` | Tap-to-answer choices for the session's last message, when it asks something: each question with the line of the message that asks it, and whether it's only an offer (from Haiku; kept per message in `asks.json`) |
 | `POST /permit {"ID", "Option"}` | Answer the session's permission prompt with one of its `permit` choices |
 | `GET /models` | The models a new session can use (live from a running chat, else the last seen) |
-| `GET /usage` | Claude's plan limits, this machine's tokens by day, model and project, and `plans`: ChatGPT (tokens this week, `limited` since a request was refused for the plan's limit; OpenAI reports nothing else) and OpenRouter (credit `balance`, `credits`, this week's `spent`) |
+| `GET /usage` | Claude's plan limits, this machine's tokens by day, model and project, and `plans` with `today` and `tokens` (today and the last 7 days, UTC). ChatGPT reports `limited` when a request hit an app or plan limit, not a quota or reset. OpenRouter also has credit `balance`, `credits`, and this week's `spent`. |
 | `POST /effort {"ID", "Effort"}` | Sets a hosted session's effort (`low`, `medium`, `high`, `xhigh`, `max`) from its next request: Claude Code's effort, which the gateway passes to other labs as reasoning effort. `/state` reports it as `effort` |
 | `POST /autoresume {"ID", "On"}` | Whether a blocked session continues by itself (`"Continue."`, or the replies you queued) once its limit resets; on by default. Only for blocks agentd saw before their reset |
 | `POST /model {"ID", "Model"}` | Switches a hosted session to another model (any `id` of `/catalog`), from its next turn. Its `modelId` in `/state` is the model it is on |

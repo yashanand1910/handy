@@ -14,8 +14,8 @@ struct UsageSummary {
 
     let accounts: [Account]
     let byMachine: [(machine: String, usage: Usage)]
-    /// ChatGPT and OpenRouter over every machine: tokens add up; a limit hit anywhere is hit
-    /// (it's the account's); OpenRouter's credit is the account's, so any machine's will do.
+    /// ChatGPT and OpenRouter over every machine: tokens add up, limit refusals are reported,
+    /// and OpenRouter's credit is the account's.
     let plans: [Usage.Plan]
 
     init(_ usage: [String: Usage]) {
@@ -39,12 +39,16 @@ struct UsageSummary {
                            limits: limits, fetched: freshest.fetched)
         }
         .sorted { $0.machines.first ?? "" < $1.machines.first ?? "" }
+        let utcDay = String(Date.now.ISO8601Format().prefix(10))
         var merged: [Usage.Plan] = []
         for (_, u) in byMachine {
-            for p in u.plans ?? [] {
+            for var p in u.plans ?? [] {
+                if u.days.last?.date != utcDay { p.today = nil }
                 guard let i = merged.firstIndex(where: { $0.plan == p.plan }) else { merged.append(p); continue }
                 let m = merged[i]
-                merged[i] = Usage.Plan(plan: m.plan, name: m.name, tokens: m.tokens + p.tokens,
+                // Don't show a partial daily total caused by missing or stale reports.
+                let today = m.today.flatMap { first in p.today.map { first + $0 } }
+                merged[i] = Usage.Plan(plan: m.plan, name: m.name, tokens: m.tokens + p.tokens, today: today,
                                        limited: [m.limited, p.limited].compactMap { $0 }.min(),
                                        balance: m.balance ?? p.balance, credits: m.credits ?? p.credits,
                                        spent: m.spent ?? p.spent, manage: m.manage)

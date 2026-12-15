@@ -62,7 +62,7 @@ struct LimitRing: View {
     }
 }
 
-/// A plan beside Claude's rings: ChatGPT's tokens this week (or that its limit is reached),
+/// A plan beside Claude's rings: ChatGPT's tokens today (or that a limit was reached),
 /// OpenRouter's credit left.
 struct PlanBadge: View {
     let plan: Usage.Plan
@@ -75,6 +75,8 @@ struct PlanBadge: View {
                     Text("Limit reached").foregroundStyle(.red)
                 } else if let balance = plan.balance {
                     Text("\(balance.formatted(.currency(code: "USD"))) left").foregroundStyle(plan.low ? .orange : .primary)
+                } else if plan.plan == "chatgpt", let today = plan.today {
+                    Text("\(tokens(today)) today")
                 } else {
                     Text("\(tokens(plan.tokens)) this week")
                 }
@@ -131,7 +133,7 @@ struct UsageView: View {
                         Text("Other plans")
                     } footer: {
                         if s.plans.contains(where: { $0.plan == "chatgpt" }) {
-                            Text("OpenAI doesn't report how much of your ChatGPT plan is left, only when a limit is reached.")
+                            Text("ChatGPT totals count tokens from Handy sessions (UTC), excluding cache reads. For plan and app limits, open ChatGPT usage settings.")
                         }
                     }
                 }
@@ -198,16 +200,28 @@ struct UsageView: View {
     }
 }
 
-/// A plan in full: ChatGPT's week and limit, OpenRouter's credit as a bar, and where to manage it.
+/// A plan in full: ChatGPT's Handy tokens, OpenRouter's credit as a bar, and where to manage it.
 private struct PlanRow: View {
     let plan: Usage.Plan
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(plan.name).font(.subheadline.weight(.medium))
                 Spacer()
-                if let balance = plan.balance {
+                if plan.plan == "chatgpt" {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        if let today = plan.today {
+                            Text("\(tokens(today)) tokens today")
+                        }
+                        Text("\(tokens(plan.tokens)) tokens in the last 7 days")
+                    }
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: plan)
+                } else if let balance = plan.balance {
                     Text("\(balance.formatted(.currency(code: "USD"))) left").font(.subheadline.monospacedDigit())
                         .foregroundStyle(plan.low ? .orange : .secondary)
                 } else {
@@ -220,7 +234,7 @@ private struct PlanRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let since = plan.limitedSince {
-                Text("Limit reached \(since.formatted(.relative(presentation: .named))). OpenAI doesn't say when it resets.")
+                Text("Usage limit reached \(since.formatted(.relative(presentation: .named))). Check ChatGPT settings for the applicable limit.")
                     .font(.caption).foregroundStyle(.red)
             }
             if let url = URL(string: plan.manage) {

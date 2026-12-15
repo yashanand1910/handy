@@ -207,15 +207,15 @@ struct Usage: Codable, Hashable {
     let days: [Day]
     let models: [Count]
     let projects: [Count]
-    /// The other plans: ChatGPT (only whether a limit was hit: OpenAI reports nothing else)
-    /// and OpenRouter (prepaid credit). Missing from an older agentd.
+    /// ChatGPT and OpenRouter usage. Missing from an older agentd.
     var plans: [Plan]? = nil
 
     struct Plan: Codable, Hashable {
         let plan: String       // chatgpt | openrouter
         let name: String
-        let tokens: Int        // this week, this machine's sessions
-        var limited: String? = nil  // ChatGPT: refused for the plan's limit since then (ISO 8601)
+        let tokens: Int        // last 7 days (UTC), this machine's sessions
+        var today: Int? = nil  // today's tokens (UTC); missing from older agentd
+        var limited: String? = nil  // ChatGPT: a request hit a usage limit at this time (ISO 8601)
         var balance: Double? = nil  // OpenRouter: dollars left
         var credits: Double? = nil  // OpenRouter: dollars bought
         var spent: Double? = nil    // OpenRouter: dollars this week

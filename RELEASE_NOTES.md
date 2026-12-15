@@ -1,1 +1,2 @@
-- **No token built in:** the app reads your machines only from the keychain now, so the same build can go on the App Store; nothing changes for you
+- **Closer model suggestions:** the picker starts with models closest in overall Intelligence, without repeating older versions of the same family.
+- **ChatGPT usage:** see tokens used in Handy today and over the last seven days, with a link to ChatGPT for plan and app limits.

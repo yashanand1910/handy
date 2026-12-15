@@ -159,6 +159,38 @@ func TestTranscriptIncremental(t *testing.T) {
 	}
 }
 
+func TestPlanTokenTotals(t *testing.T) {
+	defer func(h string, files map[string]fileUsage) { home, usageCache.files = h, files }(home, usageCache.files)
+	home, usageCache.files = t.TempDir(), nil
+	now := time.Now().UTC()
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	message := func(id, model string, day int) string {
+		return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"id":%q,"model":%q,"usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":3,"cache_read_input_tokens":100}}}`+"\n",
+			now.AddDate(0, 0, day).Format(time.RFC3339), id, model)
+	}
+	msg := message("today", "chatgpt/gpt-6.2-sol", 0)
+	write(".claude/projects/p/local.jsonl", msg+msg+
+		message("oldest", "chatgpt/gpt-6.3-astra", -6)+message("expired", "chatgpt/gpt-6.2-sol", -7)+
+		message("claude", "claude-opus-5-5", 0)+message("credit", "openrouter/openai/gpt-6.2-sol", -1))
+	write(".claude/projects/p/synced.jsonl", message("elsewhere", "chatgpt/gpt-6.2-sol", 0))
+	write(".local/state/claude-history/others", "synced\n")
+
+	days, _, _, plans := countTokens(now)
+	if plans["chatgpt"] != (planTokens{today: 15, week: 30}) || plans["openrouter"] != (planTokens{week: 15}) ||
+		plans["claude"] != (planTokens{today: 15, week: 15}) || days[6].Tokens != 30 {
+		t.Fatalf("plans: %+v; days: %+v", plans, days)
+	}
+}
+
 func TestAnswered(t *testing.T) {
 	parse := func(s string) transcript { return parseTranscript(bufio.NewReader(strings.NewReader(s))) }
 	landed := `{"type":"assistant","uuid":"a0","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Hi."}]}}

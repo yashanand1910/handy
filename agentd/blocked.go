@@ -51,7 +51,7 @@ func blockedFor(id, current string, t transcript, now time.Time) *Blocked {
 	case e.kind == "credit":
 		b.Message = "OpenRouter credit ran out"
 	case plan == "chatgpt":
-		b.Message = "ChatGPT plan's limit"
+		b.Message = "ChatGPT usage limit"
 	case plan == "claude":
 		if l, ok := fullLimit(e.model, e.at, now); ok {
 			b.Window, b.ResetsAt = l.Label, l.ResetsAt.Unix()

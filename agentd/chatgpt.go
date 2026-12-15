@@ -560,8 +560,7 @@ func (d *daemon) handleChatGPTLogout(w http.ResponseWriter, r *http.Request) {
 	d.handleChatGPT(w, r)
 }
 
-// The plan's limits can't be read (OpenAI reports none, nor when they reset): a request
-// refused with this code is the only sign, until one goes through again.
+// This refusal can be for the plan or the app. It reports neither remaining quota nor reset time.
 const chatgptLimitCode = "subscription_sharing_usage_limit_exceeded"
 
 var chatgptLimit struct {
