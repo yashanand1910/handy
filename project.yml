@@ -20,6 +20,7 @@ targets:
       path: Handy/Handy.entitlements
       properties:
         aps-environment: development # export for TestFlight rewrites this to production
+        keychain-access-groups: ["${DEVELOPMENT_TEAM}.dev.yashanand.handy.shared"] # pairings (Common/Config.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy
@@ -37,6 +38,7 @@ targets:
         # Single user: agentd's shared token is built in (CI secret AGENTD_TOKEN), and any of
         # these machines lists the rest, so there's nothing to set up
         HandyToken: ${AGENTD_TOKEN}
+        HandyTeam: $(DEVELOPMENT_TEAM) # the keychain group the app and extensions share
         HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes: # handy://jump-missing, from Shortcuts
@@ -50,6 +52,10 @@ targets:
     type: app-extension
     platform: iOS
     sources: [HandyWidgets, Shared, Common]
+    entitlements:
+      path: HandyWidgets/HandyWidgets.entitlements
+      properties:
+        keychain-access-groups: ["${DEVELOPMENT_TEAM}.dev.yashanand.handy.shared"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yashanand.handy.widgets
@@ -62,6 +68,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION) # XcodeGen's default is a fixed 1.0 (1)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         HandyToken: ${AGENTD_TOKEN} # the usage widget asks the machines itself
+        HandyTeam: $(DEVELOPMENT_TEAM)
         HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -70,6 +77,10 @@ targets:
     type: app-extension
     platform: iOS
     sources: [HandyNotification, Common]
+    entitlements:
+      path: HandyNotification/HandyNotification.entitlements
+      properties:
+        keychain-access-groups: ["${DEVELOPMENT_TEAM}.dev.yashanand.handy.shared"]
     # Linked by name: auto-linking drops a framework the code takes no symbols from, and
     # without UserNotificationsUI loaded iOS can't create the extension (it crashed at launch)
     dependencies:
@@ -87,6 +98,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         HandyToken: ${AGENTD_TOKEN}
+        HandyTeam: $(DEVELOPMENT_TEAM) # the keychain group the app and extensions share
         HandySeeds: https://handy-ap-south-1.yashanand.dev https://handy-beam.yashanand.dev # which hosts get the token
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.content-extension

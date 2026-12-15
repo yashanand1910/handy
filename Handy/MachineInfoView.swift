@@ -16,6 +16,7 @@ struct MachineInfoView: View {
                 ScrollViewReader { proxy in
                     List {
                         connection(now: context.date)
+                        if let s = store.setups[host.name], !s.suggestions.isEmpty { SetupSection(suggestions: s.suggestions) }
                         if let load = store.loads[host.name], store.link(host) == .online { usage(load) }
                         if let info {
                             machine(info, now: context.date)

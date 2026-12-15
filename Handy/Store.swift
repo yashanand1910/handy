@@ -73,6 +73,8 @@ final class Store {
     var jumpReady: Bool { didSet { Self.save("jumpShortcut", jumpReady) } }
     /// Shows the Jump in setup, e.g. after Shortcuts reported the Shortcut missing.
     var jumpSetup = false
+    /// A machine is paired (Config), or the demo is on: otherwise the app shows Welcome.
+    var paired = !Config.pairings.isEmpty
     /// This phone's token for ordinary notifications, handed to every machine.
     var deviceToken: String? { didSet { registerDevice() } }
 
@@ -87,6 +89,10 @@ final class Store {
     /// Each machine's hardware (GET /info), and when it was fetched (uptime counts from then).
     private(set) var infos: [String: MachineInfo] { didSet { Self.save("infos", infos) } }
     private(set) var infoAt: [String: Date] = [:]
+    /// What's off on each machine, and how to turn it on (none from an agentd before /setup).
+    private(set) var setups: [String: MachineSetup] = [:]
+    /// Whether a machine has a feature: true too when its agentd predates /setup, as before.
+    func has(_ host: Host, _ feature: String) -> Bool { setups[host.name]?.features[feature] ?? true }
     /// Each machine's CPU, GPU, memory and disk use, from its stream (sent when it moves).
     private(set) var loads: [String: Load] = [:]
     /// This phone's network: Wi‑Fi, Cellular, Wired; Low Data mode; metered.
@@ -254,7 +260,8 @@ final class Store {
         var urls = hosts.map(\.url)
         for seed in Config.seeds where !urls.contains(seed) { urls.append(seed) }
         for url in urls {
-            if let list = try? await API(url: url).machines(fresh: fresh), !list.isEmpty {
+            if var list = try? await API(url: url).machines(fresh: fresh), !list.isEmpty {
+                for i in list.indices where list[i].url.isEmpty { list[i].url = url }
                 if list != hosts {
                     // A spawned machine's pill slides in, a terminated one's out
                     withAnimation(motion) { hosts = list.sorted { $0.name < $1.name } }
@@ -559,6 +566,9 @@ final class Store {
 
     /// An agentd that predates /info has none: nothing is shown for it.
     private func loadInfo(_ host: Host) async {
+        if let s = try? await API(host: host).setup(), setups[host.name] != s {
+            withAnimation(motion) { setups[host.name] = s }
+        }
         guard let i = try? await API(host: host).info() else { return }
         withAnimation(motion) {
             if infos[host.name] != i { infos[host.name] = i }
@@ -682,13 +692,46 @@ final class Store {
         if let url = c.url { UIApplication.shared.open(url) }
     }
 
-    /// handy:// links: jump-missing (from Shortcuts).
+    /// handy:// links: jump-missing (from Shortcuts), pair?url=…&token=… (agentd setup's QR code).
     func handle(_ url: URL) {
         guard url.scheme == "handy" else { return }
         if url.host() == "jump-missing" {
             jumpReady = false
             jumpSetup = true
         }
+        if url.host() == "pair", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+           let base = q.first(where: { $0.name == "url" })?.value, let token = q.first(where: { $0.name == "token" })?.value {
+            pair(url: base, token: token)
+        }
+    }
+
+    /// Pairs a machine (from the QR code or typed in) and finds the rest it knows.
+    func pair(url: String, token: String) {
+        Config.pair(url: url, token: token)
+        if Demo.screen != nil { leaveDemo() }
+        withAnimation(motion) { paired = true }
+        Task { await discover(fresh: true) }
+    }
+
+    /// Welcome's Try the demo: the sample data screenshots use, until you pair.
+    func startDemo() {
+        UserDefaults.standard.set("list", forKey: "demo")
+        UserDefaults.standard.set(true, forKey: "welcomeDemo")
+        loadDemo("list")
+        withAnimation(motion) { paired = true }
+    }
+
+    func leaveDemo() {
+        UserDefaults.standard.removeObject(forKey: "demo")
+        UserDefaults.standard.removeObject(forKey: "welcomeDemo")
+        hosts = []
+        states = [:]
+        messages = [:]
+        usage = [:]
+        infos = [:]
+        loads = [:]
+        connected = []
+        withAnimation(motion) { paired = !Config.pairings.isEmpty }
     }
 
     private static func load<T: Decodable>(_ key: String) -> T? {

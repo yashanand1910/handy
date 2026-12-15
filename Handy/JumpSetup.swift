@@ -82,7 +82,7 @@ struct JumpSetupView: View {
     }
 }
 
-private struct Step<Content: View>: View {
+struct Step<Content: View>: View {
     let n: Int
     @ViewBuilder let content: Content
 

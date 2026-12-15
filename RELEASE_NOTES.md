@@ -1,1 +1,2 @@
-- **New icon:** a terminal prompt in a speech bubble, in the same slate and cream; it also has dark and tinted versions for the Home Screen
+- **Ready for other people's machines:** your machines and token now live in the keychain (copied over by themselves on first launch), and anyone else can pair theirs with a QR code from `agentd setup` or try the demo
+- **Set up suggestions:** when a machine is missing something (tmux, the GitHub CLI, Claude Code's hooks), Home and its info sheet say what to run; your machines have everything, so you'll see none

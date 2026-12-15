@@ -4,6 +4,7 @@ import SwiftUI
 struct HandyApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var store = Store()
+    @State private var subscription = Subscription.shared
     @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "auto" // auto | light | dark, from Settings
@@ -34,9 +35,26 @@ struct HandyApp: App {
                     SettingsView()
                 case "chat", "busy", "background", "live", "slow", "first", "reply", "asks":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
+                case "welcome":
+                    WelcomeView()
+                case "paywall":
+                    PaywallView()
                 default:
-                    AgentsView()
+                    if Demo.screen != nil {
+                        AgentsView()
+                    } else if !store.paired {
+                        WelcomeView()
+                    } else {
+                        switch subscription.status {
+                        case .active: AgentsView()
+                        case .inactive: PaywallView()
+                        case .unknown: ProgressView()
+                        }
+                    }
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if store.paired, UserDefaults.standard.bool(forKey: "welcomeDemo") { DemoBar() }
             }
             .environment(store)
             .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)

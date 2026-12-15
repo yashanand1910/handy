@@ -1,24 +1,5 @@
 import Foundation
 
-/// Built into the app by CI (project.yml): the token every agentd shares, and machines to ask
-/// for the full list on first launch.
-enum Config {
-    static let token = Bundle.main.object(forInfoDictionaryKey: "HandyToken") as? String ?? ""
-    static let seeds = (Bundle.main.object(forInfoDictionaryKey: "HandySeeds") as? String ?? "")
-        .split(separator: " ").map(String.init)
-
-    /// The domains your machines live under, from the seeds ("yashanand.dev").
-    private static let domains = Set(seeds.compactMap { URL(string: $0)?.host()?.split(separator: ".", maxSplits: 1).last.map(String.init) })
-
-    /// Whether a URL is one of your machines: https, handy-<name>.<your domain>. The token
-    /// goes nowhere else, whatever a machine list or a notification says.
-    static func trusts(_ url: URL) -> Bool {
-        guard url.scheme == "https", let host = url.host(), host.hasPrefix("handy-"),
-              let domain = host.split(separator: ".", maxSplits: 1).last else { return false }
-        return domains.contains(String(domain))
-    }
-}
-
 /// A machine running agentd, as its /machines lists it.
 struct Host: Codable, Identifiable, Hashable {
     var name: String
@@ -261,6 +242,18 @@ struct Load: Codable, Hashable {
 }
 
 /// A machine's hardware (GET /info); ec2 when it's an EC2 instance.
+/// What's off on a machine and how to turn it on (GET /setup).
+struct MachineSetup: Codable, Hashable {
+    struct Suggestion: Codable, Hashable, Identifiable {
+        let id: String
+        let title: String
+        let detail: String
+        let fix: String // a command to run on the machine, "" when it's more than one
+    }
+    let features: [String: Bool]
+    let suggestions: [Suggestion]
+}
+
 struct MachineInfo: Codable, Hashable {
     struct GPU: Codable, Hashable {
         let name: String
@@ -622,6 +615,8 @@ struct API {
 
     func dismiss(op id: String) async throws { _ = try await call("/dismiss", ["ID": id]) }
 
+    func setup() async throws -> MachineSetup { try JSONDecoder().decode(MachineSetup.self, from: await call("/setup", timeout: 20)) }
+
     func info() async throws -> MachineInfo { try JSONDecoder().decode(MachineInfo.self, from: await call("/info", timeout: 20)) }
 
     /// What a link points at (a PR, ticket, run…) and its status, read on the machine.
@@ -687,9 +682,11 @@ struct API {
     }
 
     private func request(_ path: String, _ body: [String: String]? = nil, timeout: TimeInterval) throws -> URLRequest {
-        guard let u = URL(string: url + path), Config.trusts(u) else { throw APIError(errorDescription: "Not one of your machines: \(url)") }
+        guard let u = URL(string: url + path), let token = Config.token(for: u) else { throw APIError(errorDescription: "Not one of your machines: \(url)") }
         var req = URLRequest(url: u, timeoutInterval: timeout)
-        req.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        req.setValue("Handy/\(build) (\(Bundle.main.bundleURL.pathExtension), \(Config.persisted ? "keychain" : "no keychain"))", forHTTPHeaderField: "User-Agent")
         if let body {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(body)

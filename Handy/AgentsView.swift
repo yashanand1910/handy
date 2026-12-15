@@ -174,9 +174,10 @@ struct AgentsView: View {
                     }
                 }
             }
-            if !store.jumpReady && !store.hosts.isEmpty {
+            if !store.jumpReady && !store.hosts.isEmpty && store.hosts.contains(where: { store.has($0, "jump") }) {
                 JumpSetupCard()
             }
+            SetupCards()
             if store.hosts.isEmpty {
                 ContentUnavailableView {
                     ProgressView()
@@ -341,7 +342,7 @@ struct MachineStrip: View {
                     .glassEffect(on ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                if let onNew {
+                if let onNew, hosts.contains(where: { store.has($0, "spawn") }) {
                     Button(action: onNew) {
                         Image(systemName: "plus").font(.subheadline.weight(.medium))
                             .padding(.horizontal, 12).padding(.vertical, 7)
@@ -385,7 +386,7 @@ struct MachineStrip: View {
     }
 
     @ViewBuilder private func menu(_ host: Host) -> some View {
-        if host.online {
+        if host.online && store.has(host, "update") {
             // How its config stands, over what brings it up to date (an older agentd doesn't say)
             if let config = store.states[host.name]?.config {
                 Section(config.summary) { updates(host) }
