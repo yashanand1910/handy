@@ -66,8 +66,8 @@ type hostMsg struct {
 
 // claudeArgs runs claude as avante's sessions did (auto mode, Grep and Glob opted back
 // in, no AskUserQuestion: its answers can't come through a permission prompt), inside an
-// interactive zsh so it has the same environment as a terminal: the login token and every
-// key live in env.zsh.
+// interactive login shell (shell()) so it has the same environment as a terminal: the login
+// token and API keys the shell's rc file exports.
 func claudeArgs(id string, resume bool, model string) []string {
 	args := []string{"-ic", `exec "$@"`, "zsh", "claude", "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -256,7 +256,7 @@ func runHost(args []string) {
 	os.Chmod(sock, 0o600)
 
 	h := &host{id: id, view: hostView{Status: "idle", Model: model}, calls: map[string]chan string{}, watchers: map[*watcher]bool{}}
-	cmd := exec.Command("zsh", claudeArgs(id, resume, model)...)
+	cmd := exec.Command(shell(), claudeArgs(id, resume, model)...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "TERM=dumb")
 	cmd.Stderr = os.Stderr
@@ -398,7 +398,7 @@ func (h *host) title() {
 	if r := []rune(first); len(r) > 4000 {
 		first = string(r[:4000])
 	}
-	cmd := exec.Command("zsh", "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", "haiku",
+	cmd := exec.Command(shell(), "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", "haiku",
 		"--no-session-persistence", "--tools", "", "--settings", `{"disableAllHooks":true}`,
 		"--system-prompt", "You name chats with a coding agent. Reply with a title of 3 to 6 words for the chat that begins with the user's message, and nothing else: no quotes, no full stop.")
 	cmd.Dir, cmd.Stdin = home, strings.NewReader(first)

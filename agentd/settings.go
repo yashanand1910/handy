@@ -73,5 +73,20 @@ func (s Settings) canUpdate() bool {
 	return s.Dotfiles != "" && err == nil
 }
 
+// shell is your login shell (from /etc/passwd: a service has no $SHELL), which runs claude
+// interactively so it gets what your rc file exports. bash where it can't be found.
+func shell() string {
+	u := os.Getenv("USER")
+	for _, line := range strings.Split(readFile("/etc/passwd"), "\n") {
+		if f := strings.Split(line, ":"); len(f) == 7 && f[0] == u && f[6] != "" {
+			return f[6]
+		}
+	}
+	if s := os.Getenv("SHELL"); s != "" {
+		return s
+	}
+	return "bash"
+}
+
 // shellQuote quotes s for a POSIX shell.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
