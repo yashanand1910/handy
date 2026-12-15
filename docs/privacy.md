@@ -8,7 +8,7 @@ machines.
 - **Tokens** you pair are kept in your device's keychain and synced through iCloud Keychain,
   end-to-end encrypted by Apple. They are sent only to the machines you paired.
 - **Notifications** to the App Store app pass through Handy's push relay
-  (handy.yashanand.dev), which forwards them to Apple's push service. A notification holds a
+  (handyrelay.yashanand.dev), which forwards them to Apple's push service. A notification holds a
   session's title and a short preview of its latest message. The relay checks your
   app transaction (Apple's signed proof that it's the App Store app), does not store notifications, receipts or device tokens, and keeps no
   logs of their content.

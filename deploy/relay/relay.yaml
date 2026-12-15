@@ -1,0 +1,80 @@
+# Handy's push relay (agentd relay) on a Kubernetes cluster, published through a Cloudflare
+# tunnel. install.sh creates the secrets and applies this. The pods fetch agentd from the
+# rolling "agentd" release (checksummed) at start: restart them to update.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: handy-relay
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relay
+  namespace: handy-relay
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: relay}
+  template:
+    metadata:
+      labels: {app: relay}
+    spec:
+      initContainers:
+        - name: fetch
+          image: curlimages/curl:8.24.0
+          command: [sh, -ec]
+          args:
+            - |
+              case $(uname -m) in aarch64) a=arm64 ;; *) a=amd64 ;; esac
+              base=https://github.com/yashanand1910/handy/releases/download/agentd
+              cd /bin-out
+              curl -fsSL "$base/agentd-linux-$a" -o "agentd-linux-$a"
+              curl -fsSL "$base/SHA256SUMS" -o SHA256SUMS
+              grep " agentd-linux-$a\$" SHA256SUMS | sha256sum -c -
+              mv "agentd-linux-$a" agentd && chmod 755 agentd
+          volumeMounts: [{name: bin, mountPath: /bin-out}]
+      containers:
+        - name: relay
+          image: gcr.io/distroless/static-debian12:nonroot
+          command: [/opt/agentd, relay, -addr, ":8080"]
+          envFrom: [{secretRef: {name: apns}}]
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /push, port: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts: [{name: bin, mountPath: /opt}]
+      volumes: [{name: bin, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relay
+  namespace: handy-relay
+spec:
+  selector: {app: relay}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: handy-relay
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: cloudflared}
+  template:
+    metadata:
+      labels: {app: cloudflared}
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:2026.12.0
+          args: [tunnel, --no-autoupdate, --config, /etc/cloudflared/config.yaml, run]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts: [{name: tunnel, mountPath: /etc/cloudflared, readOnly: true}]
+      volumes: [{name: tunnel, secret: {secretName: tunnel}}]

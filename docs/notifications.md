@@ -5,7 +5,7 @@ notification, and keeps a Live Activity on the Lock Screen while sessions work.
 
 ## With the App Store app
 
-Pushes to the App Store app go through Handy's relay at `handy.yashanand.dev`, which holds
+Pushes to the App Store app go through Handy's relay at `handyrelay.yashanand.dev`, which holds
 the app's push key. When the app registers for notifications it hands agentd the app
 transaction Apple signed for your install; agentd sends it along with each push, and the
 relay checks Apple's signature, so it only forwards pushes for the real app. The relay keeps

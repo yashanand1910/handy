@@ -25,7 +25,7 @@ Every key is optional; a feature without its key is off, and the app says how to
     "sshKey": "~/.ssh/my-key",
     "bootstrap": "https://example.dev/bootstrap"
   },
-  "relay": "https://handy.yashanand.dev/push"
+  "relay": "https://handyrelay.yashanand.dev/push"
 }
 ```
 

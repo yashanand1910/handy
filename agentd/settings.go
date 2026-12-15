@@ -19,7 +19,7 @@ import (
 //	    "sshKey": "~/.ssh/my-key",
 //	    "bootstrap": "https://…/bootstrap" // run on a new machine as `bash bootstrap <name>`
 //	  },
-//	  "relay": "https://handy.yashanand.dev/push" // push relay, when there's no apns.p8
+//	  "relay": "https://handyrelay.yashanand.dev/push" // push relay, when there's no apns.p8
 //	}
 type Settings struct {
 	Domain   string `json:"domain"`
@@ -32,7 +32,7 @@ type Settings struct {
 	Relay string `json:"relay"`
 }
 
-const defaultRelay = "https://handy.yashanand.dev/push"
+const defaultRelay = "https://handyrelay.yashanand.dev/push"
 
 var settings = loadSettings()
 
