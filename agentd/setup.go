@@ -43,7 +43,7 @@ func (d *daemon) setup() Setup {
 		"claude":   has("claude"),
 		"hooks":    hooks,
 		"jump":     has("tmux"),
-		"push":     d.apns != nil,
+		"push":     d.apns != nil && (d.apns.relay == "" || relayProof.Load() != nil && relayProof.Load().(string) != ""),
 		"machines": settings.Domain != "",
 		"spawn":    settings.canSpawn(),
 		"update":   settings.canUpdate(),

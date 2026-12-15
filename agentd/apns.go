@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -133,6 +134,9 @@ type pushState struct {
 	// Kept across restarts, so the Live Activity still lists what you haven't read
 	Unseen map[string]string `json:"unseen,omitempty"` // daemon.unseen
 	Read   map[string]string `json:"read,omitempty"`   // daemon.read
+	// The App Store app's subscription (a signed StoreKit transaction): what the push relay
+	// asks for, when there's no APNs key here
+	Proof string `json:"proof,omitempty"`
 }
 
 var stateFile = filepath.Join(home, ".local/state/agentd/push.json")
@@ -149,6 +153,7 @@ func (d *daemon) loadPush() {
 		d.device("").Start, d.device("").Update, d.device("").Started = d.push.Start, d.push.Update, d.push.Started
 	}
 	d.push.Start, d.push.Update, d.push.Started = "", "", time.Time{}
+	relayProof.Store(d.push.Proof)
 }
 
 // device is the activity of the device that registered dev, made on first use.
@@ -177,6 +182,10 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if p := body["Proof"]; p != "" && p != d.push.Proof {
+		d.push.Proof = p
+		relayProof.Store(p)
+	}
 	switch body["Kind"] {
 	case "device":
 		if !slices.Contains(d.push.Devices, body["Token"]) {
@@ -648,6 +657,7 @@ func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
 // apnsClient signs requests with the team's APNs auth key (token-based auth).
 type apnsClient struct {
 	keyID, teamID, topic, host string
+	relay                      string // set instead of a key: pushes go to Handy's relay
 	key                        *ecdsa.PrivateKey
 
 	mu     sync.Mutex
@@ -671,7 +681,8 @@ func loadAPNs() *apnsClient {
 	}
 	block, _ := pem.Decode([]byte(readFile(filepath.Join(confDir, "apns.p8"))))
 	if block == nil || env["APNS_KEY_ID"] == "" || env["APNS_TEAM_ID"] == "" {
-		return nil
+		// No key of our own: the App Store app's pushes go through its relay
+		return &apnsClient{relay: settings.Relay, topic: "dev.yashanand.handy"}
 	}
 	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	key, ok := k.(*ecdsa.PrivateKey)
@@ -712,6 +723,9 @@ func (c *apnsClient) send(device string, payload any, urgent bool) error {
 
 // sendAs pushes to one device: kind is liveactivity or alert (an ordinary notification).
 func (c *apnsClient) sendAs(kind, device string, payload any, urgent bool) error {
+	if c.relay != "" {
+		return c.sendRelay(kind, device, payload, urgent)
+	}
 	jwt, err := c.token()
 	if err != nil {
 		return err
@@ -739,4 +753,31 @@ func (c *apnsClient) sendAs(kind, device string, payload any, urgent bool) error
 		return errBadToken
 	}
 	return fmt.Errorf("%s: %s", resp.Status, msg)
+}
+
+// relayProof is the app's latest subscription proof (pushState.Proof), read when sending.
+var relayProof atomic.Value
+
+// sendRelay hands a push to Handy's relay, which holds the App Store app's APNs key. It
+// forwards to Apple for an active subscription (proof: a StoreKit transaction Apple signed).
+func (c *apnsClient) sendRelay(kind, device string, payload any, urgent bool) error {
+	proof, _ := relayProof.Load().(string)
+	if proof == "" { // the app hasn't subscribed (or hasn't said): nothing can be sent
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{"device": device, "kind": kind, "urgent": urgent,
+		"topic": c.topic, "payload": payload, "proof": proof})
+	resp, err := http.Post(c.relay, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(resp.Body)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusGone:
+		return errBadToken
+	}
+	return fmt.Errorf("relay %s: %s", resp.Status, bytes.TrimSpace(msg))
 }

@@ -43,6 +43,7 @@ final class Subscription {
             }
         }
         proof = found
+        Config.proof = found
         status = found == nil ? .inactive : .active
     }
 }

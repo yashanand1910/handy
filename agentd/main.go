@@ -34,6 +34,11 @@ func main() {
 	case "op": // a spawn or terminate, started by agentd (ops.go)
 		runOp(flag.Arg(1))
 		return
+	case "relay": // Handy's push relay (relay.go), not on your machines
+		if err := runRelay(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	case "setup": // first run on a new machine (setup.go)
 		if err := runSetup(flag.Args()[1:]); err != nil {
 			log.Fatal(err)
