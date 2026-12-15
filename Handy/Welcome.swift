@@ -5,7 +5,7 @@ struct WelcomeView: View {
     @Environment(Store.self) private var store
     @State private var manual = false
 
-    private let install = "go install github.com/yashanand1910/handy/agentd@latest"
+    private let install = "curl -fsSL https://handy.yashanand.dev/install | sh"
     private let setup = "agentd setup https://<your machine>"
 
     var body: some View {
@@ -23,7 +23,7 @@ struct WelcomeView: View {
                     .listRowBackground(Color.clear)
                 }
                 Section("On your computer") {
-                    Step(n: 1) { Command(text: install, caption: "Install agentd, which runs your sessions (needs Go and Claude Code)") }
+                    Step(n: 1) { Command(text: install, caption: "Install agentd, which runs your sessions (Linux, with Claude Code)") }
                     Step(n: 2) { Text("Make it reachable from your phone: Tailscale, or a Cloudflare tunnel") }
                     Step(n: 3) { Command(text: setup, caption: "Starts agentd and prints a code to pair this app") }
                     Step(n: 4) { Text("Scan the code with your iPhone's Camera") }

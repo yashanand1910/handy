@@ -22,3 +22,30 @@ jobs:
         with:
           go-version-file: agentd/go.mod
       - run: go vet ./... && go test ./...
+
+  # Linux binaries for the installer (agentd/install.sh), on the rolling pre-release "agentd".
+  # A pre-release, so the app's releases (v1.0.<build>) and update banner never see it.
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: agentd/go.mod
+      - name: Build and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for arch in amd64 arm64; do
+            (cd agentd && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags=-s -o ../agentd-linux-$arch .)
+          done
+          sha256sum agentd-linux-* > SHA256SUMS
+          gh release view agentd >/dev/null 2>&1 || gh release create agentd --prerelease --title "agentd (latest)" \
+            --notes "Linux builds of agentd from main. Install: curl -fsSL https://handy.yashanand.dev/install | sh" --target "$GITHUB_SHA"
+          gh release upload agentd agentd-linux-amd64 agentd-linux-arm64 SHA256SUMS --clobber

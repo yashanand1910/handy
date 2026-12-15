@@ -107,7 +107,7 @@ jobs:
           # a build still running, so the release gathers the notes of every push since the last
           # published release (oldest first, repeated lines once). A follow-up build that didn't
           # touch the notes gets no release of its own; it's still on TestFlight
-          last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
+          last=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           notes="$RUNNER_TEMP/notes.md"
           if [ -z "$last" ]; then
             cp RELEASE_NOTES.md "$notes"
