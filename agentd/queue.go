@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 
 type reply struct {
 	Text  string    `json:"text"`
-	Base  int       `json:"base"`  // your messages with this text when queued; one more means it landed
+	Base  int       `json:"base"`  // matching messages before delivery; one more means it landed
 	Sent  time.Time `json:"sent"`  // last delivery attempt
 	Tries int       `json:"tries"` // delivery attempts
 	// Failed: it never showed up after maxRetries deliveries. It stays (and holds the
@@ -33,17 +34,72 @@ const (
 var queueFile = filepath.Join(home, ".local/state/agentd/queue.json")
 
 func (d *daemon) loadQueue() {
-	json.Unmarshal([]byte(readFile(queueFile)), &d.queue)
+	b, err := os.ReadFile(queueFile)
+	if err == nil {
+		err = json.Unmarshal(b, &d.queue)
+	}
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("cannot load reply queue: %v", err)
+		d.queue = nil // don't overwrite a queue we couldn't read
+		return
+	}
 	if d.queue == nil {
 		d.queue = map[string][]*reply{}
 	}
 }
 
-// saveQueue writes the queue; call with d.mu held.
-func (d *daemon) saveQueue() {
-	os.MkdirAll(filepath.Dir(queueFile), 0o700)
-	b, _ := json.Marshal(d.queue)
-	os.WriteFile(queueFile, b, 0o600)
+// Replace the last complete queue only after the new one has been written in full.
+func (d *daemon) saveQueue() error {
+	dir := filepath.Dir(queueFile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".queue-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = json.NewEncoder(f).Encode(d.queue); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), queueFile)
+}
+
+// Queue changes, including delivery attempts, take effect only if saved. Hold d.mu.
+func (d *daemon) setQueue(id string, replies []*reply) bool {
+	if d.queue == nil {
+		return false
+	}
+	old := d.queue
+	d.queue = maps.Clone(old)
+	if len(replies) == 0 {
+		delete(d.queue, id)
+	} else {
+		d.queue[id] = replies
+	}
+	if err := d.saveQueue(); err != nil {
+		d.queue = old
+		log.Printf("cannot save reply queue: %v", err)
+		return false
+	}
+	return true
+}
+
+func (d *daemon) setReply(q *reply, next reply) bool {
+	old := *q
+	*q = next
+	if err := d.saveQueue(); err != nil {
+		*q = old
+		log.Printf("cannot save reply queue: %v", err)
+		return false
+	}
+	return true
 }
 
 // userCount is how many of your messages in the session have exactly this text.
@@ -68,11 +124,14 @@ func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such session on this machine", http.StatusNotFound)
 		return
 	}
-	q := &reply{Text: prompt, Base: userCount(id, prompt)}
+	q := &reply{Text: prompt}
 	d.mu.Lock()
-	d.queue[id] = append(d.queue[id], q)
-	d.saveQueue()
+	saved := d.setQueue(id, append(d.queue[id], q))
 	d.mu.Unlock()
+	if !saved {
+		http.Error(w, "cannot save reply queue", http.StatusInternalServerError)
+		return
+	}
 	log.Printf("send %s: queued %q", short(id), clip(prompt))
 
 	d.pump(id) // an idle session gets it right away
@@ -90,11 +149,10 @@ func (d *daemon) handleUnqueue(w http.ResponseWriter, r *http.Request) {
 	defer d.mu.Unlock()
 	for i, q := range d.queue[id] {
 		if q.Text == prompt && (q.Sent.IsZero() || q.Failed) {
-			d.queue[id] = append(d.queue[id][:i:i], d.queue[id][i+1:]...)
-			if len(d.queue[id]) == 0 {
-				delete(d.queue, id)
+			if !d.setQueue(id, append(d.queue[id][:i:i], d.queue[id][i+1:]...)) {
+				http.Error(w, "cannot save reply queue", http.StatusInternalServerError)
+				return
 			}
-			d.saveQueue()
 			log.Printf("send %s: cancelled %q", short(id), clip(prompt))
 			return
 		}
@@ -109,9 +167,16 @@ func (d *daemon) handleRetry(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	for _, q := range d.queue[id] {
 		if q.Text == prompt && q.Failed {
-			q.Failed, q.Tries, q.Sent = false, 0, time.Time{}
-			d.saveQueue()
+			if !q.Sent.IsZero() && userCount(id, q.Text) > q.Base {
+				break // landed late: let pump acknowledge it instead
+			}
+			if !d.setReply(q, reply{Text: prompt}) {
+				d.mu.Unlock()
+				http.Error(w, "cannot save reply queue", http.StatusInternalServerError)
+				return
+			}
 			log.Printf("send %s: retrying %q", short(id), clip(prompt))
+			break
 		}
 	}
 	d.mu.Unlock()
@@ -146,21 +211,22 @@ func (d *daemon) pump(id string) {
 		if q.Sent.IsZero() || userCount(id, q.Text) <= q.Base {
 			break
 		}
+		if !d.setQueue(id, d.queue[id][1:]) {
+			d.mu.Unlock()
+			return
+		}
 		log.Printf("send %s: landed %q", short(id), clip(q.Text))
-		d.queue[id] = d.queue[id][1:]
 	}
 	if len(d.queue[id]) == 0 {
-		delete(d.queue, id)
-		d.saveQueue()
 		d.mu.Unlock()
 		return
 	}
 	q := d.queue[id][0]
-	waiting := !q.Sent.IsZero() && time.Since(q.Sent) < landWait
-	d.mu.Unlock()
-	if waiting {
-		return // delivered; give it time to reach the transcript
+	if q.Failed || time.Since(q.Sent) < landWait {
+		d.mu.Unlock()
+		return
 	}
+	d.mu.Unlock()
 
 	a, running := d.find(id)
 	if running && (a.Status != "idle" || !answered(readTranscript(id), time.Now())) {
@@ -169,35 +235,52 @@ func (d *daemon) pump(id string) {
 	if a.Blocked.locked(time.Now()) {
 		return // its limit hasn't reset: it would only be refused again (auto-resume sends it then)
 	}
-	if q.Failed {
+	if running && a.Frontend == "background" {
+		return // wait for it to exit before resuming
+	}
+
+	d.mu.Lock()
+	if len(d.queue[id]) == 0 || d.queue[id][0] != q {
+		d.mu.Unlock()
+		return // cancelled while checking the session
+	}
+	prev, next := *q, *q
+	if q.Tries >= maxRetries {
+		next.Failed = true
+		if d.setReply(q, next) {
+			log.Printf("send %s: failed %q after %d tries; kept for you to retry", short(id), clip(q.Text), q.Tries)
+		}
+		d.mu.Unlock()
 		return
 	}
-	if q.Tries >= maxRetries {
-		log.Printf("send %s: failed %q after %d tries; kept for you to retry", short(id), clip(q.Text), q.Tries)
-		d.mu.Lock()
-		q.Failed = true
-		d.saveQueue()
-		d.mu.Unlock()
+	// Count at delivery, not enqueue: an identical earlier reply may just have landed.
+	// Save the attempt first so a restart after sending still checks the transcript.
+	if q.Sent.IsZero() {
+		next.Base = userCount(id, q.Text)
+	}
+	next.Tries++
+	next.Sent = time.Now()
+	saved := d.setReply(q, next)
+	d.mu.Unlock()
+	if !saved {
 		return
 	}
 	var err error
 	if running {
-		err = deliver(a, q.Text)
+		err = deliver(a, next.Text)
 	} else {
-		err = resume(id, q.Text)
+		err = resume(id, next.Text)
 	}
-	if err == errHeld {
+	if err == nil {
+		log.Printf("send %s: delivered %q (try %d, %s)", short(id), clip(next.Text), next.Tries, map[bool]string{true: a.Frontend, false: "resume"}[running])
 		return
 	}
-	d.mu.Lock()
-	q.Tries++
-	if err == nil {
-		q.Sent = time.Now()
-		log.Printf("send %s: delivered %q (try %d, %s)", short(id), clip(q.Text), q.Tries, map[bool]string{true: a.Frontend, false: "resume"}[running])
-	} else {
-		log.Printf("send %s: try %d failed: %v", short(id), q.Tries, err)
+	if err != errHeld {
+		prev.Tries++
+		log.Printf("send %s: try %d failed: %v", short(id), prev.Tries, err)
 	}
-	d.saveQueue()
+	d.mu.Lock()
+	d.setReply(q, prev)
 	d.mu.Unlock()
 }
 

@@ -31,8 +31,8 @@ struct LimitsWidget: Widget {
 /// The limits as horizontal bars, one per row.
 struct LimitBarsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: UsageEntry.barsKind, provider: UsageProvider()) { entry in
-            UsageWidgetView(limits: entry.limits, today: entry.today, alert: entry.alert, style: .bars)
+        StaticConfiguration(kind: UsageEntry.barsKind, provider: UsageProvider(bars: true)) { entry in
+            UsageWidgetView(limits: entry.limits, today: entry.today, alert: entry.alert, style: .bars, date: entry.date)
                 .containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("Claude limits (bars)")
@@ -59,17 +59,19 @@ struct UsageEntry: TimelineEntry {
     static let kind = "dev.yashanand.handy.usage"
     static let limitsKind = "dev.yashanand.handy.limits"
     static let barsKind = "dev.yashanand.handy.limitbars"
-    let date: Date
+    var date: Date
     let limits: [Usage.Limit]
     let today: Int?
     var alert: String? = nil // another plan that needs you
 }
 
 /// Asks every machine for usage (limits are the account's, so any one will do; tokens add
-/// up). The built-in seeds only say which machines there are. iOS decides how often: about
+/// up). Pairings tell us which machines there are. iOS decides how often: about
 /// every 15 minutes at best. Each machine's last report is kept, so an unreachable machine
 /// shows what it said last instead of nothing.
 struct UsageProvider: TimelineProvider {
+    var bars = false
+
     func placeholder(in context: Context) -> UsageEntry {
         UsageEntry(date: .now, limits: ["5-hour", "Week"].map { .init(label: $0, percent: 40, severity: "normal", resetsAt: "") }, today: 1_200_000)
     }
@@ -80,7 +82,16 @@ struct UsageProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
-        Task { completion(Timeline(entries: [await load()], policy: .after(.now.addingTimeInterval(15 * 60)))) }
+        Task {
+            let entry = await load()
+            // Precompute time labels locally. WidgetKit can defer the next network refresh.
+            let entries = stride(from: 0, through: bars ? 60 : 0, by: 5).map { minutes in
+                var next = entry
+                next.date = entry.date.addingTimeInterval(Double(minutes * 60))
+                return next
+            }
+            completion(Timeline(entries: entries, policy: .after(entry.date.addingTimeInterval(15 * 60))))
+        }
     }
 
     private func load() async -> UsageEntry {
@@ -88,15 +99,11 @@ struct UsageProvider: TimelineProvider {
         func saved<T: Decodable>(_ key: String) -> T? {
             defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
         }
-        // The machines, from the first one that answers (the last list, then the seeds)
-        var machines: [Host] = saved("machines") ?? []
-        for url in machines.filter(\.online).map(\.url) + Config.seeds {
-            if let list = try? await API(url: url).machines(), !list.isEmpty {
-                machines = list
-                if let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: "machines") }
-                break
-            }
+        let previous: [Host] = saved("machines") ?? []
+        let machines = await Host.discover(seeds: Config.seeds, previous: previous) { url in
+            try? await API(url: url).machines()
         }
+        if machines != previous, let data = try? JSONEncoder().encode(machines) { defaults.set(data, forKey: "machines") }
         var usage: [String: Usage] = saved("usage") ?? [:]
         await withTaskGroup(of: (String, Usage?).self) { group in
             for host in machines where host.online {

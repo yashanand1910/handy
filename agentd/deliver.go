@@ -101,6 +101,14 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return // already closed
 	}
+	// Cancel durably first, or the queue would reopen the session after closing it.
+	d.mu.Lock()
+	if len(d.queue[a.ID]) > 0 && !d.setQueue(a.ID, nil) {
+		d.mu.Unlock()
+		http.Error(w, "cannot save reply queue", http.StatusInternalServerError)
+		return
+	}
+	d.mu.Unlock()
 	var err error
 	if a.Frontend == "handy" {
 		err = hostDo(a.ID, hostCmd{Close: true})
@@ -108,9 +116,7 @@ func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
 		err = syscall.Kill(a.pid, syscall.SIGTERM)
 	}
 	d.mu.Lock()
-	delete(d.queue, a.ID)
 	delete(d.hooks, a.ID)
-	d.saveQueue()
 	d.mu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)

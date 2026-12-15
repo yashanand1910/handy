@@ -262,6 +262,9 @@ func (d *daemon) opPushLoop() {
 				}
 			}
 			err := d.apns.send(token, map[string]any{"aps": aps}, finished)
+			if err == errAwaitingProof {
+				continue
+			}
 			if err != nil && err != errBadToken {
 				log.Printf("apns op %s: %v", id, err)
 				continue

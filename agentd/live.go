@@ -57,9 +57,9 @@ func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, machines.list)
 }
 
-// handleEvents streams server-sent events: "state" whenever this machine's state changes,
-// "load" when its CPU, GPU, memory or disk use has moved a few points and,
-// with ?session=<id>, "messages" whenever that session's transcript grows. Messages go as
+// handleEvents streams server-sent events: "state" whenever this machine's state changes
+// and "load" when its CPU, GPU, memory or disk use has moved a few points. With ?session=<id>
+// it streams only that chat's "messages" and "live" text instead. Messages go as
 // {reset, messages}: only the ones after the last sent (or after ?after=<id>, what the app
 // already has); reset with the newest page when that id is unknown. A comment every 15s
 // keeps proxies from closing the idle stream.
@@ -88,32 +88,30 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer tick.Stop()
 	for {
 		sent := false
-		st := d.state()
-		// A working session's transcript time ticks every second; alone, that isn't news
-		// (the app shows its activity, not its time). Everything else is.
-		key := st
-		key.Sessions = make([]Agent, len(st.Sessions))
-		for i, a := range st.Sessions {
-			if a.Status != "idle" {
-				a.Updated = 0
-			}
-			key.Sessions[i] = a
-		}
-		// A chat's stream carries only its messages: the app's machine stream has the state
-		if k, _ := json.Marshal(key); session == "" && !bytes.Equal(k, lastKey) {
-			b, _ := json.Marshal(st)
-			fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
-			lastKey, sent = k, true
-		}
-		// The machine's load, for the app's usage bars, when it has moved (Load.moved)
 		if session == "" {
+			st := d.state()
+			// A working session's transcript time ticks every second; alone, that isn't news
+			// (the app shows its activity, not its time). Everything else is.
+			key := st
+			key.Sessions = make([]Agent, len(st.Sessions))
+			for i, a := range st.Sessions {
+				if a.Status != "idle" {
+					a.Updated = 0
+				}
+				key.Sessions[i] = a
+			}
+			if k, _ := json.Marshal(key); !bytes.Equal(k, lastKey) {
+				b, _ := json.Marshal(st)
+				fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
+				lastKey, sent = k, true
+			}
+			// The machine's load, for the app's usage bars, when it has moved (Load.moved)
 			if l := currentLoad(); lastLoad == nil || l.moved(*lastLoad) {
 				b, _ := json.Marshal(l)
 				fmt.Fprintf(w, "event: load\ndata: %s\n\n", b)
 				lastLoad, sent = &l, true
 			}
-		}
-		if session != "" {
+		} else {
 			msgs := readTranscript(session).messages
 			reset, i := false, indexOf(msgs, after)
 			if i < 0 {

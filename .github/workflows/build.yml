@@ -32,6 +32,10 @@ jobs:
         with:
           persist-credentials: false
       - run: brew install xcodegen && xcodegen
+      - name: Usage countdown and machine discovery regressions
+        run: |
+          swiftc Common/Discovery.swift Common/ResetTime.swift ci/UsageAndDiscovery.swift -o "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks"
       - name: Archive and upload to TestFlight
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

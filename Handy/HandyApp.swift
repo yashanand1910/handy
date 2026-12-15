@@ -4,6 +4,7 @@ import SwiftUI
 struct HandyApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var store = Store()
+    @AppStorage("welcomeDemo") private var welcomeDemo = false
     @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "auto" // auto | light | dark, from Settings
@@ -47,13 +48,12 @@ struct HandyApp: App {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if store.paired, UserDefaults.standard.bool(forKey: "welcomeDemo") { DemoBar() }
+                if welcomeDemo { DemoBar() }
             }
             .environment(store)
             .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
             .onAppear {
                 delegate.store = store
-                AppProof.load()
             }
             .onOpenURL { store.handle($0) }
             .sheet(isPresented: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) {
@@ -94,6 +94,7 @@ struct HandyApp: App {
             }
             switch scenePhase {
             case .active:
+                guard store.paired else { return }
                 store.activate()
                 Notifications.setUp()
             case .background:

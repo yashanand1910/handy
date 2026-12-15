@@ -32,7 +32,7 @@ enum Config {
 
     /// The app transaction Apple signed for this install (AppProof sets it): sent with push
     /// registrations, so the push relay knows agentd's pushes are for the real app.
-    nonisolated(unsafe) static var proof: String?
+    @MainActor static var proof: String?
 
     static func pair(url: String, token: String) {
         let url = url.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))

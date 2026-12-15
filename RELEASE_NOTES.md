@@ -1,1 +1,4 @@
-- **Link badges stay put:** the count and status on the chat's link bubbles no longer vanish or flip behind the bubble when it bounces on hover or tap
+- **Usage countdowns** refresh every minute on Home and in usage details, even when the percentage stays the same.
+- **Pairing** keeps independently paired machines together in the app and widgets. Leaving the demo restores your setup.
+- **Notifications** register again when Apple finishes verifying the install. Machine actions use compatible hosts.
+- **Faster refreshes** fetch history and machine details in parallel.

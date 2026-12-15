@@ -1,3 +1,4 @@
+import ActivityKit
 import Foundation
 import Network
 import Observation
@@ -159,15 +160,15 @@ final class Store {
     /// not by a screen: when agentd starts the activity, iOS wakes the app in the background
     /// only to deliver its update token, and no screen loads then.
     @ObservationIgnored private var activityTask: Task<Void, Never>?
-    @ObservationIgnored private var activityHosts: [String] = []
+    @ObservationIgnored private var activityHosts: [Host] = []
 
     /// This device, to agentd: each iPhone and iPad has its own Live Activity.
     private static let device = UIDevice.current.identifierForVendor?.uuidString ?? ""
 
     private func registerLiveActivity() {
         let online = hosts.filter(\.online)
-        guard Demo.screen == nil, online.map(\.name) != activityHosts else { return }
-        activityHosts = online.map(\.name)
+        guard Demo.screen == nil, online != activityHosts else { return }
+        activityHosts = online
         activityTask?.cancel()
         activityTask = online.isEmpty ? nil : Task { await LiveActivity.register(online, device: Self.device) }
     }
@@ -195,7 +196,21 @@ final class Store {
     /// The app came to the front: find machines, connect, and watch for silence.
     func activate() {
         deactivate()
-        if Demo.screen == nil { let online = hosts.filter(\.online); Task { await LiveActivity.reportGone(online, device: Self.device) } }
+        guard Demo.screen == nil else { return }
+        let online = hosts.filter(\.online)
+        Task { await LiveActivity.reportGone(online, device: Self.device) }
+        Task {
+            // A device token can arrive before StoreKit. Resend it with the proof,
+            // even if the list of machines and the token haven't changed.
+            guard await AppProof.load(), Demo.screen == nil else { return }
+            if deviceToken != nil {
+                registerDevice()
+            } else if let start = Activity<AgentsAttributes>.pushToStartToken {
+                for host in hosts where host.online {
+                    try? await API(host: host).registerPush(kind: "start", token: start.hex, label: host.name, device: Self.device)
+                }
+            }
+        }
         let now = Date()
         for host in hosts { lastEvent[host.name] = now }
         loops = [
@@ -255,23 +270,26 @@ final class Store {
         Self.save("drafts", drafts)
     }
 
-    /// Asks the machines we know, then the built-in seeds, for the full list.
+    /// Independent pairings contribute separate lists. Don't let an older discovery
+    /// replace a new pairing or reconnect after the app went into the background.
     func discover(fresh: Bool = false) async {
-        var urls = hosts.map(\.url)
-        for seed in Config.seeds where !urls.contains(seed) { urls.append(seed) }
-        for url in urls {
-            if var list = try? await API(url: url).machines(fresh: fresh), !list.isEmpty {
-                for i in list.indices where list[i].url.isEmpty { list[i].url = url }
-                if list != hosts {
-                    // A spawned machine's pill slides in, a terminated one's out
-                    withAnimation(motion) { hosts = list.sorted { $0.name < $1.name } }
-                    Self.save("machines", hosts)
-                    registerDevice()
-                }
-                connect()
-                return
-            }
+        guard Demo.screen == nil else { return }
+        let seeds = Config.seeds
+        let list = await Host.discover(seeds: seeds, previous: hosts) { url in
+            try? await API(url: url).machines(fresh: fresh)
         }
+        guard !Task.isCancelled, Demo.screen == nil, seeds == Config.seeds, !loops.isEmpty else { return }
+        if list != hosts {
+            for old in hosts where list.contains(where: { $0.name == old.name && $0.url != old.url }) {
+                streams.removeValue(forKey: old.name)?.cancel()
+                connected.remove(old.name)
+            }
+            withAnimation(motion) { hosts = list }
+            Self.save("machines", hosts)
+            registerDevice()
+            Task { await loadUsage() }
+        }
+        connect()
     }
 
     func loadUsage() async {
@@ -350,7 +368,7 @@ final class Store {
     private(set) var instances: [Instance] = []
 
     func loadInstances() async {
-        for host in hosts where host.online {
+        for host in hosts where host.online && has(host, "spawn") {
             if let list = try? await API(host: host).instances() {
                 if list != instances { instances = list }
                 return
@@ -376,7 +394,7 @@ final class Store {
     /// An online machine to run a spawn or termination: a connected one first, never `except`
     /// (a machine can't terminate itself).
     func driver(except: String? = nil) -> Host? {
-        let candidates = hosts.filter { $0.online && $0.name != except }
+        let candidates = hosts.filter { $0.online && $0.name != except && has($0, "spawn") }
         return candidates.first { connected.contains($0.name) } ?? candidates.first
     }
 
@@ -426,7 +444,9 @@ final class Store {
         Task { await loadUsage() }
         Task { await loadInstances() }
         Task { await loadCatalog(force: true) }
-        for host in hosts where host.online { await reload(host) }
+        await withTaskGroup(of: Void.self) { group in
+            for host in hosts where host.online { group.addTask { await self.reload(host) } }
+        }
     }
 
     /// Follow-up builds that shipped with the same notes count as one release: the first
@@ -458,7 +478,7 @@ final class Store {
 
     /// Hands the notification token to every machine (each sends its own sessions' alerts).
     private func registerDevice() {
-        guard let token = deviceToken else { return }
+        guard Demo.screen == nil, let token = deviceToken else { return }
         for host in hosts where host.online {
             Task { try? await API(host: host).registerPush(kind: "device", token: token, label: host.name) }
         }
@@ -467,8 +487,11 @@ final class Store {
     /// Recent sessions across machines, running or closed, newest first.
     func history(cwd: String? = nil, on only: Host? = nil, limit: Int = 30) async -> [(Host, Past)] {
         var out: [(Host, Past)] = []
-        for host in hosts where host.online && (only == nil || only == host) {
-            if let list = try? await API(host: host).history(cwd: cwd, limit: limit) {
+        await withTaskGroup(of: (Host, [Past]).self) { group in
+            for host in hosts where host.online && (only == nil || only == host) {
+                group.addTask { (host, (try? await API(host: host).history(cwd: cwd, limit: limit)) ?? []) }
+            }
+            for await (host, list) in group {
                 out += list.map { (host, $0) }
                 if let newest = list.map(\.updated).max() { markUsed(host.name, newest) }
             }
@@ -572,15 +595,22 @@ final class Store {
     }
 
     private func loadInfos() async {
-        for host in hosts where host.online { await loadInfo(host) }
+        await withTaskGroup(of: Void.self) { group in
+            for host in hosts where host.online { group.addTask { await self.loadInfo(host) } }
+        }
     }
 
-    /// An agentd that predates /info has none: nothing is shown for it.
+    @ObservationIgnored private var loadingInfo: Set<Host> = []
+
+    /// Activation and the first stream event may both request the same machine.
     private func loadInfo(_ host: Host) async {
+        guard loadingInfo.insert(host).inserted else { return }
+        defer { loadingInfo.remove(host) }
+        async let info = API(host: host).info()
         if let s = try? await API(host: host).setup(), setups[host.name] != s {
             withAnimation(motion) { setups[host.name] = s }
         }
-        guard let i = try? await API(host: host).info() else { return }
+        guard let i = try? await info else { return }
         withAnimation(motion) {
             if infos[host.name] != i { infos[host.name] = i }
             infoAt[host.name] = Date()
@@ -724,11 +754,17 @@ final class Store {
         Config.pair(url: url, token: token)
         if Demo.screen != nil { leaveDemo() }
         withAnimation(motion) { paired = true }
-        Task { await discover(fresh: true) }
+        if loops.isEmpty {
+            activate()
+            Notifications.setUp()
+        } else {
+            Task { await discover(fresh: true) }
+        }
     }
 
     /// Welcome's Try the demo: the sample data screenshots use, until you pair.
     func startDemo() {
+        deactivate()
         UserDefaults.standard.set("list", forKey: "demo")
         UserDefaults.standard.set(true, forKey: "welcomeDemo")
         loadDemo("list")
@@ -738,12 +774,18 @@ final class Store {
     func leaveDemo() {
         UserDefaults.standard.removeObject(forKey: "demo")
         UserDefaults.standard.removeObject(forKey: "welcomeDemo")
-        hosts = []
-        states = [:]
+        hosts = Self.load("machines") ?? []
+        states = Self.load("states") ?? [:]
         messages = [:]
-        usage = [:]
-        infos = [:]
+        usage = Self.load("usage") ?? [:]
+        infos = Self.load("infos") ?? [:]
+        seen = Self.load("seen") ?? [:]
+        jumpReady = Self.load("jumpShortcut") ?? false
         loads = [:]
+        pings = [:]
+        edges = [:]
+        infoAt = [:]
+        connectedSince = [:]
         connected = []
         withAnimation(motion) { paired = !Config.pairings.isEmpty }
     }
@@ -753,6 +795,7 @@ final class Store {
     }
 
     private static func save<T: Encodable>(_ key: String, _ value: T) {
+        guard Demo.screen == nil else { return }
         UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
     }
 }

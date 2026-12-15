@@ -10,6 +10,7 @@ struct UsageWidgetView: View {
     var alert: String? = nil
     /// usage: rings and today's tokens; rings: rings only, bigger; bars: a bar per limit
     var style = Style.usage
+    var date: Date = .now
     private var ringsOnly: Bool { style == .rings }
 
     var body: some View {
@@ -27,7 +28,7 @@ struct UsageWidgetView: View {
                         Text(shortLabel(l.label)).font(.system(size: 11, weight: .medium)).lineLimit(1)
                             .frame(width: 34, alignment: .leading)
                         ProgressView(value: min(l.percent / 100, 1)).progressViewStyle(.linear).tint(.primary)
-                        Text(l.resets.map(roughlyUntil) ?? "\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        Text(l.resets.map { roughlyUntil($0, at: date) } ?? "\(Int(l.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .lineLimit(1).fixedSize()
                     }
                 }

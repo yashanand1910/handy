@@ -1,14 +1,6 @@
 import Foundation
 import UIKit
 
-/// A machine running agentd, as its /machines lists it.
-struct Host: Codable, Identifiable, Hashable {
-    var name: String
-    var url: String // e.g. https://handy-beam.yashanand.dev
-    var online: Bool
-    var id: String { name }
-}
-
 struct Agent: Codable, Identifiable, Hashable {
     let id: String
     let cwd: String
@@ -673,7 +665,7 @@ struct API {
     }
 
     func registerPush(kind: String, token: String, label: String, device: String = "") async throws {
-        _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label, "Device": device, "Proof": Config.proof ?? ""])
+        _ = try await call("/push", ["Kind": kind, "Token": token, "Label": label, "Device": device, "Proof": await Config.proof ?? ""])
     }
 
     /// Streams /events until the connection drops. agentd sends a comment every 15s, so a

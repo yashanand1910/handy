@@ -593,6 +593,9 @@ func (d *daemon) pushTo(dev string, a activity, s Summary, active, lull bool) {
 	// and batches them, so the card fell minutes behind the work (the app asks for frequent
 	// updates, and the throttle above keeps within that budget).
 	err := d.apns.send(token, d.payload(event, s, event == "start"), true)
+	if err == errAwaitingProof {
+		return // retry on the next tick without recording a successful start
+	}
 	if event != "update" {
 		log.Printf("live activity %s on %s: %v", event, deviceName(dev), err)
 	}
@@ -665,6 +668,9 @@ type apnsClient struct {
 	issued time.Time
 }
 
+// Bound the whole exchange (including the response body) for direct and relayed pushes.
+var pushHTTP = &http.Client{Timeout: 15 * time.Second}
+var errAwaitingProof = fmt.Errorf("waiting for app transaction")
 var errBadToken = fmt.Errorf("device token rejected")
 
 // loadAPNs reads ~/.config/agentd/apns.p8 and apns.env (APNS_KEY_ID, APNS_TEAM_ID, optional
@@ -740,7 +746,7 @@ func (c *apnsClient) sendAs(kind, device string, payload any, urgent bool) error
 	}
 	req.Header.Set("apns-topic", topic)
 	req.Header.Set("apns-priority", map[bool]string{true: "10", false: "5"}[urgent])
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := pushHTTP.Do(req)
 	if err != nil {
 		return err
 	}
@@ -762,12 +768,12 @@ var relayProof atomic.Value
 // forwards to Apple only for the real app (proof: the app transaction Apple signed).
 func (c *apnsClient) sendRelay(kind, device string, payload any, urgent bool) error {
 	proof, _ := relayProof.Load().(string)
-	if proof == "" { // no app has registered with its proof yet: nothing can be sent
-		return nil
+	if proof == "" {
+		return errAwaitingProof
 	}
 	body, _ := json.Marshal(map[string]any{"device": device, "kind": kind, "urgent": urgent,
 		"topic": c.topic, "payload": payload, "proof": proof})
-	resp, err := http.Post(c.relay, "application/json", bytes.NewReader(body))
+	resp, err := pushHTTP.Post(c.relay, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

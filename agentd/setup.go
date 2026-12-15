@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mdp/qrterminal/v3"
 )
@@ -31,6 +33,8 @@ type Setup struct {
 
 const docs = "https://handy.yashanand.dev/docs/"
 
+var githubReady ttl[bool]
+
 func (d *daemon) setup() Setup {
 	// The service's PATH may lack ~/.local/bin, where installers put claude
 	has := func(bin string) bool {
@@ -47,7 +51,11 @@ func (d *daemon) setup() Setup {
 		"machines": settings.Domain != "",
 		"spawn":    settings.canSpawn(),
 		"update":   settings.canUpdate(),
-		"github":   has("gh") && exec.Command("gh", "auth", "status").Run() == nil,
+		"github": has("gh") && githubReady.get(30*time.Second, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return exec.CommandContext(ctx, "gh", "auth", "status").Run() == nil
+		}),
 	}
 	s := []Suggestion{}
 	add := func(id, title, detail, fix string) {
@@ -94,6 +102,9 @@ func runSetup(args []string) error {
 		fmt.Println("Token: " + tokenPath)
 	}
 	bin, _ := os.Executable()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		return err
+	}
 	if err := installHooks(bin); err != nil {
 		return err
 	}
@@ -102,16 +113,21 @@ func runSetup(args []string) error {
 	if _, err := os.Stat("/run/systemd/system"); err == nil {
 		unit := filepath.Join(home, ".config/systemd/user/agentd.service")
 		if readFile(unit) == "" {
-			os.MkdirAll(filepath.Dir(unit), 0o755)
-			os.WriteFile(unit, []byte("[Unit]\nDescription=agentd: coding agents for Handy\n\n[Service]\nExecStart="+bin+
-				"\nKillMode=process\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"), 0o644)
-			exec.Command("systemctl", "--user", "daemon-reload").Run()
+			if err := os.MkdirAll(filepath.Dir(unit), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(unit, []byte("[Unit]\nDescription=agentd: coding agents for Handy\n\n[Service]\nExecStart="+bin+
+				"\nKillMode=process\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"), 0o644); err != nil {
+				return err
+			}
+			if out, err := exec.Command("systemctl", "--user", "daemon-reload").CombinedOutput(); err != nil {
+				return fmt.Errorf("systemctl daemon-reload: %w: %s", err, out)
+			}
 		}
 		if out, err := exec.Command("systemctl", "--user", "enable", "--now", "agentd").CombinedOutput(); err != nil {
-			fmt.Printf("systemctl: %v: %s", err, out)
-		} else {
-			fmt.Println("Service: agentd (systemctl --user status agentd); run `loginctl enable-linger` to keep it up after logout")
+			return fmt.Errorf("systemctl enable --now agentd: %w: %s", err, out)
 		}
+		fmt.Println("Service: agentd (systemctl --user status agentd); run `loginctl enable-linger` to keep it up after logout")
 	} else {
 		fmt.Println("No systemd: start `agentd` yourself (it listens on 127.0.0.1:7787)")
 	}
@@ -128,6 +144,6 @@ func runSetup(args []string) error {
 	link := "handy://pair?" + url.Values{"url": {base}, "token": {token}}.Encode()
 	fmt.Println("\nScan with your iPhone's camera to pair Handy:")
 	qrterminal.GenerateHalfBlock(link, qrterminal.L, os.Stdout)
-	fmt.Println("Or in the app: Add machine, URL " + base + ", token in " + tokenPath)
+	fmt.Println("Or in the app: Enter URL and token, URL " + base + ", token in " + tokenPath)
 	return nil
 }

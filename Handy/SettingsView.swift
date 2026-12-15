@@ -36,7 +36,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Machines")
                 } footer: {
-                    Text("New machines show up by themselves once scripts/bootstrap sets them up.")
+                    Text("Scan another machine’s pairing code with Camera, or use automatic discovery with Cloudflare tunnels.")
                 }
                 ChatGPTSection()
                 Section("Jump in") {

@@ -56,7 +56,9 @@ struct LimitRing: View {
             .frame(width: 38, height: 38)
             Text(shortLabel(limit.label)).font(.caption2.weight(.medium))
             if let r = limit.resets {
-                Text(untilReset(r)).font(.caption2).foregroundStyle(.secondary)
+                TimelineView(.everyMinute) { context in
+                    Text(untilReset(r, at: context.date)).font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -111,8 +113,10 @@ struct UsageView: View {
                                 }
                                 ProgressView(value: min(l.percent, 100), total: 100).tint(limitColor(l))
                                 if let r = l.resets {
-                                    Text("Resets \(r.formatted(.dateTime.weekday(.abbreviated).hour().minute())) · in \(untilReset(r))")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                    TimelineView(.everyMinute) { context in
+                                        Text("Resets \(r.formatted(.dateTime.weekday(.abbreviated).hour().minute())) · in \(untilReset(r, at: context.date))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .padding(.vertical, 2)

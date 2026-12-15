@@ -188,6 +188,14 @@ func (d *daemon) autoResume() {
 		}
 		// A little past the reset: the window has rolled over everywhere by then
 		if b.AutoResume && now.After(reset.Add(15*time.Second)) {
+			d.mu.Lock()
+			queued := len(d.queue[a.ID]) > 0
+			ready := queued || d.setQueue(a.ID, []*reply{{Text: "Continue."}})
+			d.mu.Unlock()
+			if !ready {
+				continue // stay armed until the queue can be saved
+			}
+			log.Printf("auto-resume %s: %s reset, continuing (%v queued)", short(a.ID), b.Message, queued)
 			resumes.Done[a.blockedID], changed = true, true
 			delete(resumes.Armed, a.blockedID)
 			due = append(due, a)
@@ -212,14 +220,6 @@ func (d *daemon) autoResume() {
 	resumes.mu.Unlock()
 
 	for _, a := range due {
-		d.mu.Lock()
-		queued := len(d.queue[a.ID]) > 0
-		if !queued {
-			d.queue[a.ID] = append(d.queue[a.ID], &reply{Text: "Continue.", Base: userCount(a.ID, "Continue.")})
-			d.saveQueue()
-		}
-		d.mu.Unlock()
-		log.Printf("auto-resume %s: %s reset, continuing (%v queued)", short(a.ID), a.Blocked.Message, queued)
 		d.pump(a.ID)
 	}
 }
