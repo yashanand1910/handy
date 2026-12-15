@@ -1,2 +1,1 @@
-- **Similar models first:** the chat's model menu, the model picker and a paused chat's shortcuts now suggest the models closest to the one you're on (by Intelligence, Terminal-Bench and Agent Arena, on plans with room), each with how it compares
-- **Paused card stays inside its glass:** the model chips wrap instead of running off the edge
+- **No token built in:** the app reads your machines only from the keychain now, so the same build can go on the App Store; nothing changes for you

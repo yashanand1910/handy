@@ -14,13 +14,7 @@ enum Config {
 
     static var pairings: [Pairing] {
         if let cached { return cached }
-        var list = (try? JSONDecoder().decode([Pairing].self, from: Keychain.read() ?? Data())) ?? []
-        // Builds before pairing had the token and machines built in: keep them
-        if list.isEmpty, let token = Bundle.main.object(forInfoDictionaryKey: "HandyToken") as? String, !token.isEmpty {
-            let seeds = (Bundle.main.object(forInfoDictionaryKey: "HandySeeds") as? String ?? "").split(separator: " ")
-            list = seeds.map { Pairing(url: String($0), token: token) }
-            save(list)
-        }
+        let list = (try? JSONDecoder().decode([Pairing].self, from: Keychain.read() ?? Data())) ?? []
         persisted = Keychain.read() != nil
         // Pairings from before they synced: once, so the iPad gets the iPhone's (and back)
         if persisted, !list.isEmpty, !UserDefaults.standard.bool(forKey: "pairingsSynced") {
@@ -31,8 +25,7 @@ enum Config {
         return list
     }
     nonisolated(unsafe) private static var cached: [Pairing]?
-    /// The pairings are in the keychain (agentd logs it in the User-Agent: the check that the
-    /// built-in token can leave the app)
+    /// The pairings are in the keychain (agentd logs it in the User-Agent)
     nonisolated(unsafe) private(set) static var persisted = false
 
     static var seeds: [String] { pairings.map(\.url) }
