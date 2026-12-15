@@ -314,6 +314,17 @@ final class Store {
 
     func model(_ id: String) -> Catalog.Entry? { catalog?.models.first { $0.id == id } }
 
+    /// Plans with no room right now, whose models aren't worth suggesting: ChatGPT's limit hit,
+    /// OpenRouter's credit gone, a Claude limit used up.
+    var fullPlans: Set<String> {
+        let usage = UsageSummary(self.usage)
+        var full = Set(usage.plans.filter { $0.limitedSince != nil || ($0.balance ?? 1) <= 0 }.map(\.plan))
+        if usage.accounts.contains(where: { $0.limits.contains { $0.percent >= 99.5 && ($0.resets ?? .distantPast) > .now } }) {
+            full.insert("claude")
+        }
+        return full
+    }
+
     /// Opens New session on a model: it becomes the model new sessions start on.
     func tryModel(_ id: String) {
         UserDefaults.standard.set(id, forKey: "model") // ProjectView's @AppStorage

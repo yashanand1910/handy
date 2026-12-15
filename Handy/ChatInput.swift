@@ -28,6 +28,8 @@ struct ChatInput: View {
     var locked = false
     /// Other plans' models it can go on with now, best first (when it's blocked)
     var alternatives: [Catalog.Entry] = []
+    /// The model that was refused, which they're compared with
+    var refused: Catalog.Entry? = nil
     /// Switches to a model and continues; Retry (or Continue, once reset); auto-resume on or off
     var continueOn: (String) -> Void = { _ in }
     var retry: () -> Void = {}
@@ -90,7 +92,7 @@ struct ChatInput: View {
                 }
                 // A plan's limit stopped it: until when, and how to go on now
                 if let agent, let blocked = agent.blocked, !agent.busy, !starting {
-                    BlockedStrip(blocked: blocked, locked: locked, online: link == .online, alternatives: alternatives,
+                    BlockedStrip(blocked: blocked, locked: locked, online: link == .online, alternatives: alternatives, refused: refused,
                                  continueOn: continueOn, retry: retry, autoResume: autoResume, allModels: allModels)
                         .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
                 }
@@ -437,6 +439,7 @@ struct BlockedStrip: View {
     let locked: Bool
     let online: Bool
     let alternatives: [Catalog.Entry]
+    let refused: Catalog.Entry?
     let continueOn: (String) -> Void
     let retry: () -> Void
     let autoResume: (Bool) -> Void
@@ -485,30 +488,31 @@ struct BlockedStrip: View {
             .disabled(!online)
             if !alternatives.isEmpty || locked {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Or go on now with").font(.caption).foregroundStyle(.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(alternatives) { m in
-                                Button { continueOn(m.id) } label: {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(m.name).font(.subheadline.weight(.medium))
-                                        Text(m.onPlan ? m.payer : m.priceLine + " per M").font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    .chip(on: false)
+                    Text(refused.map { "Or go on now with one like \($0.name)" } ?? "Or go on now with").font(.caption).foregroundStyle(.secondary)
+                    // Wrapped, not scrolled: every chip stays inside the card
+                    FlowLayout(spacing: 6) {
+                        ForEach(alternatives) { m in
+                            Button { continueOn(m.id) } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(m.name).font(.subheadline.weight(.medium))
+                                    Text(m.note(vs: refused)).font(.caption2).foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
+                                .chip(on: false)
                             }
-                            Button(action: allModels) { Label("All models", systemImage: "chart.bar.xaxis").chip(on: false) }
-                                .buttonStyle(.plain)
+                            .buttonStyle(.plain)
                         }
+                        Button(action: allModels) { Label("All models", systemImage: "chart.bar.xaxis").chip(on: false) }
+                            .buttonStyle(.plain)
                     }
-                    .scrollClipDisabled()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(!online)
                 }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        // Nothing is ever drawn outside the card, growing or shrinking
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .glassEffect(.regular.tint(TaskState.paused.color.opacity(locked ? 0.18 : 0.06)).interactive(),
                      in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(motion, value: locked)

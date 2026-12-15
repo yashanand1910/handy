@@ -14,6 +14,8 @@ struct ModelsView: View {
     @Environment(\.dismiss) private var dismiss
     var pick: Binding<String>? = nil
     var focus: ModelsFocus? = nil
+    /// Picking for a chat: the model it's on (or that was refused), whose likes go first
+    var similarTo: String? = nil
     @AppStorage("modelRank") private var rank = "intelligence"
     @State private var query = ""
     @State private var comparing = false
@@ -96,6 +98,19 @@ struct ModelsView: View {
         if let catalog, !catalog.models.isEmpty {
             let r = ranked
             List {
+                // Like the model it's on: the ones to switch to, before the whole ranking
+                if let similarTo, let current = store.model(similarTo), query.isEmpty && !comparing {
+                    let similar = catalog.similar(to: similarTo, without: store.fullPlans)
+                    if !similar.isEmpty {
+                        Section {
+                            ForEach(similar) { row($0) }
+                        } header: {
+                            Text("Similar to \(current.name)").textCase(nil)
+                        } footer: {
+                            Text("Closest on Intelligence, Terminal-Bench and Agent Arena, on plans with room now; a weaker model, a smaller context or a much higher price counts against it.")
+                        }
+                    }
+                }
                 if pick != nil && query.isEmpty && !comparing {
                     Section {
                         row(nil)
@@ -187,7 +202,71 @@ struct ModelsView: View {
     }
 }
 
+extension Catalog {
+    /// The benchmarks "similar" weighs, and how much: overall ability most, then the two that
+    /// measure work like a session's (agentic coding in a terminal, coding-agent preference)
+    static let likeness: [(bench: String, weight: Double)] = [("intelligence", 1), ("terminal", 0.7), ("agent", 0.5)]
+
+    /// The models most like `id`, closest first: the ones to switch to when it's stopped by a
+    /// limit or you want another lab's take, without getting a much weaker (or much pricier)
+    /// model by accident. Leaves out `plans` (ones with no room right now) and models with no
+    /// score in common to compare by.
+    ///
+    /// Closeness is the gap on each shared benchmark, as a share of that benchmark's whole
+    /// range (so Elo and percentages weigh alike), weighted by `likeness`. A weaker model's gap
+    /// counts half again (a step down hurts more than a step up), and on top:
+    /// - a smaller context window: it may not hold the conversation
+    /// - paid by credit at over 1.5× the price: more the pricier it is
+    /// - your plans (no extra cost) and the same lab (same habits) edge ahead on a near tie
+    func similar(to id: String, without plans: Set<String> = [], limit: Int = 4) -> [Entry] {
+        guard let current = models.first(where: { $0.id == id }) else { return [] }
+        var range: [String: Double] = [:]
+        for (bench, _) in Self.likeness {
+            let all = models.compactMap { $0.scores[bench] }
+            if let low = all.min(), let high = all.max(), high > low { range[bench] = high - low }
+        }
+        func distance(_ m: Entry) -> Double? {
+            var sum = 0.0, weights = 0.0
+            for (bench, weight) in Self.likeness {
+                guard let mine = current.scores[bench], let theirs = m.scores[bench], let r = range[bench] else { continue }
+                let gap = (theirs - mine) / r
+                sum += weight * abs(gap) * (gap < 0 ? 1.5 : 1)
+                weights += weight
+            }
+            guard weights > 0 else { return nil }
+            var d = sum / weights
+            if m.context < current.context { d += 0.1 }
+            if !m.onPlan, current.blendedPrice > 0, m.blendedPrice > current.blendedPrice * 1.5 {
+                d += 0.05 * log2(m.blendedPrice / current.blendedPrice)
+            }
+            if m.onPlan { d -= 0.02 }
+            if m.lab == current.lab { d -= 0.02 }
+            return d
+        }
+        return models.filter { $0.id != id && !plans.contains($0.plan) }
+            .compactMap { m in distance(m).map { (m, $0) } }
+            .sorted { $0.1 < $1.1 }
+            .prefix(limit)
+            .map(\.0)
+    }
+}
+
 extension Catalog.Entry {
+    /// How it compares, in a line: who pays, and its Intelligence against the current model's
+    /// ("ChatGPT plan · Intelligence 64, 1 below")
+    func note(vs current: Catalog.Entry?) -> String {
+        var parts = [onPlan ? payer : priceLine + " per M"]
+        if let mine = scores["intelligence"] {
+            var line = "Intelligence \(Int(mine.rounded()))"
+            if let theirs = current?.scores["intelligence"] {
+                let gap = Int((mine - theirs).rounded())
+                line += gap == 0 ? ", the same" : gap > 0 ? ", \(gap) above" : ", \(-gap) below"
+            }
+            parts.append(line)
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// A typical session's mix of input and output, per million tokens
     var blendedPrice: Double { (3 * priceIn + priceOut) / 4 }
 

@@ -132,19 +132,21 @@ struct ChatView: View {
         return b.locked(at: now)
     }
 
-    /// The models it can go on with now: the best of each other plan that has room (your plans
-    /// first: they cost nothing more), then the next best
+    /// The models it can go on with now: the ones most like the one that was refused
+    /// (Catalog.similar), on plans with room. The model menu and the picker suggest the same.
     private var alternatives: [Catalog.Entry] {
         guard let b = agent?.blocked else { return [] }
-        let usage = UsageSummary(store.usage)
-        var full = Set(usage.plans.filter { $0.limitedSince != nil || ($0.balance ?? 1) <= 0 }.map(\.plan))
-        if usage.accounts.contains(where: { $0.limits.contains { $0.percent >= 99.5 && ($0.resets ?? .distantPast) > .now } }) {
-            full.insert("claude")
-        }
-        let open = (store.catalog?.models ?? []).filter { $0.plan != b.plan && !full.contains($0.plan) }
-        var out = ["claude", "chatgpt", "openrouter"].compactMap { plan in open.first { $0.plan == plan } }
-        for m in open where out.count < 4 && !out.contains(m) { out.append(m) }
-        return out.sorted { ($0.onPlan ? 0 : 1, open.firstIndex(of: $0) ?? 0) < ($1.onPlan ? 0 : 1, open.firstIndex(of: $1) ?? 0) }
+        let full = store.fullPlans.union([b.plan])
+        let similar = store.catalog?.similar(to: b.model ?? currentModel ?? "", without: full) ?? []
+        if !similar.isEmpty { return similar }
+        // A model the catalog doesn't know: the best that has room
+        return Array((store.catalog?.models ?? []).filter { !full.contains($0.plan) }.prefix(4))
+    }
+
+    /// The models most like the one it's on, for the model menu (Catalog.similar)
+    private var similarModels: [Catalog.Entry] {
+        guard let current = currentModel else { return [] }
+        return store.catalog?.similar(to: current, without: store.fullPlans, limit: 5) ?? []
     }
 
     /// Goes on past the block: on another model (switched first), or the same one (Retry).
@@ -192,10 +194,14 @@ struct ChatView: View {
     /// every model ranked. A switch applies from the next turn.
     private var modelMenu: some View {
         let name = currentModel.flatMap { store.model($0)?.name } ?? agent?.model ?? "Model"
-        let plans = (store.catalog?.models ?? []).filter(\.onPlan).prefix(6)
+        // Like the one it's on first; with nothing to compare (a model the catalog doesn't
+        // know), your plans' best
+        let similar = similarModels
+        let plans = similar.isEmpty ? Array((store.catalog?.models ?? []).filter(\.onPlan).prefix(6)) : similar
+        let current = currentModel.flatMap { store.model($0) }
         return Menu {
-            Section("Model for the next turn") {
-                ForEach(Array(plans)) { m in
+            Section(similar.isEmpty ? "Model for the next turn" : "Similar to \(name)") {
+                ForEach(plans) { m in
                     Button {
                         Task { await switchModel(m.id) }
                     } label: {
@@ -204,7 +210,7 @@ struct ChatView: View {
                         } else {
                             Text(m.name)
                         }
-                        Text(m.payer)
+                        Text(similar.isEmpty ? m.payer : m.note(vs: current))
                     }
                 }
             }
@@ -436,7 +442,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: $answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
-                      locked: locked, alternatives: alternatives,
+                      locked: locked, alternatives: alternatives, refused: (agent?.blocked?.model).flatMap { store.model($0) },
                       continueOn: { m in Task { await continueBlocked(on: m) } }, retry: { Task { await continueBlocked() } },
                       autoResume: { on in Task { await setAutoResume(on) } }, allModels: { choosingModel = true },
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
@@ -488,7 +494,8 @@ struct ChatView: View {
         }
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
-        .modifier(ModelSwitching(choosing: $choosingModel, error: $modelError, current: currentModel ?? "default") { m in
+        .modifier(ModelSwitching(choosing: $choosingModel, error: $modelError, current: currentModel ?? "default",
+                                 similarTo: agent?.blocked?.model ?? currentModel) { m in
             // Blocked: a model chosen here also gets it going again
             Task { if locked { await continueBlocked(on: m) } else { await switchModel(m) } }
         })
@@ -1041,12 +1048,14 @@ private struct ModelSwitching: ViewModifier {
     @Binding var choosing: Bool
     @Binding var error: String?
     let current: String
+    /// The model the list's "Similar" section is like
+    let similarTo: String?
     let pick: (String) -> Void
 
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $choosing) {
-                ModelsView(pick: Binding(get: { current }, set: pick))
+                ModelsView(pick: Binding(get: { current }, set: pick), similarTo: similarTo)
             }
             .alert("Couldn't change the model", isPresented: shown) {
             } message: {
