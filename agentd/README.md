@@ -1,74 +1,94 @@
 # agentd
 
-Serves this machine's Claude sessions to [Handy](https://github.com/yashanand1910/handy), the
-iPhone/iPad app, and drives its Live Activity. It runs Claude Code sessions itself (hosted
-sessions), and also finds `claude` run in a terminal.
+The server half of [Handy](https://handy.yashanand.dev). It runs on each Linux machine where
+your coding agents work: it runs Claude Code sessions itself (hosted sessions), finds the
+`claude` you start in a terminal, and serves them all to the Handy app and
+[handy.nvim](https://github.com/yashanand1910/handy.nvim) over HTTP, behind a token. It also
+sends their notifications and Live Activities.
+
+Install and pair: see [Getting started](../docs/README.md). In short:
+
+```sh
+curl -fsSL https://handy.yashanand.dev/install | sh   # agentd, its hooks and its service
+agentd setup https://my-machine.example.ts.net         # prints a QR code to pair the app
+```
+
+## How it works
 
 - **Hosted sessions** (`host.go`): each runs in its own `agentd host <id>` process, which
-  owns `claude -p` in stream-json mode (the Agent SDK's protocol, run in an interactive zsh
-  for `env.zsh`) and serves `~/.local/state/agentd/hosts/<id>.sock`. Hosts start with
-  `setsid`, so restarting agentd leaves them running, and no window owns them: handy.nvim
-  (`.config/nvim/lua/handy`) and the app are both clients. Replies, Stop, permission
-  answers, model switches and Close go to the host; the reply being written streams to
-  watchers as `live` events. Log: `hosts/<id>.log`.
-
+  owns `claude -p` in stream-json mode (the Agent SDK's protocol), run in your interactive
+  login shell so it gets what your rc file exports, and serves
+  `~/.local/state/agentd/hosts/<id>.sock`. Hosts start with `setsid`, so restarting agentd
+  leaves them running, and no window owns them: handy.nvim and the app are both clients.
+  Replies, Stop, permission answers, model switches and Close go to the host; the reply
+  being written streams to watchers as `live` events. Log: `hosts/<id>.log`.
 - **Finding sessions:** Claude Code hooks (`agentd hook`, installed into
-  `~/.claude/settings.json`) report every session, however it was started, plus running
-  `claude` processes started with `--session-id` or `--resume`. Walking up from each process
-  gives its tmux pane.
+  `~/.claude/settings.json` by `agentd setup` or `agentd install-hooks`) report every
+  session, however it was started, plus running `claude` processes started with
+  `--session-id` or `--resume`. Walking up from each process gives its tmux pane.
 - **Status:** from the host for hosted sessions, else the hooks (prompt, tool use,
   permission request, stop), else the transcript.
 - **Messages, title and progress:** read from the transcript,
   `~/.claude/projects/*/<id>.jsonl`. Progress comes from the todo list.
 - **Replies:** to the session's host, or pasted into the tmux pane (terminal `claude`). A
-  closed session is resumed in a new host; one still running under an editor (an old avante
-  chat) gets its replies once it exits. A reply sent mid-turn is held until the turn ends.
+  closed session is resumed in a new host. A reply sent mid-turn is held until the turn ends.
 - **Notifications:** when a session finishes or needs you, an alert you can reply to.
 - **New sessions:** hosted. The app's Jump in lands in the nvim showing the session, else
   opens nvim on it (`:Handy open <id>`) in a new tmux window.
 - **Closing** a session ends its host (or its `claude` process); replying resumes it.
-- **Machines:** spawns dev machines on EC2 (any region, on-demand, with the type and disk you pick)
-  and runs `scripts/bootstrap` on them over SSH until their agentd answers; terminates them
-  after running `scripts/nuke` on them. Each machine can also update itself (`./update`: dotfiles, tools,
-  agentd) or publish the dev images (`./publish`). Only instances tagged `handy=<name>` can be
-  terminated, never the machine doing it. Each spawn or terminate is its own process
-  (`agentd op <id>`, it outlives agentd restarts) with its own Live Activity. AWS
-  credentials come from `env.zsh`; new machines get the `yash-master` key pair
-  (`~/.ssh/master`) and a `handy-ssh` security group, created per region where missing.
-- **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts and statuses at once, a step's
-  words at most every 10 seconds: each push wakes the phone), and ended once every session is idle. Each iPhone and
-  iPad has its own, tracked apart.
+- **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts
+  and statuses at once, a step's words at most every 10 seconds: each push wakes the phone),
+  and ended once every session is idle. Each iPhone and iPad has its own.
+- **Optional features** (`settings.go`, off until set in `~/.config/agentd/config.json`, see
+  [Configuration](../docs/configuration.md)): other machines from Cloudflare tunnels
+  (`domain`), Update from a dotfiles checkout (`dotfiles`), and spawning and terminating
+  EC2 machines (`spawn`: each spawn or terminate is its own `agentd op <id>` process, which
+  outlives agentd restarts, with its own Live Activity; only instances tagged
+  `handy=<name>` can be terminated, never the machine doing it). `/setup` tells the
+  clients what's off and how to turn it on.
 
-It listens on `127.0.0.1:7787` behind a bearer token. cloudflared publishes it at
-`https://handy-<name>.yashanand.dev`.
+It listens on `127.0.0.1:7787` behind a bearer token; publish it over HTTPS to reach it
+from your phone ([Reaching your machine](../docs/reach.md)).
 
-## Setup
+## Commands
 
-`scripts/install.sh agentd`, which `scripts/bootstrap <name>` runs for you. It:
+| Command | Does |
+| --- | --- |
+| `agentd [-addr 127.0.0.1:7787]` | The server (what the service runs) |
+| `agentd setup [url]` | Token, hooks and a systemd user service; with the URL your phone reaches, a QR code to pair the app |
+| `agentd install-hooks` | Just the Claude Code hooks |
+| `agentd relay [-addr :8080]` | Handy's push relay, not for your machines (see below) |
+| `agentd hook`, `agentd host <id>`, `agentd op <id>` | Run by agentd and Claude Code themselves |
 
-- builds agentd into `~/.local/bin`
-- creates or reuses the tunnel `handy-<name>` and its DNS record
-- runs both as services: systemd user units, or OpenRC on beam
+## Files
 
-Files:
+| Path | What |
+| --- | --- |
+| `~/.config/agentd/token` | The bearer token (`agentd setup` creates it); the same on all your machines if you want them to share pairings |
+| `~/.config/agentd/name` | This machine's name in the app (default: the hostname) |
+| `~/.config/agentd/config.json` | Optional features ([Configuration](../docs/configuration.md)) |
+| `~/.config/agentd/apns.p8`, `apns.env` | Your own APNs key, for a build of the app you made yourself ([Notifications](../docs/notifications.md)) |
+| `~/.local/state/agentd/push.json` | Push tokens the app registered |
+| `~/.local/state/agentd/hosts/` | Hosted sessions' sockets and logs |
 
-| Path | What | Shared via the private image |
-| --- | --- | --- |
-| `~/.config/agentd/token` | Bearer token, the same on every machine | yes |
-| `~/.config/agentd/apns.p8`, `apns.env` | APNs auth key, plus `APNS_KEY_ID=` and `APNS_TEAM_ID=` | yes |
-| `~/.cloudflared/cert.pem` | Cloudflare login for yashanand.dev, used to create tunnels | yes |
-| `~/.config/agentd/name` | This machine's name in the app | no |
-| `~/.cloudflared/<id>.json`, `handy.yml` | This machine's tunnel | no |
-| `~/.local/state/agentd/push.json` | Push tokens the app registered | no |
+Logs: `journalctl --user -u agentd`.
 
-Without the APNs files everything works except the Live Activity. Logs:
-`journalctl --user -u agentd -u handy-tunnel` (OpenRC: `/var/log/agentd.log`).
+## Push relay
 
-The app needs no setup: the token is built into it (CI secret `AGENTD_TOKEN`), and every
-agentd lists all machines from the Cloudflare tunnels named `handy-*`. For "Jump in", create one Shortcut named `Handy`: Get Dictionary from Input, Rootshell's
-"Find Connection Profiles" where Name is the dictionary's `profile`, then "Open Connection Profile"
-with that profile and Command set to the dictionary's `command`. Each machine needs a Rootshell
-profile named like it; the app sends `{"profile": <name>, "command": "tmux attach …"}`.
+The App Store app's push key can't be on your machine, so without `apns.p8` agentd sends
+notifications through `agentd relay` at `https://handyrelay.yashanand.dev/push`. The relay
+forwards a push only with the app transaction Apple signed for the install (the app hands
+it to agentd when it registers for notifications), checked against Apple's root
+certificate, and keeps nothing. [`deploy/relay`](../deploy/relay) runs it on a Kubernetes
+cluster behind a Cloudflare tunnel.
+
+## Jump in
+
+The app's Jump in opens a session's tmux pane in Rootshell, through one Shortcut named
+`Handy`: Get Dictionary from Input, Rootshell's "Find Connection Profiles" where Name is the
+dictionary's `profile`, then "Open Connection Profile" with that profile and Command set to
+the dictionary's `command`. Each machine needs a Rootshell profile named like it; the app
+sends `{"profile": <name>, "command": "tmux attach …"}`. The app walks you through it.
 
 ## API
 
@@ -76,10 +96,11 @@ All endpoints need `Authorization: Bearer <token>`.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies, `since` (when what it's doing now began, for elapsed times) and `links` (the Linear tickets, GitHub PRs, issues and runs, and marshal integrations it's about, in that order of sites, each site's main one first: the branch's, then one the title names, then live before finished, yours before Claude's, newest first. Found from what you wrote (links, ids like `CED-2654`, `repo#N`, `PR #N`), what its commands act on (gh pr/issue writes and the links `create` prints, commit messages, branches it creates or pushes, Linear API calls), its title's ticket, and its branch's ticket and PR; never from Claude's own words, which name tickets as examples); `blocked` when a plan's limit ended its turn (`{kind, plan, window, message, model, at, resetsAt, autoResume}`: Claude's 5-hour or weekly limit with its reset from the plan's limits, ChatGPT's limit or OpenRouter's credit with no reset; replies are held until the reset, then it continues by itself unless auto-resume is off; switching to another plan's model clears it); each op lists `times` (when each step began). `config` is the dotfiles against origin: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran) |
+| `GET /state` | `{host, sessions, windows, repos, ops, config, clones}`; each session lists its `queued` replies, `since` (when what it's doing now began, for elapsed times) and `links` (the Linear tickets, GitHub PRs, issues and runs, and marshal integrations it's about, in that order of sites, each site's main one first: the branch's, then one the title names, then live before finished, yours before Claude's, newest first. Found from what you wrote (links, ids like `ENG-123`, `repo#N`, `PR #N`), what its commands act on (gh pr/issue writes and the links `create` prints, commit messages, branches it creates or pushes, Linear API calls), its title's ticket, and its branch's ticket and PR; never from Claude's own words, which name tickets as examples); `blocked` when a plan's limit ended its turn (`{kind, plan, window, message, model, at, resetsAt, autoResume}`: Claude's 5-hour or weekly limit with its reset from the plan's limits, ChatGPT's limit or OpenRouter's credit with no reset; replies are held until the reset, then it continues by itself unless auto-resume is off; switching to another plan's model clears it); each op lists `times` (when each step began). `config` is the `dotfiles` checkout against its remote: `{behind, ahead, changed, unapplied}` (unapplied: pulled since `./update` last ran; all zero without `dotfiles`) |
 | `GET /sessions/{id}/edits[?scope=session]` | What the session's last turn that changed files (or the whole session) changed: `{prompt, at, files: [{path, before, now, problem?}]}`. `before` is the file now with the turn's edit patches undone (`null`: it created the file); `problem` says why a file can't be undone exactly. handy.nvim's review (`<leader>ar`) |
 | `GET /events[?session=id[&after=msg][&pane=%N]]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and for that session `messages` plus (hosted) `live` (`{"text"}`: the reply being written, `""` once it's in the messages). `pane`: the tmux pane of the nvim showing it, for Jump in |
-| `GET /machines[?fresh]` | `[{name, url, online}]` for every `handy-*` tunnel (cached 30 s; `fresh` skips the cache) |
+| `GET /machines[?fresh]` | `[{name, url, online}]`: with `domain` set, every `handy-*` tunnel (cached 30 s; `fresh` skips the cache); otherwise just this machine, with `url` empty |
+| `GET /setup` | `{features, suggestions}`: what's on here (`claude`, `hooks`, `jump`, `push`, `machines`, `spawn`, `update`, `github`) and, for what's off, `{id, title, detail, fix}` (`fix`: a command, or empty) |
 | `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant`, `tool` or `error` (an API error Claude Code ended the turn with) and `at` is when it was written (a tool step: when it started) |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
@@ -106,7 +127,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `POST /chatgpt/callback {"URL"}` | Finishes it with the URL the browser was sent back to; tokens go to `~/.config/agentd/chatgpt.json` and are refreshed hourly. Returns the new `/chatgpt` |
 | `POST /chatgpt/logout` | Signs this machine out (revokes the refresh token) |
 | `/chatgpt/v1/...` | OpenAI's API with this machine's ChatGPT token, for the gateway's `chatgpt/<model>` route: Responses requests go out unstored and streamed, without the fields the plan refuses; a caller that didn't ask for a stream gets the completed response |
-| `POST /push {"Kind": "device", "start", "update", "ended" or "op", "Token", "Label", "Device"}` | The app's notification and Live Activity push tokens (`op`: Label is the op id). Device (the app's identifierForVendor) keeps each device's Live Activity apart |
+| `POST /push {"Kind": "device", "start", "update", "ended" or "op", "Token", "Label", "Device", "Proof"?}` | The app's notification and Live Activity push tokens (`op`: Label is the op id). Device (the app's identifierForVendor) keeps each device's Live Activity apart; Proof is the app transaction the relay asks for |
 | `GET /github-repos` | `[{name, description, private, pushed, path}]`: every repo `gh` can clone, newest push first (cached 10 min); `path` is where it clones to |
 | `POST /clone {"Repo"}` | Start cloning `owner/name` into `~/code/name` (your own) or `~/code/owner/name`; it's in `/state`'s `clones` until it shows in `repos` (or with its `error`) |
 | `GET /regions` | AWS regions a machine can be spawned in |
@@ -114,9 +135,9 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /instances` | `[{name, id, region, type, state, launched}]`: every instance tagged `handy=<name>` |
 | `POST /spawn {"Name", "Region", "Type", "Disk"}` | Start spawning a machine; returns `{"id"}` of the op. Progress is in `/state`'s `ops` |
 | `POST /terminate {"Name"}` | Start nuking and terminating another machine; returns `{"id"}` |
-| `POST /update {"Kind": "machine" or "image"}` | On this machine: `machine` runs `./update` (pull, install steps, then agentd); `image` runs `./publish` (push, the same, then both images; stops on uncommitted changes). Returns `{"id"}` |
+| `POST /update {"Kind": "machine" or "image"}` | With `dotfiles`: `machine` runs its `./update`, `image` its `./publish`. Returns `{"id"}` |
 | `POST /dismiss {"ID"}` | Drop a finished op |
 | `GET /info` | This machine: `{cpus, cpuModel, mem, gpus: [{name, mem}], disk, diskFree, os, kernel, arch, uptime, ip, ec2}` (`ip`: its public address); `ec2` is `{id, type, region, zone, price, launched}` on EC2, else null |
-| `GET /link?url=` | `{kind, title, state, tone, detail}` for a link in a chat: a GitHub PR (checks, review), issue or Actions run via `gh`, a Linear ticket (`LINEAR_API_KEY` from `env.zsh`), or a marshal integration (its `Integration` status on the group's PRs). `kind` is `""` for any other link. Cached a minute |
+| `GET /link?url=` | `{kind, title, state, tone, detail}` for a link in a chat: a GitHub PR (checks, review), issue or Actions run via `gh`, a Linear ticket (`LINEAR_API_KEY` in your shell), or a marshal integration (its `Integration` status on the group's PRs). `kind` is `""` for any other link. Cached a minute |
 | `GET /favicon?host=` | A site's icon, fetched here (public addresses only) and kept in `~/.local/state/agentd/favicons/`, so the phone never contacts the site |
 | `GET /ping` | 204, for the app's latency |
