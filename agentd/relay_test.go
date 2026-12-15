@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
+
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -9,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/aws/aws-lambda-go/events"
 	"math/big"
 	"strings"
 	"testing"
@@ -60,7 +65,7 @@ func sign(t *testing.T, key *ecdsa.PrivateKey, x5c []string, claims map[string]a
 func TestCheckProof(t *testing.T) {
 	roots, key, x5c := testChain(t)
 	now := time.Now()
-	good := map[string]any{"bundleId": relayBundle, "productId": relayProduct, "expiresDate": now.Add(time.Hour).UnixMilli()}
+	good := map[string]any{"bundleId": relayBundle, "receiptType": "Production", "appVersion": "1"}
 	if err := checkProof(sign(t, key, x5c, good), roots, now); err != nil {
 		t.Fatalf("good proof rejected: %v", err)
 	}
@@ -73,8 +78,7 @@ func TestCheckProof(t *testing.T) {
 		return m
 	}
 	bad := map[string]string{
-		"expired":   sign(t, key, x5c, with("expiresDate", now.Add(-48*time.Hour).UnixMilli())),
-		"refunded":  sign(t, key, x5c, with("revocationDate", now.UnixMilli())),
+		"xcode":     sign(t, key, x5c, with("receiptType", "Xcode")),
 		"other app": sign(t, key, x5c, with("bundleId", "com.example")),
 		"garbage":   "a.b.c",
 	}
@@ -83,11 +87,28 @@ func TestCheckProof(t *testing.T) {
 	bad["other chain"] = sign(t, otherKey, otherX5c, good)
 	// Claims changed after signing
 	p := strings.Split(sign(t, key, x5c, good), ".")
-	c, _ := json.Marshal(with("productId", "x"))
+	c, _ := json.Marshal(with("bundleId", "x"))
 	bad["tampered"] = p[0] + "." + base64.RawURLEncoding.EncodeToString(c) + "." + p[2]
 	for name, jws := range bad {
 		if checkProof(jws, roots, now) == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestServeLambda(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusTeapot)
+		w.Write(b)
+	})
+	var e events.LambdaFunctionURLRequest
+	e.RawPath, e.Body, e.IsBase64Encoded = "/push", base64.StdEncoding.EncodeToString([]byte("hi")), true
+	e.RequestContext.HTTP.Method = "POST"
+	r := serveLambda(context.Background(), mux, e)
+	if r.StatusCode != http.StatusTeapot || r.Body != "hi" {
+		t.Fatalf("got %d %q", r.StatusCode, r.Body)
 	}
 }

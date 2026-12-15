@@ -37,8 +37,8 @@ enum Config {
 
     static var seeds: [String] { pairings.map(\.url) }
 
-    /// The App Store subscription, signed by Apple (the app's Subscription sets it): sent with
-    /// push registrations, so agentd can show the push relay you've subscribed.
+    /// The app transaction Apple signed for this install (AppProof sets it): sent with push
+    /// registrations, so the push relay knows agentd's pushes are for the real app.
     nonisolated(unsafe) static var proof: String?
 
     static func pair(url: String, token: String) {

@@ -49,10 +49,9 @@ write("app/index.html", "Handy on the App Store",
       f'<meta http-equiv="refresh" content="0; url={APP_STORE}"><p><a href="{APP_STORE}">App Store</a></p>')
 
 shutil.copy(os.path.join(ROOT, "agentd", "install.sh"), os.path.join(OUT, "install"))
-shutil.copytree(os.path.join(ROOT, "docs", "images"), os.path.join(OUT, "images"), dirs_exist_ok=True)
+if os.path.isdir(os.path.join(ROOT, "docs", "images")):
+    shutil.copytree(os.path.join(ROOT, "docs", "images"), os.path.join(OUT, "images"), dirs_exist_ok=True)
 for f in ("icon.png", "social.png", "mark.svg"):
     shutil.copy(os.path.join(ROOT, "branding", f), os.path.join(OUT, f))
 shutil.copy(os.path.join(ROOT, "site", "style.css"), os.path.join(OUT, "style.css"))
-# Cloudflare static assets: the installer is a shell script
-open(os.path.join(OUT, "_headers"), "w").write("/install\n  Content-Type: text/plain; charset=utf-8\n")
 print("built", OUT)

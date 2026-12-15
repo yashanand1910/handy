@@ -4,7 +4,6 @@ import SwiftUI
 struct HandyApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var store = Store()
-    @State private var subscription = Subscription.shared
     @State private var whatsNew: [Release]?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "auto" // auto | light | dark, from Settings
@@ -37,19 +36,13 @@ struct HandyApp: App {
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 case "welcome":
                     WelcomeView()
-                case "paywall":
-                    PaywallView()
                 default:
                     if Demo.screen != nil {
                         AgentsView()
                     } else if !store.paired {
                         WelcomeView()
                     } else {
-                        switch subscription.status {
-                        case .active: AgentsView()
-                        case .inactive: PaywallView()
-                        case .unknown: ProgressView()
-                        }
+                        AgentsView()
                     }
                 }
             }
@@ -58,7 +51,10 @@ struct HandyApp: App {
             }
             .environment(store)
             .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
-            .onAppear { delegate.store = store }
+            .onAppear {
+                delegate.store = store
+                AppProof.load()
+            }
             .onOpenURL { store.handle($0) }
             .sheet(isPresented: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) {
                 NavigationStack {

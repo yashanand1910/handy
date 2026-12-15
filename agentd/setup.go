@@ -62,7 +62,7 @@ func (d *daemon) setup() Setup {
 		"agentd install-hooks")
 	add("jump", "Jump into a session's terminal", "Jump in opens a session in tmux; install tmux.", "")
 	add("push", "Notifications and Live Activities",
-		"Alerts when a session finishes or needs you. Needs a Handy subscription: open Settings in the app.", "")
+		"Alerts when a session finishes or needs you: open Handy once (with notifications allowed) so it can register.", "")
 	add("github", "Start sessions in your GitHub repos",
 		"New session lists and clones your repos with the GitHub CLI.", "gh auth login")
 	add("machines", "See all your machines",

@@ -10,8 +10,8 @@ open Handy.xcodeproj
 ```
 
 Change the bundle identifiers in `project.yml` (`dev.yashanand.handy*`) to your own, and the
-keychain group follows your team. Builds from Xcode and TestFlight don't ask for the
-subscription. For notifications, set up your own APNs key ([Notifications](notifications.md)).
+keychain group follows your team. For notifications, set up your own APNs key
+([Notifications](notifications.md)).
 
 If you distribute your build, give it another name and icon ([TRADEMARK.md](https://github.com/yashanand1910/handy/blob/main/TRADEMARK.md))
 and publish your source, as the AGPL requires.

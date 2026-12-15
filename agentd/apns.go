@@ -134,8 +134,8 @@ type pushState struct {
 	// Kept across restarts, so the Live Activity still lists what you haven't read
 	Unseen map[string]string `json:"unseen,omitempty"` // daemon.unseen
 	Read   map[string]string `json:"read,omitempty"`   // daemon.read
-	// The App Store app's subscription (a signed StoreKit transaction): what the push relay
-	// asks for, when there's no APNs key here
+	// The App Store app's app transaction (signed by Apple): what the push relay asks for,
+	// when there's no APNs key here
 	Proof string `json:"proof,omitempty"`
 }
 
@@ -755,14 +755,14 @@ func (c *apnsClient) sendAs(kind, device string, payload any, urgent bool) error
 	return fmt.Errorf("%s: %s", resp.Status, msg)
 }
 
-// relayProof is the app's latest subscription proof (pushState.Proof), read when sending.
+// relayProof is the app's latest app-transaction proof (pushState.Proof), read when sending.
 var relayProof atomic.Value
 
 // sendRelay hands a push to Handy's relay, which holds the App Store app's APNs key. It
-// forwards to Apple for an active subscription (proof: a StoreKit transaction Apple signed).
+// forwards to Apple only for the real app (proof: the app transaction Apple signed).
 func (c *apnsClient) sendRelay(kind, device string, payload any, urgent bool) error {
 	proof, _ := relayProof.Load().(string)
-	if proof == "" { // the app hasn't subscribed (or hasn't said): nothing can be sent
+	if proof == "" { // no app has registered with its proof yet: nothing can be sent
 		return nil
 	}
 	body, _ := json.Marshal(map[string]any{"device": device, "kind": kind, "urgent": urgent,

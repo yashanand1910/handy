@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -10,6 +14,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambda"
 	"log"
 	"math/big"
 	"net/http"
@@ -20,21 +26,19 @@ import (
 )
 
 // The push relay (`agentd relay`): holds the App Store app's APNs key, so agentd on anyone's
-// machine can notify the official app without a key of its own. It forwards a push only
-// with proof of an active subscription: a StoreKit transaction (JWS) that Apple signed,
-// checked against Apple's root certificate. It keeps nothing and logs no content.
+// machine can notify the official app without a key of its own. It forwards a push only for
+// the real app: with the app transaction (JWS) Apple signed for that install, checked against
+// Apple's root certificate. It keeps nothing and logs no content.
 //
-// Env: APNS_KEY (the .p8's PEM), APNS_KEY_ID, APNS_TEAM_ID. Listens on -addr (default :8080).
+// Env: APNS_KEY (the .p8's PEM), APNS_KEY_ID, APNS_TEAM_ID. Listens on -addr (default :8080),
+// or, on AWS Lambda (the binary as `bootstrap`, behind a function URL), serves its events.
 
 //go:embed apple-root-g3.pem
 var appleRootPEM []byte
 
 var hexToken = regexp.MustCompile(`^[0-9a-f]{64,400}$`)
 
-const (
-	relayBundle  = "dev.yashanand.handy"
-	relayProduct = "dev.yashanand.handy.monthly"
-)
+const relayBundle = "dev.yashanand.handy"
 
 func runRelay(args []string) error {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
@@ -70,7 +74,7 @@ func runRelay(args []string) error {
 			return
 		}
 		if err := checkProof(req.Proof, roots, time.Now()); err != nil {
-			http.Error(w, "no active subscription: "+err.Error(), http.StatusPaymentRequired)
+			http.Error(w, "not the Handy app: "+err.Error(), http.StatusForbidden)
 			return
 		}
 		switch err := apns.sendAs(req.Kind, req.Device, req.Payload, req.Urgent); {
@@ -83,6 +87,12 @@ func runRelay(args []string) error {
 			http.Error(w, "apns failed", http.StatusBadGateway)
 		}
 	})
+	if os.Getenv("AWS_LAMBDA_RUNTIME_API") != "" {
+		lambda.Start(func(ctx context.Context, e events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
+			return serveLambda(ctx, mux, e), nil
+		})
+		return nil
+	}
 	log.Printf("push relay on %s", *addr)
 	return http.ListenAndServe(*addr, mux)
 }
@@ -116,8 +126,8 @@ func pemBlock(b []byte) []byte {
 	return out
 }
 
-// checkProof verifies a StoreKit signed transaction: its x5c chain up to Apple's root, its
-// ES256 signature, and that it's a current Handy subscription.
+// checkProof verifies a StoreKit app transaction: its x5c chain up to Apple's root, its ES256
+// signature, and that it's Handy's (from the App Store or TestFlight).
 func checkProof(jws string, roots *x509.CertPool, now time.Time) error {
 	parts := strings.Split(jws, ".")
 	if len(parts) != 3 {
@@ -170,21 +180,33 @@ func checkProof(jws string, roots *x509.CertPool, now time.Time) error {
 		return err
 	}
 	var t struct {
-		BundleID       string `json:"bundleId"`
-		ProductID      string `json:"productId"`
-		ExpiresDate    int64  `json:"expiresDate"` // ms
-		RevocationDate int64  `json:"revocationDate"`
+		BundleID    string `json:"bundleId"`
+		ReceiptType string `json:"receiptType"`
 	}
 	if err := json.Unmarshal(pb, &t); err != nil {
 		return err
 	}
-	switch {
-	case t.BundleID != relayBundle || t.ProductID != relayProduct:
-		return errors.New("not Handy's subscription")
-	case t.RevocationDate != 0:
-		return errors.New("refunded")
-	case time.UnixMilli(t.ExpiresDate).Add(24 * time.Hour).Before(now): // a day's grace for renewals
-		return errors.New("expired: open Handy to refresh it")
+	if t.BundleID != relayBundle || (t.ReceiptType != "Production" && t.ReceiptType != "Sandbox") {
+		return errors.New("not Handy from the App Store or TestFlight")
 	}
 	return nil
+}
+
+// serveLambda runs a function URL request through the relay's handler.
+func serveLambda(ctx context.Context, h http.Handler, e events.LambdaFunctionURLRequest) events.LambdaFunctionURLResponse {
+	body := []byte(e.Body)
+	if e.IsBase64Encoded {
+		body, _ = base64.StdEncoding.DecodeString(e.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, e.RequestContext.HTTP.Method, e.RawPath, bytes.NewReader(body))
+	if err != nil {
+		return events.LambdaFunctionURLResponse{StatusCode: http.StatusBadRequest}
+	}
+	for k, v := range e.Headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return events.LambdaFunctionURLResponse{StatusCode: rec.Code, Body: rec.Body.String(),
+		Headers: map[string]string{"Content-Type": rec.Header().Get("Content-Type")}}
 }

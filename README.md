@@ -75,11 +75,11 @@ full guide is at [handy.yashanand.dev/docs](https://handy.yashanand.dev/docs/).
 Anything a machine is missing (tmux for Jump in, the GitHub CLI for cloning, more machines)
 shows up as a suggestion in the app and in `:checkhealth handy`, with the command that fixes it.
 
-## Pricing
+## Free
 
-The App Store app is $3.99 a month after a free week; that pays for the push relay and its
-upkeep. agentd and handy.nvim are free, and the whole app is open source: you can build it
-yourself with your own Apple developer account (see [Building](docs/building.md)).
+Handy is free on the App Store, with no account, ads or tracking. Everything is open
+source: you can also build the app yourself with your own Apple developer account (see
+[Building](docs/building.md)).
 
 ## Docs
 

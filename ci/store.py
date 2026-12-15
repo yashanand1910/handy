@@ -1,7 +1,7 @@
-"""Sets up Handy on the App Store through the App Store Connect API, idempotently: the
-subscription ($3.99 a month in the US, Apple's equalized prices elsewhere, a free week),
-the listing (name, subtitle, description, keywords, URLs, category) and its screenshots.
-Run by the store workflow; steps: subscription, listing, screenshots (default: all).
+"""Sets up Handy on the App Store through the App Store Connect API, idempotently: the price
+(free), the listing (subtitle, description, keywords, URLs, category, review notes) and its
+screenshots. Run by the store workflow; steps: listing, screenshots (default: both), and
+unsubscribe (once: removes the subscription from before Handy went free).
 Things the API can't do (App Privacy, the Paid Apps Agreement) are printed at the end."""
 import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -9,7 +9,6 @@ import jwt
 
 KEY = open(os.environ["KEY_PATH"]).read()
 BUNDLE = "dev.yashanand.handy"
-PRODUCT = "dev.yashanand.handy.monthly"
 HERE = os.path.dirname(os.path.abspath(__file__))
 LISTING = json.load(open(os.path.join(HERE, "..", "store", "listing.json")))
 todo = []
@@ -59,57 +58,28 @@ APP = app["id"]
 print("app", APP, app["attributes"]["name"])
 
 
-def subscription():
-    groups = get_all(f"/v1/apps/{APP}/subscriptionGroups")
-    group = next((g for g in groups if g["attributes"]["referenceName"] == "Handy"), None)
-    if not group:
-        group = create("subscriptionGroups", {"referenceName": "Handy"}, app=ref("apps", APP))
-        create("subscriptionGroupLocalizations", {"name": "Handy", "locale": "en-US"},
-               subscriptionGroup=ref("subscriptionGroups", group["id"]))
-        print("created group")
-    subs = get_all(f"/v1/subscriptionGroups/{group['id']}/subscriptions")
-    sub = next((s for s in subs if s["attributes"]["productId"] == PRODUCT), None)
-    if not sub:
-        sub = create("subscriptions", {"name": "Handy monthly", "productId": PRODUCT, "subscriptionPeriod": "ONE_MONTH",
-                                       "familySharable": False, "groupLevel": 1,
-                                       "reviewNote": LISTING["subscription"]["reviewNote"]},
-                     group=ref("subscriptionGroups", group["id"]))
-        create("subscriptionLocalizations", {"name": "Handy", "locale": "en-US",
-                                             "description": LISTING["subscription"]["description"]},
-               subscription=ref("subscriptions", sub["id"]))
-        print("created subscription", sub["id"])
-    SUB = sub["id"]
+def unsubscribe():
+    """Handy is free: removes the subscription set up before that was decided (never submitted)."""
+    for g in get_all(f"/v1/apps/{APP}/subscriptionGroups"):
+        for sub in get_all(f"/v1/subscriptionGroups/{g['id']}/subscriptions"):
+            call("DELETE", f"/v1/subscriptions/{sub['id']}")
+            print("deleted subscription", sub["attributes"]["productId"])
+        call("DELETE", f"/v1/subscriptionGroups/{g['id']}")
+        print("deleted group", g["attributes"]["referenceName"])
 
-    territories = [t["id"] for t in get_all("/v1/territories")]
-    if not call("GET", f"/v1/subscriptions/{SUB}/subscriptionAvailability").get("data"):
-        create("subscriptionAvailabilities", {"availableInNewTerritories": True},
-               subscription=ref("subscriptions", SUB), availableTerritories=[ref("territories", t) for t in territories])
-        print("available everywhere")
 
-    # Price: $3.99 in the US, and Apple's equalized price in every other territory
-    if not get_all(f"/v1/subscriptions/{SUB}/prices"):
-        points = get_all(f"/v1/subscriptions/{SUB}/pricePoints", **{"filter[territory]": "USA"})
-        us = next(p for p in points if p["attributes"]["customerPrice"] == "3.99")
-        eq = get_all(f"/v1/subscriptionPricePoints/{us['id']}/equalizations")
-        for p in [us] + eq:
-            create("subscriptionPrices", {"preserveCurrentPrice": False},
-                   subscription=ref("subscriptions", SUB), subscriptionPricePoint=ref("subscriptionPricePoints", p["id"]))
-        print(f"prices set in {1 + len(eq)} territories")
-
-    # The first week free, in every territory
-    have = {o["relationships"]["territory"]["data"]["id"] for o in
-            get_all(f"/v1/subscriptions/{SUB}/introductoryOffers", include="territory")
-            if o.get("relationships", {}).get("territory", {}).get("data")}
-    for t in territories:
-        if t not in have:
-            create("subscriptionIntroductoryOffers", {"duration": "ONE_WEEK", "offerMode": "FREE_TRIAL", "numberOfPeriods": 1},
-                   subscription=ref("subscriptions", SUB), territory=ref("territories", t))
-    print("free week offered")
-
-    shot = os.path.join(HERE, "..", "store", "review-paywall.png")
-    if os.path.exists(shot) and not call("GET", f"/v1/subscriptions/{SUB}/appStoreReviewScreenshot").get("data"):
-        upload("subscriptionAppStoreReviewScreenshots", shot, subscription=ref("subscriptions", SUB))
-        print("review screenshot uploaded")
+def free():
+    """The app's price: free, everywhere."""
+    points = get_all(f"/v1/apps/{APP}/appPricePoints", **{"filter[territory]": "USA"})
+    zero = next(p for p in points if p["attributes"]["customerPrice"] in ("0", "0.0", "0.00"))
+    call("POST", "/v1/appPriceSchedules", {
+        "data": {"type": "appPriceSchedules", "relationships": {
+            "app": {"data": ref("apps", APP)},
+            "baseTerritory": {"data": ref("territories", "USA")},
+            "manualPrices": {"data": [{"type": "appPrices", "id": "${price}"}]}}},
+        "included": [{"type": "appPrices", "id": "${price}", "attributes": {"startDate": None},
+                      "relationships": {"appPricePoint": {"data": ref("appPricePoints", zero["id"])}}}]})
+    print("price: free")
 
 
 def upload(kind, path, **rels):
@@ -136,6 +106,7 @@ def version():
 
 
 def listing():
+    free()
     info = get_all(f"/v1/apps/{APP}/appInfos")[0]
     call("PATCH", f"/v1/appInfos/{info['id']}", {"data": {"type": "appInfos", "id": info["id"], "relationships": {
         "primaryCategory": {"data": ref("appCategories", "DEVELOPER_TOOLS")},
@@ -186,9 +157,9 @@ def screenshots():
         print(f"{display}: {len(files)} screenshots")
 
 
-steps = sys.argv[1:] or ["subscription", "listing", "screenshots"]
+steps = sys.argv[1:] or ["listing", "screenshots"]
 for step in steps:
     print(f"== {step}", flush=True)
-    {"subscription": subscription, "listing": listing, "screenshots": screenshots}[step]()
-print("\nStill by hand in App Store Connect: the Paid Apps Agreement (Business), App Privacy "
-      "(Data Not Collected), the age rating questionnaire, then Add for Review.")
+    {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots}[step]()
+print("\nStill by hand in App Store Connect: App Privacy (Data Not Collected), the age rating "
+      "questionnaire, then Add for Review.")
