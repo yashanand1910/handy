@@ -1,2 +1,1 @@
-- **Closer model suggestions:** the picker starts with models closest in overall Intelligence, without repeating older versions of the same family.
-- **ChatGPT usage:** see tokens used in Handy today and over the last seven days, with a link to ChatGPT for plan and app limits.
+- **Link badges stay put:** the count and status on the chat's link bubbles no longer vanish or flip behind the bubble when it bounces on hover or tap

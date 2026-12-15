@@ -66,6 +66,16 @@ struct LinkRail: View {
                     .animation(.smooth(duration: 0.35), value: stacks.map(\.count))
                 }
             }
+            .overlayPreferenceValue(BadgeKey.self) { badges in
+                GeometryReader { proxy in
+                    ForEach(badges, id: \.site) { badge in
+                        let r = proxy[badge.bounds]
+                        BadgeView(badge: badge).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+                            .transition(.scale(0.6).combined(with: .opacity))
+                    }
+                }
+                .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .padding(.top, gutter)
@@ -158,30 +168,8 @@ private struct StackButton: View {
             Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = main }
             ShareLink(item: main)
         } label: {
-            // The dot and count are the label's, so they draw over the glass (put on the
-            // button, the glass covered them)
             Favicon(host: main.host() ?? "", size: 22)
                 .frame(width: 44, height: 44)
-                .overlay(alignment: .bottomTrailing) {
-                    if let dot {
-                        Circle().fill(dot).frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
-                            .offset(x: 1, y: 1)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if stack.count > 1 {
-                        Text("\(stack.count)").font(.system(size: 10, weight: .bold)).monospacedDigit()
-                            .foregroundStyle(.white)
-                            .frame(minWidth: 16, minHeight: 16)
-                            .background(Color(.systemGray), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
-                            .offset(x: 3, y: -3)
-                            .contentTransition(.numericText())
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
                 .contentShape(Circle())
         } primaryAction: {
             openURL(main)
@@ -189,8 +177,9 @@ private struct StackButton: View {
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Circle())
-        .animation(.smooth(duration: 0.35), value: dot)
-        .animation(.smooth(duration: 0.35), value: stack.count)
+        .anchorPreference(key: BadgeKey.self, value: .bounds) {
+            [Badge(site: LinkCache.site(main) ?? "", bounds: $0, dot: dot, count: stack.count)]
+        }
         .animation(.smooth(duration: 0.35), value: main)
         .accessibilityLabel(info?.title ?? main.host() ?? "Link")
         .accessibilityHint(stack.count > 1 ? "Touch and hold for \(stack.count - 1) more" : "")
@@ -212,5 +201,49 @@ private struct StackButton: View {
                 try? await Task.sleep(for: .seconds(61))
             }
         }
+    }
+}
+
+/// A stack's dot and count, drawn over the rail from outside its glass container: on the
+/// button (or in its label) the glass's hover and press bounce covered them, or clipped them
+/// and flipped them behind it until it settled
+private struct Badge {
+    let site: String
+    let bounds: Anchor<CGRect>
+    let dot: Color?
+    let count: Int
+}
+
+private struct BadgeKey: PreferenceKey {
+    static let defaultValue: [Badge] = []
+    static func reduce(value: inout [Badge], nextValue: () -> [Badge]) { value += nextValue() }
+}
+
+private struct BadgeView: View {
+    let badge: Badge
+
+    var body: some View {
+        ZStack {
+            if let dot = badge.dot {
+                Circle().fill(dot).frame(width: 10, height: 10)
+                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                    .offset(x: 1, y: 1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .transition(.scale.combined(with: .opacity))
+            }
+            if badge.count > 1 {
+                Text("\(badge.count)").font(.system(size: 10, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 16, minHeight: 16)
+                    .background(Color(.systemGray), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                    .offset(x: 3, y: -3)
+                    .contentTransition(.numericText())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: badge.dot)
+        .animation(.smooth(duration: 0.35), value: badge.count)
     }
 }
