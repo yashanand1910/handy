@@ -1,1 +1,1 @@
-- **Send without opening the reply box:** when the box is folded away and your picked answers (or a draft) make a reply, its Send button stays beside it, so one tap sends
+- **New icon:** a terminal prompt in a speech bubble, in the same slate and cream; it also has dark and tinted versions for the Home Screen

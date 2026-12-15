@@ -1,6 +1,7 @@
 name: build
 on:
   push:
+    branches-ignore: [cla-signatures] # the CLA bot's signatures, not code
   workflow_dispatch:
 
 # A push to main ships: ios, then release, about 6 minutes in all. Screenshots and gesture
