@@ -1,4 +1,4 @@
-module github.com/yashanand1910/dotfiles/agentd
+module github.com/yashanand1910/handy/agentd
 
 go 1.27.3
 
