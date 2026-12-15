@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "Steps: listing, screenshots, build:NUMBER (attach only), status. Default: listing screenshots."
+        description: "Steps: capture (preview only), listing, screenshots, build:NUMBER (attach only), status. Default: listing screenshots."
         required: false
         default: ""
 
@@ -13,6 +13,30 @@ permissions:
   contents: read
 
 jobs:
+  capture:
+    if: inputs.steps == 'capture'
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iphone
+            pattern: '^iPhone [0-9]+ Pro Max$'
+          - device: ipad
+            pattern: '^iPad Pro 13-inch'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen && python3 store/capture/prepare.py && BUILD_NUMBER=1 xcodegen
+      - run: bash store/capture/shoot.sh '${{ matrix.pattern }}'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: captures-${{ matrix.device }}
+          path: captures/*.png
+          if-no-files-found: error
+
   shots:
     if: inputs.steps == '' || contains(inputs.steps, 'screenshots')
     runs-on: macos-26
@@ -56,7 +80,7 @@ jobs:
 
   asc:
     needs: shots
-    if: ${{ !cancelled() && (needs.shots.result == 'success' || needs.shots.result == 'skipped') }}
+    if: ${{ inputs.steps != 'capture' && !cancelled() && (needs.shots.result == 'success' || needs.shots.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
