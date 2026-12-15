@@ -1,10 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"net/http/httptest"
-
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -14,8 +10,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/aws/aws-lambda-go/events"
-	"github.com/aws/aws-lambda-go/lambda"
 	"log"
 	"math/big"
 	"net/http"

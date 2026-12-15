@@ -3,7 +3,6 @@ module github.com/yashanand1910/handy/agentd
 go 1.27.3
 
 require (
-	github.com/aws/aws-lambda-go v1.55.1
 	github.com/mdp/qrterminal/v3 v3.2.1
 	github.com/srwiley/oksvg v0.1.0
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592

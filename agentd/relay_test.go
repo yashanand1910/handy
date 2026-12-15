@@ -1,10 +1,6 @@
 package main
 
 import (
-	"context"
-	"io"
-	"net/http"
-
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,7 +9,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/aws/aws-lambda-go/events"
 	"math/big"
 	"strings"
 	"testing"
