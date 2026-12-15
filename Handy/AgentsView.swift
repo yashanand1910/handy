@@ -496,13 +496,19 @@ struct AgentRow: View {
                 Spacer()
                 // The status keeps its width and the name truncates: a long (bold, when unread)
                 // name used to squeeze the status until it wrapped and shifted the row
-                StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status, since: agent.since)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+                if let blocked = agent.blocked {
+                    BlockedStatus(blocked: blocked).lineLimit(1).layoutPriority(1)
+                } else {
+                    StatusText(status: agent.needsYou ? "waiting" : agent.inBackground ? "background" : agent.status, since: agent.since)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
             }
             HStack(spacing: 6) {
                 if agent.busy, let activity = agent.activity {
                     Text(activity).lineLimit(1)
+                } else if let blocked = agent.blocked {
+                    Text(blocked.reason).lineLimit(1) // why, and what happens next
                 } else if let asks = agent.asks {
                     Text(asks).lineLimit(1) // what it asks you
                 } else if agent.inBackground, let task = agent.background?.last {
@@ -544,6 +550,39 @@ struct PastRow: View {
             }
             .font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A blocked session's status: paused, with the time left until its limit resets (counting
+/// down by itself, drawn by the system); once it has reset, that it can go on.
+struct BlockedStatus: View {
+    let blocked: Blocked
+
+    var body: some View {
+        // Redrawn at the reset, so "Paused" turns into "Can resume" with nobody asking
+        TimelineView(.explicit([blocked.resets].compactMap { $0 })) { context in
+            let locked = blocked.locked(at: context.date)
+            HStack(spacing: 6) {
+                Image(systemName: locked ? TaskState.paused.symbol : "play.circle")
+                Text(locked ? "Paused" : "Can resume")
+                if locked, let resets = blocked.resets {
+                    Text(resets, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+                        .frame(maxWidth: 64, alignment: .trailing)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(locked ? TaskState.paused.color : TaskState.active.color)
+            .contentTransition(.interpolate)
+        }
+    }
+}
+
+extension Blocked {
+    /// What stopped it and what happens next, in a line: "Claude's 5-hour limit · continues by itself"
+    var reason: String {
+        guard locked() else { return message + " · reset" }
+        if resetsAt == nil { return message + " · switch model or retry" }
+        return message + (autoResume ? " · continues by itself" : " · auto-resume off")
     }
 }
 

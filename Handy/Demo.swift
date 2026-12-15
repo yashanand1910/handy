@@ -39,7 +39,29 @@ enum Demo {
         return a
     }
 
-    static func state(busy: Bool, last: String = "m6", background: Bool = false) -> HostState {
+    /// Claude's 5-hour limit stopped it: it goes on by itself in 1h 12m
+    static var paused: Blocked {
+        let now = Int(Date().timeIntervalSince1970)
+        return Blocked(kind: "limit", plan: "claude", window: "5-hour", message: "Claude's 5-hour limit",
+                       model: "claude-fable-5-2", at: now - 600, resetsAt: now + 4320, autoResume: true)
+    }
+
+    /// `-demo blocked`: the limit's error, as Claude Code ends the turn with it.
+    static let limitError = Message(id: "e1", role: "error", text: "API Error: Server is temporarily limiting requests (not your usage limit) · litellm.RateLimitError: AnthropicException - {\"type\":\"error\"}")
+
+    /// `-demo blocked`: the models to go on with now.
+    static let catalog = Catalog(models: [
+        .init(id: "claude-fable-5-2", name: "Claude Fable 5.2", lab: "Anthropic", site: nil, released: 1794253781, context: 1_000_000,
+              priceIn: 8, priceOut: 40, plan: "claude", open: nil, scores: ["intelligence": 65], variants: nil),
+        .init(id: "chatgpt/gpt-6.3-astra", name: "GPT-6.3 Astra", lab: "OpenAI", site: nil, released: 1796996550, context: 1_050_000,
+              priceIn: 8, priceOut: 40, plan: "chatgpt", open: nil, scores: ["intelligence": 64], variants: nil),
+        .init(id: "openrouter/google/gemini-4-neon", name: "Gemini 4 Neon", lab: "Google", site: nil, released: 1795006977, context: 1_048_576,
+              priceIn: 3, priceOut: 15, plan: "openrouter", open: nil, scores: ["intelligence": 62], variants: nil),
+        .init(id: "openrouter/google/gemini-4-carbon", name: "Gemini 4 Carbon", lab: "Google", site: nil, released: 1794326871, context: 1_048_576,
+              priceIn: 4, priceOut: 20, plan: "openrouter", open: nil, scores: ["intelligence": 60], variants: nil),
+    ], benches: [], alerts: nil, updated: Date().timeIntervalSince1970)
+
+    static func state(busy: Bool, last: String = "m6", background: Bool = false, blocked: Bool = false) -> HostState {
         let other = Agent(id: "s2", cwd: "/home/me/code/dotfiles", target: "dots:2.0", title: "Tidy tmux config",
                           attach: nil, status: "waiting", prompt: nil, activity: "Allow Bash: git push?",
                           done: 0, total: 0, queued: nil, failed: nil, last: "x9", todos: nil,
@@ -56,10 +78,17 @@ enum Demo {
                                 done: 0, total: 0, queued: nil, failed: nil, last: "z1", todos: nil,
                                 updated: Int(Date().timeIntervalSince1970) - 300, frontend: "terminal")
         waitingOnCI.background = ["Wait for CI build and screens job"]
-        var lead = agent(busy: busy, last: last)
+        var lead = agent(busy: busy, last: blocked ? limitError.id : last)
         if background { lead.background = ["Wait for CI build and screens job", "Watch the deploy"] }
+        if blocked { lead.blocked = paused }
+        // Claude's limit stopped it: paused, counting down to the reset
+        var limited = Agent(id: "s5", cwd: "/home/me/code/cedana/cedana", target: nil, title: "Propagator redesign",
+                            attach: nil, status: "idle", prompt: nil, activity: nil,
+                            done: 3, total: 7, queued: nil, failed: nil, last: "w1", todos: nil,
+                            updated: Int(Date().timeIntervalSince1970) - 900, frontend: "handy", model: "Opus 5.5")
+        limited.blocked = paused
         // Behind origin, with a change of its own: the pill's config glyph
-        return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking], windows: [],
+        return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking, limited], windows: [],
                          repos: ["/home/me/code/handy", "/home/me/code/dotfiles", "/home/me/code/cedana/cedana"],
                          config: ConfigStatus(behind: 3, ahead: 0, changed: 2, unapplied: false))
     }

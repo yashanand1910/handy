@@ -120,7 +120,48 @@ struct ChatView: View {
         return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
     }
     private var link: Reach { store.link(host) }
-    private var canSend: Bool { link == .online }
+    private var canSend: Bool { link == .online && !locked }
+
+    /// Now, as far as the lock goes: moved on at the reset, so the box unlocks by itself
+    @State private var now = Date()
+    /// The block (its time) you got past with Retry or another model, before agentd says so
+    @State private var unblocked: Int?
+    /// A plan's limit stopped it and hasn't reset: only Retry or another model sends
+    private var locked: Bool {
+        guard let b = agent?.blocked, unblocked != b.at else { return false }
+        return b.locked(at: now)
+    }
+
+    /// The models it can go on with now: the best of each other plan that has room (your plans
+    /// first: they cost nothing more), then the next best
+    private var alternatives: [Catalog.Entry] {
+        guard let b = agent?.blocked else { return [] }
+        let usage = UsageSummary(store.usage)
+        var full = Set(usage.plans.filter { $0.limitedSince != nil || ($0.balance ?? 1) <= 0 }.map(\.plan))
+        if usage.accounts.contains(where: { $0.limits.contains { $0.percent >= 99.5 && ($0.resets ?? .distantPast) > .now } }) {
+            full.insert("claude")
+        }
+        let open = (store.catalog?.models ?? []).filter { $0.plan != b.plan && !full.contains($0.plan) }
+        var out = ["claude", "chatgpt", "openrouter"].compactMap { plan in open.first { $0.plan == plan } }
+        for m in open where out.count < 4 && !out.contains(m) { out.append(m) }
+        return out.sorted { ($0.onPlan ? 0 : 1, open.firstIndex(of: $0) ?? 0) < ($1.onPlan ? 0 : 1, open.firstIndex(of: $1) ?? 0) }
+    }
+
+    /// Goes on past the block: on another model (switched first), or the same one (Retry).
+    private func continueBlocked(on model: String? = nil) async {
+        guard let b = agent?.blocked else { return }
+        if let model {
+            modelError = nil
+            await switchModel(model)
+            guard modelError == nil else { return }
+        }
+        withAnimation(motion) { unblocked = b.at }
+        send("Continue.")
+    }
+
+    private func setAutoResume(_ on: Bool) async {
+        do { try await API(host: host).setAutoResume(agentID, on) } catch { self.error = error.localizedDescription }
+    }
     private var title: String { agent?.name ?? route.title ?? "Session" }
     /// Claude's replies you haven't seen, for the pill.
     private var unseenReplies: [Message] { unseen.filter { $0.role == "assistant" } }
@@ -395,6 +436,9 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: $answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
+                      locked: locked, alternatives: alternatives,
+                      continueOn: { m in Task { await continueBlocked(on: m) } }, retry: { Task { await continueBlocked() } },
+                      autoResume: { on in Task { await setAutoResume(on) } }, allModels: { choosingModel = true },
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
                       permit: { c in Task { await permit(c) } })
@@ -445,8 +489,17 @@ struct ChatView: View {
         // Native title and floating glass buttons; the chat blurs away under them
         .sheet(item: $infoHost) { MachineInfoView(host: $0) }
         .modifier(ModelSwitching(choosing: $choosingModel, error: $modelError, current: currentModel ?? "default") { m in
-            Task { await switchModel(m) }
+            // Blocked: a model chosen here also gets it going again
+            Task { if locked { await continueBlocked(on: m) } else { await switchModel(m) } }
         })
+        // The lock lifts at the reset by itself (a second after, for the clocks to agree)
+        .task(id: agent?.blocked?.resetsAt) {
+            now = .now
+            if let r = agent?.blocked?.resets, r > .now {
+                try? await Task.sleep(for: .seconds(r.timeIntervalSinceNow + 1))
+                withAnimation(motion) { now = .now }
+            }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

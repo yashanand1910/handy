@@ -49,9 +49,12 @@ type Agent struct {
 	// Links: the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest
 	// mention first (see refs.go)
 	Links []string `json:"links,omitempty"`
+	// Blocked: its turn ended on a plan's limit and it waits for the reset (blocked.go)
+	Blocked *Blocked `json:"blocked,omitempty"`
 
-	pane   string // its tmux pane id, if any
-	pid    int
+	blockedID string // the error message it's blocked on
+	pane      string // its tmux pane id, if any
+	pid       int
 	// lastRole is who wrote the newest message (user or assistant)
 	lastRole string // the claude process
 }
@@ -98,10 +101,11 @@ type daemon struct {
 	lastMsg    map[string]string     // session id -> newest message at the last push tick
 	unseen     map[string]string     // sessions finished that you haven't read yet: id -> name
 	read       map[string]string     // session id -> the newest message you've read in the app
+	blocked    map[string]string     // session id -> the error it's blocked on, at the last push tick
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, read: map[string]string{}, hooks: map[string]*hookState{}}
+	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, read: map[string]string{}, hooks: map[string]*hookState{}, blocked: map[string]string{}}
 	d.loadPush()
 	d.loadQueue()
 	d.apns = loadAPNs()
@@ -360,6 +364,9 @@ func (d *daemon) scan() []Agent {
 			a.Activity = h.activity
 		}
 		if a.Status == "idle" {
+			if a.Blocked = blockedFor(id, a.ModelID, t, time.Now()); a.Blocked != nil {
+				a.blockedID = t.apiErr.id
+			}
 			a.Activity = ""
 			// Ended on a question for you (the chat's tap-to-answer choices): it needs you
 			// until you reply. Recent turns only, so a restart doesn't ask the model about old ones.

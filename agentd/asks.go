@@ -132,8 +132,10 @@ func asksFor(ctx context.Context, id, text string) []Question {
 	}
 	done, running := c.running[id]
 	// A model that can't be asked (no login, a rate limit) isn't asked again on every look:
-	// a minute later, then two, then not at all
-	if n := c.tries[id]; !running && n > 0 && (n >= 3 || time.Since(c.failed[id]) < time.Duration(n)*time.Minute) {
+	// a minute later, then two... then every 10 minutes. Never given up on: a limit that
+	// resets brings the choices back (they went for good after 3 tries, so a question asked
+	// while Claude's limit was used up never needed you)
+	if n := c.tries[id]; !running && n > 0 && time.Since(c.failed[id]) < time.Duration(min(n, 10))*time.Minute {
 		c.Unlock()
 		return nil
 	}
@@ -248,30 +250,40 @@ func tidyAsks(text string, raw []Question) []Question {
 	return questions
 }
 
-// extractAsks asks a small, fast model (Haiku, through Claude Code's print mode) for the
-// choices. It runs with no tools, no settings (so no hooks: it never shows up as a session)
-// and nothing saved to disk. The message is data on stdin, never part of the instructions.
-// ok is false when the model couldn't be asked.
+// extractAsks asks a small, fast model (quickModels: Haiku, else a cheap one on OpenRouter)
+// for the choices. It runs with no tools, no settings (so no hooks: it never shows up as a
+// session) and nothing saved to disk. The message is data on stdin, never part of the
+// instructions. ok is false when no model could be asked.
 func extractAsks(text string) (questions []Question, ok bool) {
+	for _, model := range quickModels() {
+		if q, ok := extractWith(model, text); ok {
+			return q, true
+		}
+	}
+	return nil, false
+}
+
+func extractWith(model, text string) ([]Question, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, claudeBin(), "-p", "--model", "haiku", "--tools", "", "--setting-sources", "",
+	cmd := exec.CommandContext(ctx, claudeBin(), "-p", "--model", model, "--tools", "", "--setting-sources", "",
 		"--no-session-persistence", "--system-prompt", asksPrompt, "--json-schema", asksSchema, "--output-format", "json")
 	cmd.Dir = os.TempDir()
 	cmd.Env = zshEnv("CLAUDE_CODE_OAUTH_TOKEN") // the long-lived login, where there's no other
-	cmd.Stdin = strings.NewReader(numbered(text))
-	out, err := cmd.Output()
-	if err != nil {
-		log.Printf("asks: %v", err)
-		return nil, false
+	if model != "haiku" {
+		cmd.Env = append(cmd.Env, gatewayEnv()...) // another lab's model: through the gateway
 	}
+	cmd.Stdin = strings.NewReader(numbered(text))
+	out, err := cmd.Output() // a failure still prints its JSON, with the reason
 	var res struct {
-		Output *struct {
+		IsError bool   `json:"is_error"`
+		Result  string `json:"result"`
+		Output  *struct {
 			Questions []Question `json:"questions"`
 		} `json:"structured_output"`
 	}
-	if err := json.Unmarshal(out, &res); err != nil || res.Output == nil { // no answer isn't "asks nothing"
-		log.Printf("asks: no answer from the model: %v", err)
+	if jerr := json.Unmarshal(out, &res); jerr != nil || res.IsError || res.Output == nil { // no answer isn't "asks nothing"
+		log.Printf("asks: %s: %v %s", model, err, firstLine(res.Result))
 		return nil, false
 	}
 	return tidyAsks(text, res.Output.Questions), true

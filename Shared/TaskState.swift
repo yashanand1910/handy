@@ -2,9 +2,9 @@ import SwiftUI
 
 /// One colour rule for every task-like thing (tool steps, todos, sessions, the Live
 /// Activity): active is the accent colour, done is grey (with a green tick), not started is
-/// plain, needs you is orange.
+/// plain, needs you is orange, paused (a plan's limit) is red.
 enum TaskState {
-    case pending, active, done, attention
+    case pending, active, done, attention, paused
 
     init(_ status: String) {
         switch status {
@@ -21,6 +21,7 @@ enum TaskState {
         case .active: .accentColor
         case .done: .secondary
         case .attention: .orange
+        case .paused: .red
         }
     }
 
@@ -31,6 +32,7 @@ enum TaskState {
         case .active: .accentColor
         case .done: .green
         case .attention: .orange
+        case .paused: .red
         }
     }
 
@@ -40,6 +42,7 @@ enum TaskState {
         case .active: "circle.dotted.circle"
         case .done: "checkmark.circle.fill"
         case .attention: "hand.raised.fill"
+        case .paused: "pause.circle.fill"
         }
     }
 }

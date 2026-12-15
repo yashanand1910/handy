@@ -37,6 +37,36 @@ type transcript struct {
 	mod                          time.Time
 	turnStart                    time.Time // when the latest turn began: your message, or what woke it
 	refs                         []string  // what it mentions that has a status (see refs.go), newest first; "+" before what you mentioned
+	// apiErr: the turn ended on an API error (a usage limit, a 429, no credit) with nothing
+	// since but more errors; nil once a reply or a message from you follows it
+	apiErr *apiError
+}
+
+// apiError is the error Claude Code ended a turn with, after its own retries: it writes it as
+// a reply of its own ("<synthetic>", isApiErrorMessage).
+type apiError struct {
+	id     string // its message id
+	kind   string // limit (a usage or rate limit) | credit (OpenRouter's ran out) | "" (any other error)
+	model  string // the model that refused
+	at     time.Time
+	status int
+}
+
+// The gateway names the model that failed: "model group 'claude-opus-5-5' failed"
+var failedModel = regexp.MustCompile(`model group '([^']+)'`)
+
+// classify says which errors only waiting (or another model) gets past.
+func (e *apiError) classify(code, text string) {
+	switch {
+	case e.status == 402 || strings.Contains(text, "credits"):
+		e.kind = "credit"
+	case code == "rate_limit" || e.status == 429 || strings.Contains(text, chatgptLimitCode) ||
+		strings.Contains(text, "usage limit") || strings.Contains(text, "session limit"):
+		e.kind = "limit"
+	}
+	if m := failedModel.FindStringSubmatch(text); m != nil {
+		e.model = m[1]
+	}
 }
 
 type entry struct {
@@ -50,7 +80,11 @@ type entry struct {
 	CustomTitle string    `json:"customTitle"`
 	LastPrompt  string    `json:"lastPrompt"`
 	Timestamp   time.Time `json:"timestamp"`
-	Message     struct {
+	IsAPIError  bool      `json:"isApiErrorMessage"`
+	// The error's code on an API error reply ("rate_limit"); an object on other lines, hence raw
+	ErrorCode json.RawMessage `json:"error"`
+	APIStatus int             `json:"apiErrorStatus"`
+	Message   struct {
 		Content    json.RawMessage `json:"content"`
 		StopReason string          `json:"stop_reason"`
 		Model      string          `json:"model"`
@@ -321,9 +355,18 @@ func (p *parser) feed(r *bufio.Reader) {
 							t.messages = append(t.messages, Message{id, "user", b.Text, at})
 							p.mention(b.Text, false, true)
 							t.unanswered = true
+							t.apiErr = nil // you asked again: whatever stopped it is up to this turn
 							if t.prompt == "" {
 								t.prompt = b.Text
 							}
+						case e.Type == "assistant" && b.Type == "text" && e.IsAPIError:
+							// Claude Code's own line, not Claude's: the app shows it as an error
+							t.messages = append(t.messages, Message{id, "error", b.Text, at})
+							var code string
+							json.Unmarshal(e.ErrorCode, &code)
+							ae := &apiError{id: id, model: t.modelID, at: e.Timestamp, status: e.APIStatus}
+							ae.classify(code, b.Text)
+							t.apiErr = ae
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
 							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
 							// Not mentioned: Claude names tickets as examples, in reports and
@@ -415,9 +458,12 @@ func (p *parser) feed(r *bufio.Reader) {
 					if e.Type == "assistant" {
 						if m := e.Message.Model; m != "" && !strings.HasPrefix(m, "<") { // not "<synthetic>"
 							t.model, t.modelID = modelName(m), m
+							t.apiErr = nil // a real reply: it got through
 						}
 						t.unanswered = false
-						t.midTurn = e.Message.StopReason != "end_turn"
+						// An API error ends the turn, though it says stop_sequence: read as
+						// mid-turn, it held every reply in the queue for good
+						t.midTurn = e.Message.StopReason != "end_turn" && !e.IsAPIError
 					}
 				}
 			}

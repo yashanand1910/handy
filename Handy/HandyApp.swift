@@ -33,7 +33,7 @@ struct HandyApp: App {
                     MachineInfoView(host: Demo.host)
                 case "settings":
                     SettingsView()
-                case "chat", "busy", "background", "live", "slow", "first", "reply", "asks":
+                case "chat", "busy", "background", "live", "slow", "first", "reply", "asks", "blocked":
                     NavigationStack { ChatView(route: Route(host: Demo.host, id: "s1")) }
                 case "welcome":
                     WelcomeView()

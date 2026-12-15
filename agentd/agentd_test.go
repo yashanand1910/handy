@@ -344,3 +344,87 @@ func TestUnpatch(t *testing.T) {
 		t.Fatal("unpatch of an unrelated file should fail")
 	}
 }
+
+// A turn Claude Code ended on an API error (its own "<synthetic>" reply, stop_sequence) is
+// over: replies go out (they were held as mid-turn for good), and the session is blocked on
+// the plan that refused it until it switches to another plan's model.
+func TestBlockedOnLimit(t *testing.T) {
+	claude := `{"type":"user","message":{"content":"keep going"}}
+{"type":"assistant","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}
+{"type":"assistant","uuid":"e1","timestamp":"2026-12-15T02:08:26Z","isApiErrorMessage":true,"error":"rate_limit","apiErrorStatus":429,"message":{"model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: Server is temporarily limiting requests (not your usage limit) · litellm.RateLimitError\n\nLiteLLM: model group 'claude-opus-5-5' failed with the error above."}]}}
+`
+	tr := parseTranscript(bufio.NewReader(strings.NewReader(claude)))
+	if tr.midTurn || !answered(tr, time.Now()) {
+		t.Fatalf("an API error left the turn open: replies would be held")
+	}
+	if tr.apiErr == nil || tr.apiErr.kind != "limit" || tr.apiErr.model != "claude-opus-5-5" || tr.apiErr.id != "e1/0" {
+		t.Fatalf("apiErr %+v", tr.apiErr)
+	}
+	if last := tr.messages[len(tr.messages)-1]; last.Role != "error" {
+		t.Fatalf("the error shows as %q", last.Role)
+	}
+	if tr.model != "Opus 5.5" {
+		t.Fatalf("model %q: the synthetic reply took its place", tr.model)
+	}
+	if b := blockedFor("s", "claude-opus-5-5", tr, time.Now()); b == nil || b.Plan != "claude" {
+		t.Fatalf("not blocked: %+v", b)
+	}
+	if b := blockedFor("s", "chatgpt/gpt-6.3-astra", tr, time.Now()); b != nil {
+		t.Fatalf("switched to ChatGPT, still blocked: %+v", b)
+	}
+
+	chatgpt := `{"type":"assistant","uuid":"e2","timestamp":"2026-12-15T02:08:26Z","isApiErrorMessage":true,"error":"server_error","apiErrorStatus":502,"message":{"model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: 502 ... \"code\":\"subscription_sharing_usage_limit_exceeded\"}}\n\nLiteLLM: model group 'chatgpt/gpt-6.3-astra' failed"}]}}
+`
+	tr = parseTranscript(bufio.NewReader(strings.NewReader(chatgpt)))
+	b := blockedFor("s", "chatgpt/gpt-6.3-astra", tr, time.Now())
+	if b == nil || b.Plan != "chatgpt" || b.ResetsAt != 0 || b.AutoResume || b.locked(time.Now()) {
+		t.Fatalf("ChatGPT: %+v", b)
+	}
+
+	// A reply that gets through, or a message from you, ends the block
+	tr = parseTranscript(bufio.NewReader(strings.NewReader(claude + `{"type":"user","message":{"content":"Continue."}}
+`)))
+	if tr.apiErr != nil {
+		t.Fatalf("still blocked after your message")
+	}
+	// Other errors (a bad request, auth) don't block
+	tr = parseTranscript(bufio.NewReader(strings.NewReader(`{"type":"assistant","uuid":"e3","isApiErrorMessage":true,"error":"unknown","apiErrorStatus":400,"message":{"model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: 400 no healthy deployments"}]}}
+`)))
+	if blockedFor("s", "", tr, time.Now()) != nil || tr.midTurn {
+		t.Fatalf("a 400 blocked it, or left the turn open")
+	}
+}
+
+// Claude's 5-hour limit, read from the plan's limits: the session waits until it resets.
+func TestBlockedUntilReset(t *testing.T) {
+	now := time.Now()
+	usageCache.Lock()
+	usageCache.limits, usageCache.at, usageCache.tried = []UsageLimit{
+		{"5-hour", 100, "critical", now.Add(30 * time.Minute)},
+		{"Week", 20, "normal", now.Add(5 * 24 * time.Hour)},
+		{"Week · Fable", 100, "critical", now.Add(2 * 24 * time.Hour)},
+	}, now, now
+	usageCache.Unlock()
+	resumes = &resumeState{loaded: true, Off: map[string]bool{"off": true}, Armed: map[string]string{}, Done: map[string]bool{}}
+	tr := transcript{apiErr: &apiError{id: "e", kind: "limit", model: "claude-opus-5-5", at: now.Add(-time.Minute)}}
+	b := blockedFor("s", "claude-opus-5-5", tr, now)
+	if b == nil || b.Window != "5-hour" || b.ResetsAt != now.Add(30*time.Minute).Unix() || !b.AutoResume || !b.locked(now) {
+		t.Fatalf("Opus: %+v", b)
+	}
+	// Fable's own weekly limit is full too: it waits for that one
+	tr.apiErr.model = "claude-fable-5-2"
+	if b = blockedFor("s", "claude-fable-5-2", tr, now); b.Window != "Week · Fable" || b.Message != "Claude's weekly Fable limit" {
+		t.Fatalf("Fable: %+v", b)
+	}
+	if b = blockedFor("off", "claude-fable-5-2", tr, now); b.AutoResume {
+		t.Fatalf("auto-resume was turned off")
+	}
+	// No full limit (the provider limiting requests): a short wait
+	usageCache.Lock()
+	usageCache.limits = []UsageLimit{{"5-hour", 40, "normal", now.Add(time.Hour)}}
+	usageCache.Unlock()
+	if b = blockedFor("s", "claude-opus-5-5", tr, now); b.Window != "" || b.ResetsAt != tr.apiErr.at.Add(transientWait).Unix() {
+		t.Fatalf("transient: %+v", b)
+	}
+}

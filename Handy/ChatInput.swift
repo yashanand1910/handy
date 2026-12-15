@@ -24,6 +24,15 @@ struct ChatInput: View {
     let room: CGFloat
     let host: Host
     let link: Reach
+    /// A plan's limit stopped it and hasn't reset: nothing can be sent but Retry or another model
+    var locked = false
+    /// Other plans' models it can go on with now, best first (when it's blocked)
+    var alternatives: [Catalog.Entry] = []
+    /// Switches to a model and continues; Retry (or Continue, once reset); auto-resume on or off
+    var continueOn: (String) -> Void = { _ in }
+    var retry: () -> Void = {}
+    var autoResume: (Bool) -> Void = { _ in }
+    var allModels: () -> Void = {}
     let error: String?
     @Binding var collapsed: Bool
     @Binding var typing: Bool
@@ -44,7 +53,7 @@ struct ChatInput: View {
         var landed = false
     }
 
-    private var canSend: Bool { link == .online }
+    private var canSend: Bool { link == .online && !locked }
     /// You've picked or typed an answer in the chat
     private var answering: Bool { !picks.isEmpty || !answers.isEmpty }
     private var draft: Binding<String> {
@@ -57,6 +66,9 @@ struct ChatInput: View {
     }
     private var placeholder: String {
         if agent == nil { return "Reply to resume" }
+        if locked, let b = agent?.blocked {
+            return b.resets.map { "Paused until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Paused: switch model or retry"
+        }
         return agent?.busy == true ? "Queue a reply" : "Reply"
     }
 
@@ -75,6 +87,12 @@ struct ChatInput: View {
                 } else if !queue.isEmpty {
                     HStack { Spacer(); queueButton }
                         .overlay(alignment: .topTrailing) { openQueue }
+                }
+                // A plan's limit stopped it: until when, and how to go on now
+                if let agent, let blocked = agent.blocked, !agent.busy, !starting {
+                    BlockedStrip(blocked: blocked, locked: locked, online: link == .online, alternatives: alternatives,
+                                 continueOn: continueOn, retry: retry, autoResume: autoResume, allModels: allModels)
+                        .transition(.opacity.combined(with: .scale(0.97, anchor: .bottom)))
                 }
                 // Claude's last message waits on your answers: what's left, and the way to it
                 // (it stays when the input is put away: scrolling to a question does that)
@@ -120,6 +138,8 @@ struct ChatInput: View {
         .onChange(of: answering) { if answering && collapsed { collapsed = false } }
         .animation(motion, value: agent?.busy)
         .animation(motion, value: agent?.inBackground)
+        .animation(motion, value: agent?.blocked)
+        .animation(motion, value: locked)
         .animation(motion, value: starting)
         .animation(motion, value: agent?.permit)
         .animation(motion, value: asks?.required.isEmpty)
@@ -406,5 +426,93 @@ struct ActivityStrip: View {
         .animation(motion, value: agent.done)
         .animation(motion, value: steps.count)
         .sensoryFeedback(.warning, trigger: waiting) { _, new in new }
+    }
+}
+
+/// A plan's limit stopped the session: which, the time left until it resets (counting down by
+/// itself), whether it then continues by itself, and the other plans' models to go on with
+/// now, with what they cost. Latched onto the locked input like the task strip.
+struct BlockedStrip: View {
+    let blocked: Blocked
+    let locked: Bool
+    let online: Bool
+    let alternatives: [Catalog.Entry]
+    let continueOn: (String) -> Void
+    let retry: () -> Void
+    let autoResume: (Bool) -> Void
+    let allModels: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: locked ? TaskState.paused.symbol : "play.circle.fill")
+                    .foregroundStyle(locked ? TaskState.paused.color : TaskState.active.color)
+                    .font(.body.weight(.semibold))
+                    .frame(width: 22)
+                    .contentTransition(.symbolEffect(.replace))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(locked ? "Paused" : "Limit reset").font(.subheadline.weight(.semibold))
+                    Text(blocked.message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if locked, let resets = blocked.resets {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(resets, style: .timer).font(.subheadline.monospacedDigit().weight(.semibold))
+                            .multilineTextAlignment(.trailing)
+                        Text(resets.formatted(date: resets.timeIntervalSinceNow > 86400 ? .abbreviated : .omitted, time: .shortened))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 110, alignment: .trailing)
+                }
+            }
+            HStack(spacing: 6) {
+                if locked && blocked.resetsAt != nil {
+                    // Whether it goes on by itself at the reset
+                    Button { autoResume(!blocked.autoResume) } label: {
+                        Label("Continue at reset", systemImage: blocked.autoResume ? "checkmark.circle.fill" : "circle")
+                            .chip(on: blocked.autoResume)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(blocked.autoResume ? .isSelected : [])
+                } else {
+                    // Reset (or nobody says when): try it now
+                    Button(action: retry) {
+                        Label(locked ? "Retry" : "Continue", systemImage: "arrow.clockwise").chip(on: !locked)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .disabled(!online)
+            if !alternatives.isEmpty || locked {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Or go on now with").font(.caption).foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(alternatives) { m in
+                                Button { continueOn(m.id) } label: {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(m.name).font(.subheadline.weight(.medium))
+                                        Text(m.onPlan ? m.payer : m.priceLine + " per M").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    .chip(on: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Button(action: allModels) { Label("All models", systemImage: "chart.bar.xaxis").chip(on: false) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .scrollClipDisabled()
+                    .disabled(!online)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular.tint(TaskState.paused.color.opacity(locked ? 0.18 : 0.06)).interactive(),
+                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .animation(motion, value: locked)
+        .animation(motion, value: blocked.autoResume)
+        .sensoryFeedback(.warning, trigger: blocked.at)
     }
 }

@@ -130,6 +130,7 @@ func (d *daemon) queueLoop() {
 		for _, id := range ids {
 			d.pump(id)
 		}
+		d.autoResume()
 	}
 }
 
@@ -164,6 +165,9 @@ func (d *daemon) pump(id string) {
 	a, running := d.find(id)
 	if running && (a.Status != "idle" || !answered(readTranscript(id), time.Now())) {
 		return // mid-turn: hold it
+	}
+	if a.Blocked.locked(time.Now()) {
+		return // its limit hasn't reset: it would only be refused again (auto-resume sends it then)
 	}
 	if q.Failed {
 		return

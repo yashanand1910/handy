@@ -89,6 +89,7 @@ func main() {
 	mux.HandleFunc("GET /catalog", d.handleCatalog)
 	mux.HandleFunc("POST /model", d.handleSetModel)
 	mux.HandleFunc("POST /effort", d.handleSetEffort)
+	mux.HandleFunc("POST /autoresume", d.handleAutoResume)
 	mux.HandleFunc("POST /catalog/dismiss", d.handleCatalogDismiss)
 	mux.HandleFunc("GET /chatgpt", d.handleChatGPT)
 	mux.HandleFunc("POST /chatgpt/login", d.handleChatGPTLogin)

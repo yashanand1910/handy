@@ -33,6 +33,7 @@ type Summary struct {
 	Total      int    `json:"total"`
 	Queued     int    `json:"queued"`     // replies waiting for a turn to end, every session
 	Background int    `json:"background"` // sessions idle but waiting on background tasks
+	Blocked    int    `json:"blocked"`    // sessions waiting for a plan's limit to reset
 	Sessions   []Line `json:"sessions"`   // the lead first, then a few more, for the activity's rows
 
 	asking int // of Waiting, the ones whose turn ended on a question (not a permission prompt)
@@ -41,12 +42,13 @@ type Summary struct {
 // Line is one session on the Live Activity.
 type Line struct {
 	Title  string `json:"title"`
-	Status string `json:"status"` // working | waiting (needs you) | background (waiting on its tasks) | done (finished, not yet seen) | idle
+	Status string `json:"status"` // working | waiting (needs you) | blocked (a plan's limit) | background (waiting on its tasks) | done (finished, not yet seen) | idle
 	Step   string `json:"step"`
 	Done   int    `json:"done"`
 	Total  int    `json:"total"`
 	Queued int    `json:"queued"`
 	Since  int64  `json:"since,omitempty"` // when that status began (Agent.Since), for its timer
+	Until  int64  `json:"until,omitempty"` // blocked: when its limit resets, for a countdown
 	// Steps: the latest tool steps of this turn, oldest first; for one in the background,
 	// the tasks it waits on (not when it needs you: then Step, what it asks, is its line).
 	// The app shows the ones there's room for.
@@ -241,8 +243,9 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 		last, known := d.lastMsg[a.ID]
 		d.lastMsg[a.ID] = a.Last
 		quick := before == "idle" && known && a.Last != last && a.lastRole == "assistant"
-		// Not while it waits on its background tasks: it isn't done until they wake it
-		if a.Status == "idle" && len(a.Background) == 0 && ((before != "" && before != "idle") || quick) {
+		// Not while it waits on its background tasks: it isn't done until they wake it. Nor
+		// when a plan's limit stopped it: that's a pause, not the end
+		if a.Status == "idle" && len(a.Background) == 0 && a.Blocked == nil && ((before != "" && before != "idle") || quick) {
 			// Not if you've read its reply already (the app can get it before this look)
 			if d.read[a.ID] != a.Last {
 				d.unseen[a.ID] = a.name()
@@ -252,6 +255,15 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 		}
 		if a.Status == "waiting" && before != "waiting" {
 			notices = append(notices, notice{a, "waiting"})
+		}
+		// Newly blocked (not one agentd finds blocked as it starts)
+		if a.blockedID != "" && before != "" && d.blocked[a.ID] != a.blockedID {
+			notices = append(notices, notice{a, "blocked"})
+		}
+		if a.blockedID == "" {
+			delete(d.blocked, a.ID)
+		} else {
+			d.blocked[a.ID] = a.blockedID
 		}
 		if _, ok := d.unseen[a.ID]; ok && a.Status != "idle" {
 			delete(d.unseen, a.ID)
@@ -277,7 +289,7 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 // notice is a session that just finished or started needing you: worth a notification.
 type notice struct {
 	a    Agent
-	kind string // finished | waiting
+	kind string // finished | waiting | blocked
 }
 
 // notify sends a notice to every registered device, as a notification you can reply to
@@ -287,8 +299,11 @@ func (d *daemon) notify(n notice) {
 	devices, url := append([]string(nil), d.push.Devices...), d.push.URL
 	d.mu.Unlock()
 	body := n.a.Activity
-	if n.kind == "finished" {
+	switch {
+	case n.kind == "finished":
 		body = lastReply(n.a.ID)
+	case n.kind == "blocked" && n.a.Blocked != nil:
+		body = "Paused: " + n.a.Blocked.Message + " · " + n.a.Blocked.until(time.Now())
 	}
 	if body == "" {
 		body = map[string]string{"finished": "Finished", "waiting": "Needs you"}[n.kind]
@@ -395,17 +410,22 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 		}
 	}
 	for _, a := range agents {
-		if a.Status == "idle" && len(a.Background) > 0 {
+		switch {
+		case a.Blocked != nil:
+			s.Blocked++
+		case a.Status == "idle" && len(a.Background) > 0:
 			s.Background++
 		}
 	}
 	// Rows: waiting first, then working, then waiting on background tasks, then finished you
 	// haven't seen; newest first within
 	var ids []string
-	for _, want := range []string{"waiting", "working", "background", "done"} {
+	for _, want := range []string{"waiting", "working", "blocked", "background", "done"} {
 		for _, a := range agents {
 			status := a.Status
-			if status == "idle" && len(a.Background) > 0 {
+			if a.Blocked != nil {
+				status = "blocked"
+			} else if status == "idle" && len(a.Background) > 0 {
 				status = "background"
 			} else if _, ok := unseen[a.ID]; ok && status == "idle" {
 				status = "done"
@@ -417,12 +437,15 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 			if title == "" {
 				title = a.Prompt
 			}
-			step := a.Activity
-			if status == "background" {
+			step, until := a.Activity, int64(0)
+			switch status {
+			case "background":
 				step = a.Background[len(a.Background)-1]
+			case "blocked":
+				step, until = "Paused: "+a.Blocked.Message, a.Blocked.ResetsAt
 			}
 			s.Sessions = append(s.Sessions, Line{Title: shorten(firstLine(title), 48), Status: status, Step: shorten(step, 60),
-				Done: a.Done, Total: a.Total, Queued: len(a.Queued), Since: a.Since})
+				Done: a.Done, Total: a.Total, Queued: len(a.Queued), Since: a.Since, Until: until})
 			ids = append(ids, a.ID)
 		}
 	}
@@ -433,7 +456,7 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 	steps := make([][]string, len(ids))
 	for i, id := range ids {
 		switch s.Sessions[i].Status {
-		case "waiting":
+		case "waiting", "blocked":
 		case "background":
 			for _, b := range agents[slices.IndexFunc(agents, func(a Agent) bool { return a.ID == id })].Background {
 				steps[i] = append(steps[i], shorten(b, 50))
@@ -458,8 +481,20 @@ func summarize(agents []Agent, unseen map[string]string) Summary {
 
 // sameShape reports whether two summaries differ only in their words (titles aside): the
 // same counts, and the same sessions with the same status and progress.
+// soonBlocked counts the blocked sessions that continue by themselves within 6 hours: the
+// card stays up for their countdown (a weekly limit's days-long wait doesn't hold it).
+func soonBlocked(agents []Agent) int {
+	n := 0
+	for _, a := range agents {
+		if b := a.Blocked; b != nil && b.AutoResume && time.Until(time.Unix(b.ResetsAt, 0)) < 6*time.Hour {
+			n++
+		}
+	}
+	return n
+}
+
 func (s Summary) sameShape(o Summary) bool {
-	if s.Working != o.Working || s.Waiting != o.Waiting || s.Finished != o.Finished || s.Queued != o.Queued ||
+	if s.Blocked != o.Blocked || s.Working != o.Working || s.Waiting != o.Waiting || s.Finished != o.Finished || s.Queued != o.Queued ||
 		s.Background != o.Background || len(s.Sessions) != len(o.Sessions) {
 		return false
 	}
@@ -493,7 +528,7 @@ func (d *daemon) pushLoop() {
 		unseen := len(d.unseen)
 		d.mu.Unlock()
 		// A question you've seen doesn't keep the activity up by itself: you might never answer
-		active := s.Working+s.Waiting-s.asking+s.Background+unseen > 0
+		active := s.Working+s.Waiting-s.asking+s.Background+unseen+soonBlocked(agents) > 0
 		// A chat goes quiet between every turn; the activity only ends after a real lull,
 		// since starting a new one is limited (and would flicker).
 		d.mu.Lock()

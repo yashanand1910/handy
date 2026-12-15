@@ -1,2 +1,4 @@
-- **Ready for other people's machines:** your machines and token now live in the keychain (copied over by themselves on first launch), and anyone else can pair theirs with a QR code from `agentd setup` or try the demo
-- **Set up suggestions:** when a machine is missing something (tmux, the GitHub CLI, Claude Code's hooks), Home and its info sheet say what to run; your machines have everything, so you'll see none
+- **Limits pause sessions instead of ending them:** a session that hits Claude's 5-hour or weekly limit, ChatGPT's limit or OpenRouter's credit shows Paused with a countdown in the list, the chat and the Live Activity, and its reply box locks until the reset
+- **Continues by itself:** when the limit resets the session picks up where it stopped (turn it off per chat), or go on now with another plan's model, its price on the chip
+- **Replies no longer get stuck:** a session stopped by a limit held every message you sent in its queue for good
+- **Questions show their choices again while Claude's limit is used up:** choices and titles fall back to a cheap model, and are tried again after a limit resets

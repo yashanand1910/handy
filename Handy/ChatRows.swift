@@ -69,6 +69,17 @@ struct RowView: View {
             }
         case "tools":
             ToolsView(tools: row.messages)
+        case "error":
+            // Claude Code's own line (an API error that ended the turn): what went wrong, in a word
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                Text(apiErrorLine(row.messages[0].text)).foregroundStyle(.secondary).lineLimit(3)
+            }
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.messages[0].text }
+            }
         default:
             RichText(text: row.messages[0].text, asks: asks, ask: asks.map(chips))
                 .messageMenu(behind: Color.clear.contentShape(.rect)) {
@@ -339,4 +350,16 @@ extension AnyTransition {
     static var unfold: AnyTransition {
         .asymmetric(insertion: .identity, removal: .opacity)
     }
+}
+
+/// An API error as one readable line: the provider's own message if it sent one, else the first
+/// line without its "API Error:" and the gateway's details ("Server is temporarily limiting
+/// requests (not your usage limit)").
+func apiErrorLine(_ text: String) -> String {
+    if let m = text.firstMatch(of: /"message":"([^"]+)"/), !m.1.contains("{") { return String(m.1) }
+    var line = String(text.split(separator: "\n").first ?? "")
+    line = line.replacingOccurrences(of: "API Error: ", with: "")
+    if let cut = line.range(of: " · ") { line = String(line[..<cut.lowerBound]) }
+    if let cut = line.range(of: " litellm.") { line = String(line[..<cut.lowerBound]) }
+    return line.isEmpty ? "The request failed" : String(line.prefix(200))
 }

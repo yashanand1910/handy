@@ -37,6 +37,9 @@ struct Agent: Codable, Identifiable, Hashable {
     /// When what it's doing now began (unix seconds): the turn while working, its last message
     /// while it waits on background tasks or on you. For the elapsed time; nil when idle.
     var since: Int? = nil
+    /// Its turn ended on a plan's limit (Claude's 5-hour or weekly, ChatGPT's, OpenRouter's
+    /// credit): it waits for the reset, or another plan's model
+    var blocked: Blocked? = nil
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
@@ -45,6 +48,24 @@ struct Agent: Codable, Identifiable, Hashable {
     var needsYou: Bool { status == "waiting" || asks != nil }
     /// Its turn is over but it waits on tasks it left running (a CI wait, a monitor, an agent).
     var inBackground: Bool { status == "idle" && asks == nil && !(background ?? []).isEmpty }
+}
+
+/// Why a session is paused, and until when (agentd's blocked.go).
+struct Blocked: Codable, Hashable {
+    let kind: String // limit | credit
+    let plan: String // claude | chatgpt | openrouter: whose limit
+    var window: String? = nil // Claude's limit that's used up: "5-hour", "Week", "Week · Fable"
+    let message: String // "Claude's 5-hour limit"
+    var model: String? = nil // the model that was refused
+    let at: Int
+    /// When it can go on (unix seconds); nil when nobody says (ChatGPT, OpenRouter's credit)
+    var resetsAt: Int? = nil
+    let autoResume: Bool
+
+    var resets: Date? { resetsAt.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+    /// Nothing gets through yet: the reply box stays locked until the reset, or until another
+    /// plan's model takes over. With no reset known, only that (or Retry) unlocks it.
+    func locked(at now: Date = .now) -> Bool { resets.map { $0 > now } ?? true }
 }
 
 /// A session from the transcripts, running or closed (GET /history).
@@ -523,6 +544,8 @@ struct API {
     func setModel(_ id: String, _ model: String) async throws { _ = try await call("/model", ["ID": id, "Model": model], timeout: 30) }
     /// How hard a session agentd runs thinks from its next request (low ... max), whatever the model.
     func setEffort(_ id: String, _ effort: String) async throws { _ = try await call("/effort", ["ID": id, "Effort": effort], timeout: 30) }
+    /// Whether a blocked session continues by itself once its limit resets.
+    func setAutoResume(_ id: String, _ on: Bool) async throws { _ = try await call("/autoresume", ["ID": id, "On": on ? "true" : "false"]) }
 
     /// Recent sessions, running or not: in one project, or everywhere.
     func history(cwd: String? = nil, limit: Int = 30) async throws -> [Past] {

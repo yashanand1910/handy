@@ -398,12 +398,19 @@ func (h *host) title() {
 	if r := []rune(first); len(r) > 4000 {
 		first = string(r[:4000])
 	}
-	cmd := exec.Command(shell(), "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", "haiku",
-		"--no-session-persistence", "--tools", "", "--settings", `{"disableAllHooks":true}`,
-		"--system-prompt", "You name chats with a coding agent. Reply with a title of 3 to 6 words for the chat that begins with the user's message, and nothing else: no quotes, no full stop.")
-	cmd.Dir, cmd.Stdin = home, strings.NewReader(first)
-	out, err := cmd.Output()
-	title := strings.Trim(firstLine(string(out)), "\"'.` ")
+	var out []byte
+	var err error
+	title := ""
+	for _, model := range quickModels() { // Haiku, else a cheap model, when Claude's limit is used up
+		cmd := exec.Command(shell(), "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", model,
+			"--no-session-persistence", "--tools", "", "--settings", `{"disableAllHooks":true}`,
+			"--system-prompt", "You name chats with a coding agent. Reply with a title of 3 to 6 words for the chat that begins with the user's message, and nothing else: no quotes, no full stop.")
+		cmd.Dir, cmd.Stdin = home, strings.NewReader(first)
+		out, err = cmd.Output()
+		if title = strings.Trim(firstLine(string(out)), "\"'.` "); err == nil && title != "" {
+			break
+		}
+	}
 	if err != nil || title == "" || len([]rune(title)) > 80 {
 		log.Printf("title: %v %q", err, out)
 		h.mu.Lock()

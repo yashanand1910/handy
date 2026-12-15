@@ -67,8 +67,13 @@ private struct ActivityRow: View {
             Text(line.title).font(.footnote.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 4)
             if line.queued > 0 { QueuedTag(count: line.queued) }
-            // How long it's been working, in the background or waiting for you
-            if let since = line.since, line.status != "done" { Elapsed(since: since).font(.caption2.weight(.medium)) }
+            // Paused: the time left until its limit resets. Otherwise how long it's been working,
+            // in the background or waiting for you
+            if line.status == "blocked", let until = line.until {
+                Elapsed(since: until).font(.caption2.weight(.medium))
+            } else if let since = line.since, line.status != "done" {
+                Elapsed(since: since).font(.caption2.weight(.medium))
+            }
             if line.total > 0 {
                 Segments(done: line.done, total: line.total, active: line.status == "working").frame(width: 44)
             }
@@ -167,6 +172,7 @@ struct ActivityCounts: View {
         HStack(spacing: 8) {
             if state.waiting > 0 { count("hand.raised.fill", state.waiting, TaskState.attention.tint) }
             if state.working > 0 { count("sparkle", state.working, TaskState.active.tint) }
+            if (state.blocked ?? 0) > 0 { count(TaskState.paused.symbol, state.blocked ?? 0, TaskState.paused.tint) }
             if (state.background ?? 0) > 0 { count("hourglass", state.background ?? 0, TaskState.active.tint) }
             if (state.queued ?? 0) > 0 { count("clock", state.queued ?? 0, .secondary) }
             if state.finished > 0 { count("checkmark.circle.fill", state.finished, TaskState.done.tint) }
@@ -222,6 +228,7 @@ private struct StatusIcon: View {
         case "waiting": Image(systemName: "hand.raised.fill").foregroundStyle(TaskState.attention.tint)
         case "working": Image(systemName: "sparkle").foregroundStyle(TaskState.active.tint)
         case "background": Image(systemName: "hourglass").foregroundStyle(TaskState.active.tint)
+        case "blocked": Image(systemName: TaskState.paused.symbol).foregroundStyle(TaskState.paused.tint)
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(TaskState.done.tint)
         default: Image(systemName: "circle").foregroundStyle(.secondary)
         }
@@ -282,9 +289,10 @@ extension AgentsAttributes.ContentState {
          .init(id: "working", count: working, color: TaskState.active.tint)].filter { $0.count > 0 }
     }
 
-    /// What's waiting or over, for its trailing side: background, done.
+    /// What's waiting or over, for its trailing side: paused, background, done.
     var laterCounts: [CountMarks.Item] {
-        [.init(id: "background", count: background ?? 0, color: TaskState.active.tint, dotted: true),
+        [.init(id: "blocked", count: blocked ?? 0, color: TaskState.paused.tint),
+         .init(id: "background", count: background ?? 0, color: TaskState.active.tint, dotted: true),
          .init(id: "done", count: finished, color: TaskState.done.tint)].filter { $0.count > 0 }
     }
 }

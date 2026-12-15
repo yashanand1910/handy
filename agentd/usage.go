@@ -94,23 +94,13 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	u.Account, u.Email = a.UUID, a.Email
 
 	usageCache.Lock()
-	if usageCache.limits == nil { // after a restart: the last limits, until a fetch works
-		var saved struct {
-			Limits []UsageLimit
-			At     time.Time
-		}
-		if b, err := os.ReadFile(limitsFile); err == nil && json.Unmarshal(b, &saved) == nil {
-			usageCache.limits, usageCache.at = saved.Limits, saved.At
-		}
-	}
+	loadLimits()
 	// The endpoint rate-limits after a handful of calls (a 429 for ~5 minutes), so ask at
 	// most every few minutes, whether the last try worked or not; limits move slowly.
 	if time.Since(usageCache.tried) > limitsEvery && time.Since(usageCache.at) > limitsEvery {
 		usageCache.tried = time.Now()
 		if l, err := fetchLimits(); err == nil {
-			usageCache.limits, usageCache.at = l, time.Now()
-			b, _ := json.Marshal(map[string]any{"limits": l, "at": usageCache.at})
-			os.WriteFile(limitsFile, b, 0o600)
+			saveLimits(l)
 		}
 	}
 	u.Limits, u.LimitsAt = usageCache.limits, usageCache.at
@@ -122,6 +112,70 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	usageCache.Unlock()
 	u.Plans = otherPlans(tokens) // may ask OpenRouter: not while holding the cache
 	writeJSON(w, u)
+}
+
+// loadLimits reads the last limits after a restart, until a fetch works. Call with usageCache held.
+func loadLimits() {
+	if usageCache.limits != nil {
+		return
+	}
+	var saved struct {
+		Limits []UsageLimit
+		At     time.Time
+	}
+	if b, err := os.ReadFile(limitsFile); err == nil && json.Unmarshal(b, &saved) == nil {
+		usageCache.limits, usageCache.at = saved.Limits, saved.At
+	}
+}
+
+// saveLimits keeps fresh limits, in memory and on disk. Call with usageCache held.
+func saveLimits(l []UsageLimit) {
+	usageCache.limits, usageCache.at = l, time.Now()
+	b, _ := json.Marshal(map[string]any{"limits": l, "at": usageCache.at})
+	os.WriteFile(limitsFile, b, 0o600)
+}
+
+// claudeLimits is the plan's limits as last read. Older than after (a session was just
+// refused), they're read again in the background, at most once a minute: the endpoint
+// rate-limits.
+func claudeLimits(after time.Time) []UsageLimit {
+	usageCache.Lock()
+	defer usageCache.Unlock()
+	loadLimits()
+	if usageCache.at.Before(after) && time.Since(usageCache.tried) > time.Minute {
+		usageCache.tried = time.Now()
+		go func() {
+			l, err := fetchLimits()
+			if err != nil {
+				return
+			}
+			usageCache.Lock()
+			saveLimits(l)
+			usageCache.Unlock()
+			scanCache.expire()
+		}()
+	}
+	return usageCache.limits
+}
+
+// fullLimit is the Claude limit that's used up for a model, if one is: of those that apply
+// to it (5-hour, week, and the model's own week), the one that frees up last. Reset already:
+// not full, whatever it said. refused: when the model refused, so limits read before are read again.
+func fullLimit(model string, refused, now time.Time) (UsageLimit, bool) {
+	var full UsageLimit
+	found := false
+	for _, l := range claudeLimits(refused) {
+		if l.Percent < 99.5 || !l.ResetsAt.After(now) {
+			continue
+		}
+		if _, only, scoped := strings.Cut(l.Label, " · "); scoped && !strings.Contains(strings.ToLower(model), strings.ToLower(only)) {
+			continue
+		}
+		if !found || l.ResetsAt.After(full.ResetsAt) {
+			full, found = l, true
+		}
+	}
+	return full, found
 }
 
 // Account is the Claude account a machine uses: Claude Code's own record after /login, else
