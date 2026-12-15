@@ -132,7 +132,9 @@ def listing():
              "contactLastName": "Anand", "contactEmail": os.environ.get("REVIEW_EMAIL", ""),
              "contactPhone": os.environ.get("REVIEW_PHONE", "")}
     attrs = {k: v2 for k, v2 in attrs.items() if v2 != ""}
-    if detail:
+    if not detail and not ("contactEmail" in attrs and "contactPhone" in attrs):
+        todo.append("App Review contact (email, phone): App Store Connect, the version page, App Review Information")
+    elif detail:
         call("PATCH", f"/v1/appStoreReviewDetails/{detail['id']}", {"data": {"type": "appStoreReviewDetails", "id": detail["id"], "attributes": attrs}})
     else:
         create("appStoreReviewDetails", attrs, appStoreVersion=ref("appStoreVersions", v["id"]))
@@ -161,5 +163,7 @@ steps = sys.argv[1:] or ["listing", "screenshots"]
 for step in steps:
     print(f"== {step}", flush=True)
     {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots}[step]()
+for t in todo:
+    print("To do by hand:", t)
 print("\nStill by hand in App Store Connect: App Privacy (Data Not Collected), the age rating "
       "questionnaire, then Add for Review.")
