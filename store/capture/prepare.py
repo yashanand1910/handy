@@ -19,3 +19,24 @@ p.write_text('import ActivityKit\n' + s.replace(anchor, '''                case 
                         } catch { print("Live Activity error: \\(error)") }
                     }
 ''' + anchor))
+
+# Use text-only sample messages. The screenshot environment has no uploaded photos
+# or authenticated link previews. A single-plan setup also fits the narrow sidebar.
+p = Path('Handy/Demo.swift')
+s = p.read_text()
+a = s.index('        // Stacks in the rail')
+b = s.index('        return a', a)
+s = s[:a] + s[b:]
+a = s.index(r'\n\n/home/ubuntu/', s.index('static let messages:'))
+b = s.index('"),', a)
+s = s[:a] + s[b:]
+s = s.replace('`beam`', '`web`').replace('Same fix in beam', 'Same fix in web')
+s = s.replace('Live Activity redesign', 'Live Activities').replace('Fix flaky reconnect test', 'Fix reconnect test')
+s = s.replace('The **reconnect** test flakes about 1 in 5 runs. Can you find out why?', 'Why does the **reconnect** test fail intermittently?')
+s = s.replace('Nice. While you\'re there:', 'Thanks. One more thing:')
+p.write_text(s)
+p = Path('Handy/Store.swift')
+s = p.read_text().replace('        usage = ["us-east-1": Demo.usage]', '''        var sample = Demo.usage
+        if screen == "split" { sample.plans = nil }
+        usage = ["us-east-1": sample]''')
+p.write_text(s)
