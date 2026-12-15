@@ -6,7 +6,8 @@ paired.
 
 ## Tailscale (simplest)
 
-With [Tailscale](https://tailscale.com) on the machine and your phone:
+With [Tailscale](https://tailscale.com) on the machine and your phone, and MagicDNS and HTTPS
+certificates turned on in the admin console (DNS page); the command below also needs `jq`:
 
 ```sh
 sudo tailscale serve --bg 7787

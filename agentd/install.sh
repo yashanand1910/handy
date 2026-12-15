@@ -32,3 +32,9 @@ command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ] ||
     echo "Claude Code isn't installed: curl -fsSL https://claude.ai/install.sh | bash" >&2
 
 "$bin/agentd" setup "$@"
+
+case ":$PATH:" in
+*":$bin:"*) ;;
+*) echo "
+$bin isn't on your PATH: run agentd as $bin/agentd, or add it to PATH" ;;
+esac

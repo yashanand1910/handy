@@ -24,4 +24,5 @@ APNS_TEAM_ID=XYZ987TEAM
 APNS_TOPIC=com.example.handy
 ```
 
-With a key, agentd talks to Apple directly and never uses the relay.
+With a key, agentd talks to Apple directly and never uses the relay. Builds run from Xcode use
+Apple's sandbox, so for those also set `APNS_HOST=api.sandbox.push.apple.com`.

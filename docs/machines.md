@@ -1,13 +1,14 @@
 # Several machines
 
-Install agentd on each machine with the same token: copy `~/.config/agentd/token` from the
-first machine before running `agentd setup` on the next. Give each machine a name in
-`~/.config/agentd/name` (default: its hostname).
+Every machine uses the same token. Install agentd on the next machine, copy
+`~/.config/agentd/token` over from the first, and run `systemctl --user restart agentd`.
+Give each machine a name in `~/.config/agentd/name` (default: its hostname).
 
 ## Automatic, with Cloudflare tunnels
 
-If each machine's tunnel is named `handy-<name>` and published as `handy-<name>.<domain>`,
-set the domain on every machine:
+If each machine's tunnel is named `handy-<name>` (the same `<name>` as in
+`~/.config/agentd/name`) and published as `handy-<name>.<domain>`, set the domain on every
+machine:
 
 ```json
 // ~/.config/agentd/config.json
@@ -15,7 +16,7 @@ set the domain on every machine:
 ```
 
 and run `systemctl --user restart agentd`. Each agentd then lists all your machines (from
-`cloudflared tunnel list`), so pairing one machine in the app brings in the rest, and
+`cloudflared tunnel list`, so each machine needs `cloudflared tunnel login` once), so pairing one machine in the app brings in the rest, and
 handy.nvim's session picker shows every machine's sessions. New machines appear by
 themselves.
 

@@ -54,6 +54,10 @@ it: on Home and in a machine's info sheet, and in `:checkhealth handy`. For exam
 | Claude Code hooks | sessions started in a terminal | `agentd install-hooks` |
 | `domain` | your other machines | [Several machines](machines.md) |
 
+Jump in also needs the Rootshell app, with a connection profile named like each machine
+(Handy opens the session's tmux pane in it), and one Shortcut that the app walks you through
+the first time.
+
 ## More
 
 - [Several machines](machines.md)

@@ -1,6 +1,6 @@
 name: store
 # App Store setup, on demand: screenshots from the demo screens on the largest iPhone and
-# iPad, then ci/store.py (subscription, listing, screenshots). Ships no build.
+# iPad, then ci/store.py (listing, screenshots). Ships no build.
 on:
   workflow_dispatch:
     inputs:

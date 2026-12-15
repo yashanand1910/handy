@@ -17,7 +17,8 @@ import (
 //	  "spawn": {                        // new machines on EC2
 //	    "keyName": "my-key",            // the EC2 key pair; its private key is sshKey
 //	    "sshKey": "~/.ssh/my-key",
-//	    "bootstrap": "https://…/bootstrap" // run on a new machine as `bash bootstrap <name>`
+//	    "bootstrap": "https://…/bootstrap", // run on a new machine as `bash bootstrap <name>`
+//	    "namePrefix": "me-"               // optional: instances are named <prefix><name>
 //	  },
 //	  "relay": "https://handyrelay.yashanand.dev/push" // push relay, when there's no apns.p8
 //	}
@@ -25,9 +26,10 @@ type Settings struct {
 	Domain   string `json:"domain"`
 	Dotfiles string `json:"dotfiles"`
 	Spawn    struct {
-		KeyName   string `json:"keyName"`
-		SSHKey    string `json:"sshKey"`
-		Bootstrap string `json:"bootstrap"`
+		KeyName    string `json:"keyName"`
+		NamePrefix string `json:"namePrefix"` // the instances' Name tag: <prefix><name>
+		SSHKey     string `json:"sshKey"`
+		Bootstrap  string `json:"bootstrap"`
 	} `json:"spawn"`
 	Relay string `json:"relay"`
 }

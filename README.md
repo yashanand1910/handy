@@ -8,7 +8,7 @@
 Watch your Claude Code sessions, answer them and start new ones, on any of your machines, from your iPhone, iPad or Neovim.</p>
 
 <p align="center">
-  <a href="https://handy.yashanand.dev/app">App Store</a> ·
+  <a href="https://handy.yashanand.dev/app">App Store (coming soon)</a> ·
   <a href="https://handy.yashanand.dev">Website</a> ·
   <a href="https://handy.yashanand.dev/docs/">Docs</a> ·
   <a href="https://github.com/yashanand1910/handy.nvim">handy.nvim</a>
@@ -32,8 +32,8 @@ keep them moving from wherever you are:
   prompts and questions with a tap; send photos.
 - **Notifications and a Live Activity** when a session finishes or needs you, with replies
   right from the notification.
-- **Start sessions** in any repo on any machine (it clones from GitHub for you), with any
-  model: Claude, or OpenAI and others through a model gateway, switchable mid-chat.
+- **Start sessions** in any repo on any machine (it clones from GitHub for you),, and
+  switch models and effort mid-chat.
 - **Usage and limits** for your plans, on Home and on the Lock Screen.
 - **Jump in** to a session's terminal (tmux, through Rootshell) when you want the full view.
 
@@ -49,9 +49,9 @@ keep them moving from wherever you are:
 | Piece | Where | What it does |
 | --- | --- | --- |
 | **agentd** | [`agentd/`](agentd) | A small Go server on each of your Linux machines. It runs Claude Code sessions in the background, finds the ones you start in a terminal, and serves them over HTTP behind a token. |
-| **Handy** | this repo (SwiftUI) | The iPhone and iPad app. [App Store](https://handy.yashanand.dev/app). |
+| **Handy** | this repo (SwiftUI) | The iPhone and iPad app. [App Store](https://handy.yashanand.dev/app) (coming soon). |
 | **handy.nvim** | [yashanand1910/handy.nvim](https://github.com/yashanand1910/handy.nvim) | The same chats in a Neovim pane, usable on its own. |
-| **Push relay** | [`agentd relay`](agentd/relay.go) | Sends notifications and Live Activities for the App Store app, at handy.yashanand.dev. |
+| **Push relay** | [`agentd relay`](agentd/relay.go) | Sends notifications and Live Activities for the App Store app, at handyrelay.yashanand.dev. |
 
 ## Get started
 

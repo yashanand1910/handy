@@ -397,8 +397,8 @@ func (op *Op) spawn() error {
 		return err
 	}
 
-	tags := fmt.Sprintf(`[{"ResourceType":"instance","Tags":[{"Key":"Name","Value":"yash-%[1]s"},{"Key":"handy","Value":"%[1]s"}]},`+
-		`{"ResourceType":"volume","Tags":[{"Key":"Name","Value":"yash-%[1]s"},{"Key":"handy","Value":"%[1]s"}]}]`, op.Name)
+	tags := fmt.Sprintf(`[{"ResourceType":"instance","Tags":[{"Key":"Name","Value":"%[2]s%[1]s"},{"Key":"handy","Value":"%[1]s"}]},`+
+		`{"ResourceType":"volume","Tags":[{"Key":"Name","Value":"%[2]s%[1]s"},{"Key":"handy","Value":"%[1]s"}]}]`, op.Name, settings.Spawn.NamePrefix)
 	disks := fmt.Sprintf(`[{"DeviceName":%q,"Ebs":{"VolumeSize":%d,"VolumeType":"gp3","DeleteOnTermination":true}}]`, img.RootDeviceName, op.Disk)
 	for _, subnet := range subnets { // zones run out of capacity: try the next
 		op.note("Launching " + op.Type + " in " + subnet.zone)
@@ -439,16 +439,15 @@ func (op *Op) spawn() error {
 		return fmt.Errorf("apt lock timeout: %v: %s", err, out)
 	}
 
-	// The private image needs a docker login: hand over ours (nuke removes it)
-	cmd := ssh(op.IP, "sudo install -d -m 700 /root/.docker && sudo tee /root/.docker/config.json >/dev/null")
-	creds, err := os.Open(filepath.Join(home, ".docker/config.json"))
-	if err != nil {
-		return err
-	}
-	defer creds.Close()
-	cmd.Stdin = creds
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("docker login: %v: %s", err, out)
+	// A bootstrap that pulls a private image needs a docker login: hand over ours, if any
+	if creds, err := os.Open(filepath.Join(home, ".docker/config.json")); err == nil {
+		cmd := ssh(op.IP, "sudo install -d -m 700 /root/.docker && sudo tee /root/.docker/config.json >/dev/null")
+		cmd.Stdin = creds
+		out, err := cmd.CombinedOutput()
+		creds.Close()
+		if err != nil {
+			return fmt.Errorf("docker login: %v: %s", err, out)
+		}
 	}
 
 	// Handy's secrets from this machine, not the image (which may predate them): bootstrap's
@@ -463,7 +462,7 @@ func (op *Op) spawn() error {
 	if err != nil {
 		return fmt.Errorf("bootstrap: %v (last: %s)", err, op.Detail)
 	}
-	// This machine's env.zsh is newer than the image's (e.g. the Claude Code login token)
+	// This machine's env.zsh, if it has one, is newer than the image's (e.g. the Claude Code login token)
 	if err := sendFiles(op.IP, ".oh-my-zsh/custom/env.zsh"); err != nil {
 		return err
 	}
@@ -521,7 +520,7 @@ func (op *Op) update() error {
 // machine like update, then builds and pushes the dev and dev-private images new machines
 // start from.
 func (op *Op) image() error {
-	if err := op.script("source ~/.oh-my-zsh/custom/env.zsh && ./publish"); err != nil {
+	if err := op.script("f=~/.oh-my-zsh/custom/env.zsh; [ ! -f $f ] || . $f; ./publish"); err != nil {
 		return err
 	}
 	op.note("Images published")

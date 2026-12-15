@@ -37,4 +37,4 @@ Every key is optional; a feature without its key is off, and the app says how to
 | `relay` | Where notifications go when there's no `apns.p8` (the default is Handy's relay) |
 
 Sessions run `claude` in your login shell (interactive), so they get what your shell's rc
-file exports: API keys, `PATH`, a model gateway's `ANTHROPIC_BASE_URL`.
+file exports: API keys, `PATH`, `ANTHROPIC_BASE_URL`.
