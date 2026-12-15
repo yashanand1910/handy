@@ -80,6 +80,12 @@ def subscription():
         print("created subscription", sub["id"])
     SUB = sub["id"]
 
+    territories = [t["id"] for t in get_all("/v1/territories")]
+    if not call("GET", f"/v1/subscriptions/{SUB}/subscriptionAvailability").get("data"):
+        create("subscriptionAvailabilities", {"availableInNewTerritories": True},
+               subscription=ref("subscriptions", SUB), availableTerritories=[ref("territories", t) for t in territories])
+        print("available everywhere")
+
     # Price: $3.99 in the US, and Apple's equalized price in every other territory
     if not get_all(f"/v1/subscriptions/{SUB}/prices"):
         points = get_all(f"/v1/subscriptions/{SUB}/pricePoints", **{"filter[territory]": "USA"})
@@ -89,12 +95,6 @@ def subscription():
             create("subscriptionPrices", {"preserveCurrentPrice": False},
                    subscription=ref("subscriptions", SUB), subscriptionPricePoint=ref("subscriptionPricePoints", p["id"]))
         print(f"prices set in {1 + len(eq)} territories")
-
-    territories = [t["id"] for t in get_all("/v1/territories")]
-    if not call("GET", f"/v1/subscriptions/{SUB}/subscriptionAvailability").get("data"):
-        create("subscriptionAvailabilities", {"availableInNewTerritories": True},
-               subscription=ref("subscriptions", SUB), availableTerritories=[ref("territories", t) for t in territories])
-        print("available everywhere")
 
     # The first week free, in every territory
     have = {o["relationships"]["territory"]["data"]["id"] for o in
