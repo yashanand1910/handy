@@ -32,7 +32,12 @@ type Setup struct {
 const docs = "https://handy.yashanand.dev/docs/"
 
 func (d *daemon) setup() Setup {
-	has := func(bin string) bool { _, err := exec.LookPath(bin); return err == nil }
+	// The service's PATH may lack ~/.local/bin, where installers put claude
+	has := func(bin string) bool {
+		_, err := exec.LookPath(bin)
+		_, local := os.Stat(filepath.Join(home, ".local/bin", bin))
+		return err == nil || local == nil
+	}
 	hooks := bytes.Contains([]byte(readFile(filepath.Join(home, ".claude/settings.json"))), []byte(" hook"))
 	f := map[string]bool{
 		"claude":   has("claude"),
@@ -44,7 +49,7 @@ func (d *daemon) setup() Setup {
 		"update":   settings.canUpdate(),
 		"github":   has("gh") && exec.Command("gh", "auth", "status").Run() == nil,
 	}
-	var s []Suggestion
+	s := []Suggestion{}
 	add := func(id, title, detail, fix string) {
 		if !f[id] {
 			s = append(s, Suggestion{id, title, detail, fix})
