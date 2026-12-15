@@ -93,6 +93,15 @@ def upload(kind, path, **rels):
         urllib.request.urlopen(req).read()
     call("PATCH", f"/v1/{kind}/{asset['id']}", {"data": {"type": kind, "id": asset["id"], "attributes": {
         "uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}}})
+    # Don't retire an existing image until Apple has accepted its replacement.
+    for _ in range(30):
+        state = call("GET", f"/v1/{kind}/{asset['id']}")["data"]["attributes"]["assetDeliveryState"]["state"]
+        if state == "COMPLETE":
+            return
+        if state == "FAILED":
+            break
+        time.sleep(3)
+    raise SystemExit(f"{os.path.basename(path)}: {state}")
 
 
 def version(*, create_missing=True):
@@ -145,20 +154,37 @@ def listing():
 
 
 def screenshots():
-    """store/screenshots/<display type>/NN-*.png, replacing what's there."""
+    """Upload the reviewed, numbered gallery in order, not raw simulator captures."""
     root = os.path.join(HERE, "..", "store", "screenshots")
+    gallery = {}
+    for display in ("APP_IPHONE_67", "APP_IPAD_PRO_3GEN_129"):
+        folder = os.path.join(root, display)
+        files = sorted(f for f in os.listdir(folder) if f.endswith((".png", ".jpg")))
+        if not 1 <= len(files) <= 10 or any(not f.startswith(f"{i:02}-") for i, f in enumerate(files, 1)):
+            raise SystemExit(f"Invalid screenshot sequence: {display}")
+        gallery[display] = files
     v = version()
     loc = next(l for l in get_all(f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")
                if l["attributes"]["locale"] == "en-US")
     sets = {s["attributes"]["screenshotDisplayType"]: s for s in get_all(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")}
-    for display in sorted(os.listdir(root)):
-        files = sorted(f for f in os.listdir(os.path.join(root, display)) if f.endswith(".png"))
+    for display, files in gallery.items():
         s = sets.get(display) or create("appScreenshotSets", {"screenshotDisplayType": display},
                                        appStoreVersionLocalization=ref("appStoreVersionLocalizations", loc["id"]))
-        for old in get_all(f"/v1/appScreenshotSets/{s['id']}/appScreenshots"):
-            call("DELETE", f"/v1/appScreenshots/{old['id']}")
-        for f in files:
+        path = f"/v1/appScreenshotSets/{s['id']}/appScreenshots"
+        old = get_all(path)
+
+        def retire():
+            # Retire from the back so the original cover stays until the new set is ready.
+            call("DELETE", f"/v1/appScreenshots/{old.pop()['id']}")
+
+        for i, f in enumerate(files):
+            if i + len(old) == 10:  # Apple's per-device capacity
+                retire()
             upload("appScreenshots", os.path.join(root, display, f), appScreenshotSet=ref("appScreenshotSets", s["id"]))
+        while old:
+            retire()
+        if [shot["attributes"]["fileName"] for shot in get_all(path)] != files:
+            raise SystemExit(f"{display}: verify screenshot order in App Store Connect")
         print(f"{display}: {len(files)} screenshots")
 
 

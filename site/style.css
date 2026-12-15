@@ -23,6 +23,11 @@ main { max-width: 1100px; margin: auto; padding: 0 24px 64px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; margin: 40px 0; }
 .grid h3 { margin: 0 0 6px; }
 .grid p { margin: 0; color: var(--muted); }
+.activities { text-align: center; margin: 56px 0; }
+.activities h2 { margin-bottom: 6px; }
+.activities p { color: var(--muted); margin: 0 auto 28px; }
+.activities div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 32px; align-items: center; }
+.activities img { width: 100%; filter: drop-shadow(0 10px 14px rgba(0,0,0,.12)); }
 .how { text-align: center; margin: 56px 0; }
 pre { text-align: left; background: #1f2635; color: #F4EFE6; padding: 16px 20px; border-radius: 14px; overflow-x: auto; font-size: 14px; }
 .how pre { display: inline-block; max-width: 100%; }

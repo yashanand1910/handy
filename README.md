@@ -31,11 +31,17 @@ keep them moving from wherever you are:
 - **Chat** with any session: replies stream in as they're written; answer permission
   prompts and questions with a tap; send photos.
 - **Notifications and a Live Activity** when a session finishes or needs you, with replies
-  right from the notification.
+  right from the notification. Press and hold the Dynamic Island to see the request on
+  supported iPhones.
 - **Start sessions** in any repo on any machine. Handy can clone the repo from GitHub
   for you, and you can switch models and effort mid-chat.
 - **Usage and limits** for your plans, on Home and on the Lock Screen.
 - **Jump in** to a session's terminal (tmux, through Rootshell) when you want the full view.
+
+<p align="center">
+  <img src="docs/images/activity.png" width="46%" alt="A Live Activity with two sessions working and one waiting for approval">
+  <img src="docs/images/island.png" width="46%" alt="Compact and expanded views of the same request in the Dynamic Island">
+</p>
 
 ## How it fits together
 

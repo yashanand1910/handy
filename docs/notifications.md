@@ -3,6 +3,14 @@
 When a session finishes or needs you, agentd sends an alert you can reply to from the
 notification, and keeps a Live Activity on the Lock Screen while sessions work.
 
+On an iPhone with Dynamic Island, press and hold the activity to see which session needs
+you. Tap to open Handy.
+
+<p align="center">
+  <img src="images/activity.png" width="46%" alt="A Live Activity with two sessions working and one waiting for approval">
+  <img src="images/island.png" width="46%" alt="Compact and expanded views of the same request in the Dynamic Island">
+</p>
+
 ## With the App Store app
 
 Pushes to the App Store app go through Handy's relay at `handyrelay.yashanand.dev`, which holds
