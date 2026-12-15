@@ -30,8 +30,8 @@ import (
 // the real app: with the app transaction (JWS) Apple signed for that install, checked against
 // Apple's root certificate. It keeps nothing and logs no content.
 //
-// Env: APNS_KEY (the .p8's PEM), APNS_KEY_ID, APNS_TEAM_ID. Listens on -addr (default :8080),
-// or, on AWS Lambda (the binary as `bootstrap`, behind a function URL), serves its events.
+// Env: APNS_KEY (the .p8's PEM), APNS_KEY_ID, APNS_TEAM_ID. Listens on -addr (default :8080).
+// deploy/relay runs it on a Kubernetes cluster behind a Cloudflare tunnel.
 
 //go:embed apple-root-g3.pem
 var appleRootPEM []byte
@@ -87,12 +87,6 @@ func runRelay(args []string) error {
 			http.Error(w, "apns failed", http.StatusBadGateway)
 		}
 	})
-	if os.Getenv("AWS_LAMBDA_RUNTIME_API") != "" {
-		lambda.Start(func(ctx context.Context, e events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
-			return serveLambda(ctx, mux, e), nil
-		})
-		return nil
-	}
 	log.Printf("push relay on %s", *addr)
 	return http.ListenAndServe(*addr, mux)
 }
@@ -190,23 +184,4 @@ func checkProof(jws string, roots *x509.CertPool, now time.Time) error {
 		return errors.New("not Handy from the App Store or TestFlight")
 	}
 	return nil
-}
-
-// serveLambda runs a function URL request through the relay's handler.
-func serveLambda(ctx context.Context, h http.Handler, e events.LambdaFunctionURLRequest) events.LambdaFunctionURLResponse {
-	body := []byte(e.Body)
-	if e.IsBase64Encoded {
-		body, _ = base64.StdEncoding.DecodeString(e.Body)
-	}
-	req, err := http.NewRequestWithContext(ctx, e.RequestContext.HTTP.Method, e.RawPath, bytes.NewReader(body))
-	if err != nil {
-		return events.LambdaFunctionURLResponse{StatusCode: http.StatusBadRequest}
-	}
-	for k, v := range e.Headers {
-		req.Header.Set(k, v)
-	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return events.LambdaFunctionURLResponse{StatusCode: rec.Code, Body: rec.Body.String(),
-		Headers: map[string]string{"Content-Type": rec.Header().Get("Content-Type")}}
 }

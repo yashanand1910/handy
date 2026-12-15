@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches-ignore: [cla-signatures] # the CLA bot's signatures, not code
-    paths-ignore: [agentd/**, '*.md', branding/**, .github/workflows/agentd.yml] # not the app
+    paths-ignore: [agentd/**, docs/**, site/**, deploy/**, store/**, ci/store.py, ci/relay-lambda.sh, '*.md', branding/**, .github/workflows/agentd.yml, .github/workflows/site.yml, .github/workflows/store.yml] # not the app
   workflow_dispatch:
 
 # A push to main ships: ios, then release, about 6 minutes in all. Screenshots and gesture

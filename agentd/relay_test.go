@@ -95,20 +95,3 @@ func TestCheckProof(t *testing.T) {
 		}
 	}
 }
-
-func TestServeLambda(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "text/plain")
-		w.WriteHeader(http.StatusTeapot)
-		w.Write(b)
-	})
-	var e events.LambdaFunctionURLRequest
-	e.RawPath, e.Body, e.IsBase64Encoded = "/push", base64.StdEncoding.EncodeToString([]byte("hi")), true
-	e.RequestContext.HTTP.Method = "POST"
-	r := serveLambda(context.Background(), mux, e)
-	if r.StatusCode != http.StatusTeapot || r.Body != "hi" {
-		t.Fatalf("got %d %q", r.StatusCode, r.Body)
-	}
-}
