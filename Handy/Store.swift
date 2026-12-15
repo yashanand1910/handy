@@ -656,7 +656,7 @@ final class Store {
         if screen == "new" {
             hosts = [Demo.host, Demo.host2]
             states["gpu-box"] = Demo.state2
-            states["us-east-1"]?.clones = [Clone(repo: "cedana/marshal", path: "/home/me/code/cedana/marshal")]
+            states["us-east-1"]?.clones = [Clone(repo: "acme/infra", path: "/home/me/code/acme/infra")]
             connected.insert("gpu-box")
             used = ["us-east-1": Int(Date().timeIntervalSince1970) - 90, "gpu-box": Int(Date().timeIntervalSince1970) - 7200]
         }

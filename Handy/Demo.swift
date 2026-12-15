@@ -33,9 +33,9 @@ enum Demo {
                   Todo(text: "Write it up", status: busy ? "pending" : "completed"),
               ],
               updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim", model: "Fable 5.2")
-        // Stacks in the rail and the row: Linear (two), GitHub, marshal
+        // Stacks in the rail and the row: Linear (two), a GitHub PR and run
         a.links = ["https://linear.app/acme/issue/ENG-42", "https://linear.app/acme/issue/ENG-17",
-                   "https://github.com/yashanand1910/handy/pull/12", "https://marshal.cedana.ai/integrations/ENG-42"]
+                   "https://github.com/acme/api/pull/12", "https://github.com/acme/api/actions/runs/1234567890"]
         return a
     }
 
@@ -82,30 +82,30 @@ enum Demo {
         if background { lead.background = ["Wait for CI build and screens job", "Watch the deploy"] }
         if blocked { lead.blocked = paused }
         // Claude's limit stopped it: paused, counting down to the reset
-        var limited = Agent(id: "s5", cwd: "/home/me/code/cedana/cedana", target: nil, title: "Propagator redesign",
+        var limited = Agent(id: "s5", cwd: "/home/me/code/acme/api", target: nil, title: "Checkout redesign",
                             attach: nil, status: "idle", prompt: nil, activity: nil,
                             done: 3, total: 7, queued: nil, failed: nil, last: "w1", todos: nil,
                             updated: Int(Date().timeIntervalSince1970) - 900, frontend: "handy", model: "Opus 5.5")
         limited.blocked = paused
         // Behind origin, with a change of its own: the pill's config glyph
         return HostState(host: "us-east-1", sessions: [lead, other, waitingOnCI, asking, limited], windows: [],
-                         repos: ["/home/me/code/handy", "/home/me/code/dotfiles", "/home/me/code/cedana/cedana"],
+                         repos: ["/home/me/code/handy", "/home/me/code/dotfiles", "/home/me/code/acme/api"],
                          config: ConfigStatus(behind: 3, ahead: 0, changed: 2, unapplied: false))
     }
 
     /// `-demo new`: a second machine, in sync, with a project of its own.
     static let host2 = Host(name: "gpu-box", url: "https://demo2.invalid", online: true)
     static let state2 = HostState(host: "gpu-box", sessions: [], windows: [],
-                                  repos: ["/home/me/code/dotfiles", "/home/me/code/cedana/cedana-gpu"],
+                                  repos: ["/home/me/code/dotfiles", "/home/me/code/acme/web"],
                                   config: ConfigStatus(behind: 0, ahead: 0, changed: 0, unapplied: false))
 
     /// `-demo new`: GitHub repos to clone, newest push first.
     static let github: [GithubRepo] = [
-        .init(name: "yashanand1910/handy", description: "Your Claude sessions on iPhone and iPad", private: true, pushed: 1_764_960_000, path: "/home/me/code/handy"),
-        .init(name: "cedana/cedana", description: "Checkpoint/restore for GPU workloads", private: false, pushed: 1_764_950_000, path: "/home/me/code/cedana/cedana"),
-        .init(name: "cedana/cedana-gpu", description: "GPU interception", private: true, pushed: 1_764_940_000, path: "/home/me/code/cedana/cedana-gpu"),
-        .init(name: "cedana/marshal", description: "Integration runs per ticket", private: true, pushed: 1_764_930_000, path: "/home/me/code/cedana/marshal"),
-        .init(name: "cedana/criu", description: "Fork of CRIU", private: false, pushed: 1_764_920_000, path: "/home/me/code/cedana/criu"),
+        .init(name: "me/handy", description: "Your coding agents on iPhone and iPad", private: true, pushed: 1_764_960_000, path: "/home/me/code/handy"),
+        .init(name: "acme/api", description: "Payments API", private: false, pushed: 1_764_950_000, path: "/home/me/code/acme/api"),
+        .init(name: "acme/web", description: "Storefront web app", private: true, pushed: 1_764_940_000, path: "/home/me/code/acme/web"),
+        .init(name: "acme/infra", description: "Terraform for production", private: true, pushed: 1_764_930_000, path: "/home/me/code/acme/infra"),
+        .init(name: "acme/ml", description: "Model training jobs", private: false, pushed: 1_764_920_000, path: "/home/me/code/acme/ml"),
         .init(name: "AdventOfVim/GS1", description: "", private: false, pushed: 1_764_910_000, path: "/home/me/code/AdventOfVim/GS1"),
     ]
 
@@ -168,7 +168,7 @@ enum Demo {
             .init(date: "2026-12-0\(i + 1)", tokens: Int(m * 1_000_000))
         },
         models: [.init(name: "Opus 5.5", tokens: 9_400_000), .init(name: "Fable 5.2", tokens: 1_600_000)],
-        projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "cedana", tokens: 900_000)],
+        projects: [.init(name: "handy", tokens: 5_200_000), .init(name: "dotfiles", tokens: 4_900_000), .init(name: "api", tokens: 900_000)],
         plans: [.init(plan: "chatgpt", name: "ChatGPT", tokens: 2_100_000, manage: "https://chatgpt.com/settings/usage"),
                 .init(plan: "openrouter", name: "OpenRouter", tokens: 19_600, balance: 8.42, credits: 10, spent: 1.58,
                       manage: "https://openrouter.ai/settings/credits")])
