@@ -1,0 +1,118 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+)
+
+// errHeld means the reply can't go in right now and should wait in the queue.
+var errHeld = errors.New("held until the session is free")
+
+// deliver hands a reply to a session that isn't mid-turn, through whatever runs it.
+func deliver(a Agent, text string) error {
+	switch a.Frontend {
+	case "handy":
+		return hostDo(a.ID, hostCmd{Send: text})
+	case "terminal":
+		return tmuxPaste(a.pane, text)
+	default:
+		return errHeld // a background turn is finishing; resumed once it exits
+	}
+}
+
+// tmuxPaste types a reply into claude running in a tmux pane: a bracketed paste (so new
+// lines don't submit early), then Enter.
+func tmuxPaste(pane, text string) error {
+	load := exec.Command("tmux", "load-buffer", "-b", "handy", "-")
+	load.Stdin = strings.NewReader(text)
+	if out, err := load.CombinedOutput(); err != nil {
+		return fmt.Errorf("tmux load-buffer: %v %s", err, out)
+	}
+	if out, err := exec.Command("tmux", "paste-buffer", "-p", "-d", "-b", "handy", "-t", pane).CombinedOutput(); err != nil {
+		return fmt.Errorf("tmux paste-buffer: %v %s", err, out)
+	}
+	return exec.Command("tmux", "send-keys", "-t", pane, "Enter").Run()
+}
+
+// resume reopens a closed session in a host of its own (host.go) and sends the reply there.
+// If the reply doesn't land, the queue's retry finds the session hosted and sends it there.
+func resume(id, text string) error {
+	t := readTranscript(id)
+	if t.mod.IsZero() {
+		return errors.New("no such session on this machine")
+	}
+	cwd := t.cwd
+	if st, err := os.Stat(cwd); cwd == "" || err != nil || !st.IsDir() {
+		cwd = home
+	}
+	if err := startHost(id, cwd, true, ""); err != nil {
+		return err
+	}
+	return hostDo(id, hostCmd{Send: text})
+}
+
+// handleStop interrupts the session's turn. Queued replies then go out as usual.
+func (d *daemon) handleStop(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	a, ok := d.find(body["ID"])
+	var err error
+	switch {
+	case !ok:
+		err = errors.New("session isn't running")
+	case a.Frontend == "handy":
+		err = hostDo(a.ID, hostCmd{Interrupt: true})
+	case a.Frontend == "terminal":
+		err = exec.Command("tmux", "send-keys", "-t", a.pane, "Escape").Run()
+	default:
+		err = syscall.Kill(a.pid, syscall.SIGINT)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
+// handlePermit answers a session's permission prompt (allow, always allow, reject...).
+func (d *daemon) handlePermit(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	a, ok := d.find(body["ID"])
+	var err error
+	switch {
+	case !ok:
+		err = errors.New("session isn't running")
+	case a.Frontend == "handy":
+		err = hostDo(a.ID, hostCmd{Permit: body["Option"]})
+	default:
+		err = errors.New("permissions can only be answered for sessions agentd runs")
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
+// handleClose ends a running session. Its transcript stays: replying resumes it.
+func (d *daemon) handleClose(w http.ResponseWriter, r *http.Request) {
+	body, _ := decode(r)
+	a, ok := d.find(body["ID"])
+	if !ok {
+		return // already closed
+	}
+	var err error
+	if a.Frontend == "handy" {
+		err = hostDo(a.ID, hostCmd{Close: true})
+	} else {
+		err = syscall.Kill(a.pid, syscall.SIGTERM)
+	}
+	d.mu.Lock()
+	delete(d.queue, a.ID)
+	delete(d.hooks, a.ID)
+	d.saveQueue()
+	d.mu.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
