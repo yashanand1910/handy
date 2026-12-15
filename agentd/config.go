@@ -21,17 +21,21 @@ type ConfigStatus struct {
 }
 
 var (
-	dotfiles    = filepath.Join(home, "code/dotfiles")
 	configCache ttl[ConfigStatus]
 	// ./update writes the commit it applied here when it finishes
 	appliedPath = filepath.Join(home, ".local/state/dotfiles/applied")
 )
 
-func configState() ConfigStatus { return configCache.get(10*time.Second, readConfig) }
+func configState() ConfigStatus {
+	if !settings.canUpdate() {
+		return ConfigStatus{}
+	}
+	return configCache.get(10*time.Second, readConfig)
+}
 
 func readConfig() ConfigStatus {
 	git := func(args ...string) string {
-		out, _ := exec.Command("git", append([]string{"-C", dotfiles}, args...)...).Output()
+		out, _ := exec.Command("git", append([]string{"-C", settings.Dotfiles}, args...)...).Output()
 		return strings.TrimSpace(string(out))
 	}
 	count := func(spec string) int { n, _ := strconv.Atoi(git("rev-list", "--count", spec)); return n }
@@ -49,9 +53,9 @@ func readConfig() ConfigStatus {
 
 // fetchLoop keeps origin's refs fresh, so Behind counts what's been pushed since.
 func fetchLoop() {
-	for {
+	for settings.canUpdate() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		cmd := exec.CommandContext(ctx, "git", "-C", dotfiles, "fetch", "--quiet")
+		cmd := exec.CommandContext(ctx, "git", "-C", settings.Dotfiles, "fetch", "--quiet")
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		cmd.Run()
 		cancel()

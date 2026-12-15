@@ -34,6 +34,11 @@ func main() {
 	case "op": // a spawn or terminate, started by agentd (ops.go)
 		runOp(flag.Arg(1))
 		return
+	case "setup": // first run on a new machine (setup.go)
+		if err := runSetup(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	case "install-hooks":
 		bin, _ := os.Executable()
 		if err := installHooks(bin); err != nil {
@@ -44,7 +49,7 @@ func main() {
 
 	token := strings.TrimSpace(readFile(filepath.Join(confDir, "token")))
 	if token == "" {
-		log.Fatalf("no token in %s/token (install.sh agentd creates it)", confDir)
+		log.Fatalf("no token in %s/token (run `agentd setup`)", confDir)
 	}
 	name := strings.TrimSpace(readFile(filepath.Join(confDir, "name")))
 	if name == "" {
@@ -102,6 +107,7 @@ func main() {
 	mux.HandleFunc("GET /github-repos", d.handleGithubRepos)
 	mux.HandleFunc("POST /clone", d.handleClone)
 	mux.HandleFunc("GET /info", d.handleInfo)
+	mux.HandleFunc("GET /setup", d.handleSetup)
 	mux.HandleFunc("GET /link", d.handleLink)
 	mux.HandleFunc("GET /favicon", d.handleFavicon)
 	mux.HandleFunc("GET /ping", d.handlePing)

@@ -53,7 +53,6 @@ type Op struct {
 var (
 	opsDir    = filepath.Join(home, ".local/state/agentd/ops")
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	sshKey    = filepath.Join(home, ".ssh/master") // the yash-master key pair, on every machine
 )
 
 func opPath(id string) string { return filepath.Join(opsDir, id+".json") }
@@ -124,6 +123,10 @@ func busy(name string) bool {
 }
 
 func (d *daemon) handleSpawn(w http.ResponseWriter, r *http.Request) {
+	if !settings.canSpawn() {
+		http.Error(w, "spawning machines isn't set up here: see /setup", http.StatusBadRequest)
+		return
+	}
 	body, ok := decode(r)
 	name, region, typ := body["Name"], body["Region"], body["Type"]
 	disk, err := strconv.Atoi(body["Disk"])
@@ -283,6 +286,9 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case op.Kind == "":
 		http.Error(w, "Kind is machine or image", http.StatusBadRequest)
 		return
+	case !settings.canUpdate():
+		http.Error(w, "Update needs a dotfiles checkout with ./update: see /setup", http.StatusBadRequest)
+		return
 	case busy(d.name):
 		http.Error(w, d.name+" is already busy with an op", http.StatusBadRequest)
 		return
@@ -302,7 +308,7 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // updateSteps: what ./update will run here (Ubuntu: every install step; beam: the user ones),
 // after the pull. Publish images (./publish) runs the same, then builds.
 func updateSteps() []string {
-	out, _ := exec.Command(filepath.Join(dotfiles, "update"), "--steps").Output()
+	out, _ := exec.Command(filepath.Join(settings.Dotfiles, "update"), "--steps").Output()
 	return strings.Fields(string(out))
 }
 
@@ -398,7 +404,7 @@ func (op *Op) spawn() error {
 		op.note("Launching " + op.Type + " in " + subnet.zone)
 		nic := fmt.Sprintf(`[{"DeviceIndex":0,"SubnetId":%q,"Groups":[%q],"AssociatePublicIpAddress":true}]`, subnet.id, sg)
 		err = aws(op.Region, &op.Instance, "ec2", "run-instances", "--image-id", ami, "--instance-type", op.Type,
-			"--key-name", keyName, "--network-interfaces", nic, "--block-device-mappings", disks,
+			"--key-name", settings.Spawn.KeyName, "--network-interfaces", nic, "--block-device-mappings", disks,
 			"--tag-specifications", tags, "--metadata-options", "HttpTokens=required", "--query", "Instances[0].InstanceId")
 		if err == nil || !strings.Contains(err.Error(), "InsufficientInstanceCapacity") {
 			break
@@ -453,7 +459,7 @@ func (op *Op) spawn() error {
 	}
 
 	op.at("packages", "Bootstrapping")
-	err = op.stream(ssh(op.IP, "curl -fsSL https://raw.githubusercontent.com/yashanand1910/dotfiles/stable/scripts/bootstrap -o /tmp/bootstrap && bash /tmp/bootstrap "+op.Name), op.installLine)
+	err = op.stream(ssh(op.IP, "curl -fsSL "+shellQuote(settings.Spawn.Bootstrap)+" -o /tmp/bootstrap && bash /tmp/bootstrap "+op.Name), op.installLine)
 	if err != nil {
 		return fmt.Errorf("bootstrap: %v (last: %s)", err, op.Detail)
 	}
@@ -525,7 +531,7 @@ func (op *Op) image() error {
 // script runs a dotfiles script, following its "==> <step>" lines.
 func (op *Op) script(command string) error {
 	cmd := exec.Command("zsh", "-c", command)
-	cmd.Dir = dotfiles
+	cmd.Dir = settings.Dotfiles
 	cmd.Env = append(os.Environ(), "AGENTD_NAME="+op.Name)
 	if err := op.stream(cmd, op.installLine); err != nil {
 		return fmt.Errorf("%s: %v (%s)", command[strings.LastIndex(command, "./"):], err, op.Detail)
@@ -560,8 +566,9 @@ func (op *Op) terminate() error {
 			return fmt.Errorf("tunnel delete: %v: %s", err, out)
 		}
 	}
-	op.note("Removing handy-" + op.Name + ".yashanand.dev")
-	if err := deleteDNS("handy-" + op.Name + ".yashanand.dev"); err != nil {
+	host := strings.TrimPrefix(machineURL(op.Name), "https://")
+	op.note("Removing " + host)
+	if err := deleteDNS(host); err != nil {
 		return fmt.Errorf("DNS record: %v", err)
 	}
 	op.note(op.Name + " is gone")
@@ -602,7 +609,7 @@ var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
 // ssh runs a command on a new machine as ubuntu, with the shared key. Host keys aren't
 // pinned: the machines are new each time.
 func ssh(ip, command string) *exec.Cmd {
-	return exec.Command("ssh", "-i", sshKey, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+	return exec.Command("ssh", "-i", settings.Spawn.SSHKey, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
 		"-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=30", "ubuntu@"+ip, command)
 }
@@ -701,7 +708,7 @@ var publicDNSClient = &http.Client{Timeout: 10 * time.Second, Transport: &http.T
 
 // answers reports whether the machine's agentd is reachable through its tunnel.
 func answers(name string) bool {
-	req, _ := http.NewRequest("GET", "https://handy-"+name+".yashanand.dev/state", nil)
+	req, _ := http.NewRequest("GET", machineURL(name)+"/state", nil)
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(readFile(filepath.Join(confDir, "token"))))
 	resp, err := publicDNSClient.Do(req)
 	if err != nil {
@@ -711,18 +718,17 @@ func answers(name string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-// keyName is the key pair new machines get: ~/.ssh/master.pub, imported where it's missing.
-const keyName = "yash-master"
+// ensureKey imports the key pair new machines get (settings.Spawn: its .pub) where it's missing.
 
 func ensureKey(region string) error {
 	var names []string
-	if err := aws(region, &names, "ec2", "describe-key-pairs", "--filters", "Name=key-name,Values="+keyName, "--query", "KeyPairs[].KeyName"); err != nil {
+	if err := aws(region, &names, "ec2", "describe-key-pairs", "--filters", "Name=key-name,Values="+settings.Spawn.KeyName, "--query", "KeyPairs[].KeyName"); err != nil {
 		return err
 	}
 	if len(names) > 0 {
 		return nil
 	}
-	return aws(region, nil, "ec2", "import-key-pair", "--key-name", keyName, "--public-key-material", "fileb://"+sshKey+".pub")
+	return aws(region, nil, "ec2", "import-key-pair", "--key-name", settings.Spawn.KeyName, "--public-key-material", "fileb://"+settings.Spawn.SSHKey+".pub")
 }
 
 type subnet struct{ id, zone string }

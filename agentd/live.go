@@ -32,6 +32,10 @@ var machines struct {
 func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 	machines.Lock()
 	defer machines.Unlock()
+	if settings.Domain == "" { // just this machine, reached however the app reached it
+		writeJSON(w, []Machine{{d.name, "", true}})
+		return
+	}
 	if r.URL.Query().Has("fresh") || time.Since(machines.at) > 30*time.Second {
 		out, err := exec.Command("cloudflared", "tunnel", "list", "--output", "json").Output()
 		var tunnels []struct {
@@ -42,12 +46,10 @@ func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "cloudflared tunnel list failed", http.StatusBadGateway)
 			return
 		}
-		// The app reached us as handy-<name>.<domain>
-		_, domain, _ := strings.Cut(r.Host, ".")
 		machines.list = []Machine{}
 		for _, t := range tunnels {
 			if name, ok := strings.CutPrefix(t.Name, "handy-"); ok {
-				machines.list = append(machines.list, Machine{name, "https://" + t.Name + "." + domain, len(t.Connections) > 0})
+				machines.list = append(machines.list, Machine{name, machineURL(name), len(t.Connections) > 0})
 			}
 		}
 		machines.at = time.Now()
