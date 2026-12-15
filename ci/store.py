@@ -184,7 +184,12 @@ def draft(number=None):
     print("draft:", v["attributes"]["versionString"], v["attributes"]["appStoreState"],
           "build:", build["attributes"]["version"] if build else "none")
     for info in get_all(f"/v1/apps/{APP}/appInfos"):
-        print("age rating:", info["attributes"].get("appStoreAgeRating") or "not reported")
+        rating = info["attributes"].get("appStoreAgeRating")
+        print("age rating:", rating or "not reported")
+        if not rating:
+            declaration = call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration").get("data")
+            answers = declaration["attributes"] if declaration else {}
+            print("age questionnaire: fields with values:", sum(v is not None for v in answers.values()))
     loc = next(l for l in get_all(path + "/appStoreVersionLocalizations") if l["attributes"]["locale"] == "en-US")
     print("listing matches:", all(loc["attributes"].get(k) == LISTING[k] for k in ("description", "keywords", "promotionalText")))
     for group in get_all(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets"):

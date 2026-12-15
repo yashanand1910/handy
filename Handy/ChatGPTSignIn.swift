@@ -9,6 +9,7 @@ struct ChatGPTSection: View {
     @Environment(Store.self) private var store
     @Environment(\.webAuthenticationSession) private var webAuth
     @State private var status: [String: ChatGPTStatus] = [:]
+    @State private var unavailable: Set<String> = []
     @State private var busy: Set<String> = []
     @State private var error: String?
 
@@ -56,15 +57,22 @@ struct ChatGPTSection: View {
     }
 
     private func line(_ host: Host) -> String {
+        if Demo.screen != nil { return "Demo" }
         guard host.online else { return "Offline" }
-        guard let s = status[host.name] else { return "Checking…" }
+        guard let s = status[host.name] else { return unavailable.contains(host.name) ? "Unavailable" : "Checking…" }
         guard s.signedIn else { return "Not signed in" }
         return [s.email, "\(s.models.count) models"].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func load() async {
-        for host in store.hosts where host.online {
-            if let s = try? await API(host: host).chatgpt() { status[host.name] = s }
+        guard Demo.screen == nil else { return }
+        await withTaskGroup(of: (String, ChatGPTStatus?).self) { group in
+            for host in store.hosts where host.online {
+                group.addTask { (host.name, try? await API(host: host).chatgpt()) }
+            }
+            for await (name, s) in group {
+                if let s { status[name] = s } else { unavailable.insert(name) }
+            }
         }
     }
 

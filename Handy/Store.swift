@@ -395,7 +395,9 @@ final class Store {
     /// (a machine can't terminate itself).
     func driver(except: String? = nil) -> Host? {
         let candidates = hosts.filter { $0.online && $0.name != except && has($0, "spawn") }
-        return candidates.first { connected.contains($0.name) } ?? candidates.first
+        let confirmed = candidates.filter { setups[$0.name]?.features["spawn"] == true }
+        let eligible = confirmed.isEmpty ? candidates : confirmed
+        return eligible.first { connected.contains($0.name) } ?? eligible.first
     }
 
     func spawn(name: String, region: String, type: String, disk: Int) async throws {

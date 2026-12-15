@@ -11,23 +11,20 @@ struct MachineInfoView: View {
 
     var body: some View {
         NavigationStack {
-            // Once a second: connected for, uptime and cost so far tick along
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                ScrollViewReader { proxy in
-                    List {
-                        connection(now: context.date)
-                        if let s = store.setups[host.name], !s.suggestions.isEmpty { SetupSection(suggestions: s.suggestions) }
-                        if let load = store.loads[host.name], store.link(host) == .online { usage(load) }
-                        if let info {
-                            machine(info, now: context.date)
-                            if let ec2 = info.ec2 { instance(ec2, now: context.date).id("instance") }
-                        }
+            ScrollViewReader { proxy in
+                List {
+                    connection()
+                    if let s = store.setups[host.name], !s.suggestions.isEmpty { SetupSection(suggestions: s.suggestions) }
+                    if let load = store.loads[host.name], store.link(host) == .online { usage(load) }
+                    if let info {
+                        machine(info)
+                        if let ec2 = info.ec2 { instance(ec2).id("instance") }
                     }
-                    .task { // CI: the Instance section
-                        guard Demo.screen == "machineinstance" else { return }
-                        try? await Task.sleep(for: .seconds(0.5))
-                        proxy.scrollTo("instance", anchor: .top)
-                    }
+                }
+                .task { // CI: the Instance section
+                    guard Demo.screen == "machineinstance" else { return }
+                    try? await Task.sleep(for: .seconds(0.5))
+                    proxy.scrollTo("instance", anchor: .top)
                 }
             }
             .navigationTitle(host.name)
@@ -43,7 +40,7 @@ struct MachineInfoView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func connection(now: Date) -> some View {
+    private func connection() -> some View {
         let link = store.link(host)
         return Section("Connection") {
             LabeledContent("Status") {
@@ -60,9 +57,9 @@ struct MachineInfoView: View {
                 LabeledContent("Cloudflare edge", value: edge)
             }
             if let since = store.connectedSince[host.name], link == .online {
-                LabeledContent("Connected for", value: duration(now.timeIntervalSince(since)))
+                LabeledContent("Connected for") { elapsed(since) }
             } else if let heard = store.lastHeard(host) {
-                LabeledContent("Last heard", value: duration(now.timeIntervalSince(heard)) + " ago")
+                LabeledContent("Last heard") { elapsed(heard, suffix: " ago") }
             }
             LabeledContent("URL", value: host.url.replacingOccurrences(of: "https://", with: ""))
             if let ip = info?.ip, !ip.isEmpty {
@@ -86,7 +83,7 @@ struct MachineInfoView: View {
         }
     }
 
-    private func machine(_ info: MachineInfo, now: Date) -> some View {
+    private func machine(_ info: MachineInfo) -> some View {
         Section("Machine") {
             let model = info.cpuModel.replacingOccurrences(of: "(R)", with: "").replacingOccurrences(of: "(TM)", with: "")
             LabeledContent("CPU", value: "\(info.cpus) × \(model.isEmpty ? info.arch : model)")
@@ -100,26 +97,28 @@ struct MachineInfoView: View {
             if let config = store.states[host.name]?.config, store.link(host) == .online {
                 LabeledContent("Config", value: config.detail)
             }
-            let fetched = store.infoAt[host.name] ?? now
-            LabeledContent("Up for", value: duration(Double(info.uptime) + now.timeIntervalSince(fetched)))
+            let boot = (store.infoAt[host.name] ?? .now).addingTimeInterval(-Double(info.uptime))
+            LabeledContent("Up for") { elapsed(boot) }
         }
     }
 
-    private func instance(_ ec2: MachineInfo.EC2, now: Date) -> some View {
-        let running = Usage.date(ec2.launched).map { now.timeIntervalSince($0) }
-        return Section("Instance") {
+    private func instance(_ ec2: MachineInfo.EC2) -> some View {
+        Section("Instance") {
             LabeledContent("Type", value: ec2.type)
             LabeledContent("Region", value: "\(ec2.region) · \(ec2.zone)")
             LabeledContent("Instance", value: ec2.id)
             if ec2.price > 0 {
                 LabeledContent("Price", value: String(format: "$%.2f/hr", ec2.price))
             }
-            if let running {
-                LabeledContent("Running for", value: duration(running))
+            if let launched = Usage.date(ec2.launched) {
+                LabeledContent("Running for") { elapsed(launched) }
                 if ec2.price > 0 {
                     LabeledContent("Cost so far") {
-                        Text(String(format: "$%.2f", ec2.price * running / 3600))
-                            .contentTransition(.numericText())
+                        // No faster than the displayed price can change by a cent.
+                        TimelineView(.periodic(from: .now, by: max(1, 36 / ec2.price))) { context in
+                            Text(String(format: "$%.2f", ec2.price * context.date.timeIntervalSince(launched) / 3600))
+                                .contentTransition(.numericText())
+                        }
                     }
                 }
             }
@@ -134,6 +133,13 @@ struct MachineInfoView: View {
     }
 
     private func gb(_ v: Double) -> String { v >= 100 ? "\(Int(v.rounded())) GB" : String(format: "%.1f GB", v) }
+
+    /// Only the value ticks. Long durations don't display seconds.
+    private func elapsed(_ start: Date, suffix: String = "") -> some View {
+        TimelineView(.periodic(from: .now, by: start.timeIntervalSinceNow <= -3600 ? 60 : 1)) { context in
+            Text(duration(context.date.timeIntervalSince(start)) + suffix).monospacedDigit()
+        }
+    }
 
     /// "3d 4h", "2h 12m", "5m 3s", "12s"
     private func duration(_ t: TimeInterval) -> String {

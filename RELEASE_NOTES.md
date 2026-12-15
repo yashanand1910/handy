@@ -1,4 +1,3 @@
-- **Usage countdowns** refresh every minute on Home and in usage details, even when the percentage stays the same.
-- **Pairing** keeps independently paired machines together in the app and widgets. Leaving the demo restores your setup.
-- **Notifications** register again when Apple finishes verifying the install. Machine actions use compatible hosts.
-- **Faster refreshes** fetch history and machine details in parallel.
+- **Machine details** update elapsed times and cost without redrawing the whole sheet each second.
+- **Settings** check ChatGPT status across machines in parallel and distinguish unavailable machines from the demo.
+- **New machine** prefers a host that has confirmed it can launch instances.
