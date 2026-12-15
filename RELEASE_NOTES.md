@@ -1,4 +1,1 @@
-- **Limits pause sessions instead of ending them:** a session that hits Claude's 5-hour or weekly limit, ChatGPT's limit or OpenRouter's credit shows Paused with a countdown in the list, the chat and the Live Activity, and its reply box locks until the reset
-- **Continues by itself:** when the limit resets the session picks up where it stopped (turn it off per chat), or go on now with another plan's model, its price on the chip
-- **Replies no longer get stuck:** a session stopped by a limit held every message you sent in its queue for good
-- **Questions show their choices again while Claude's limit is used up:** choices and titles fall back to a cheap model, and are tried again after a limit resets
+- **Pairings sync through iCloud Keychain:** a machine you pair on your iPhone shows up on your iPad too

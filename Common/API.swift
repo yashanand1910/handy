@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// A machine running agentd, as its /machines lists it.
 struct Host: Codable, Identifiable, Hashable {
@@ -709,7 +710,7 @@ struct API {
         var req = URLRequest(url: u, timeoutInterval: timeout)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        req.setValue("Handy/\(build) (\(Bundle.main.bundleURL.pathExtension), \(Config.persisted ? "keychain" : "no keychain"))", forHTTPHeaderField: "User-Agent")
+        req.setValue("Handy/\(build) (\(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone") \(Bundle.main.bundleURL.pathExtension), \(Config.persisted ? "keychain" : "no keychain"))", forHTTPHeaderField: "User-Agent")
         if let body {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(body)

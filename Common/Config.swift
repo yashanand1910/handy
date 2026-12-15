@@ -22,6 +22,11 @@ enum Config {
             save(list)
         }
         persisted = Keychain.read() != nil
+        // Pairings from before they synced: once, so the iPad gets the iPhone's (and back)
+        if persisted, !list.isEmpty, !UserDefaults.standard.bool(forKey: "pairingsSynced") {
+            save(list)
+            UserDefaults.standard.set(true, forKey: "pairingsSynced")
+        }
         cached = list
         return list
     }
@@ -74,16 +79,17 @@ enum Keychain {
 
     static func read() -> Data? {
         var q = base
+        q[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
         q[kSecReturnData as String] = true
         var out: AnyObject?
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
+    /// Synced through iCloud Keychain: pair on one device, and your others have it too
     static func write(_ data: Data) {
-        let attrs: [String: Any] = [kSecValueData as String: data,
-                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
-        if SecItemUpdate(base as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(base.merging(attrs) { $1 } as CFDictionary, nil)
-        }
+        SecItemDelete(base.merging([kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]) { $1 } as CFDictionary)
+        SecItemAdd(base.merging([kSecValueData as String: data,
+                                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+                                 kSecAttrSynchronizable as String: true]) { $1 } as CFDictionary, nil)
     }
 }
