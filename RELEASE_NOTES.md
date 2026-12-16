@@ -1,3 +1,2 @@
-- **Machine details** update elapsed times and cost without redrawing the whole sheet each second.
-- **Settings** check ChatGPT status across machines in parallel and distinguish unavailable machines from the demo.
-- **New machine** prefers a host that has confirmed it can launch instances.
+- **Needs you** shows only when your answer is the last thing a session waits on: while its background tasks still run, it shows as background (the choices stay in the chat to answer early).
+- **Your picked answers** stay put like typed drafts: through a turn a background task starts, leaving the chat and relaunching, and when the same question is asked again. They clear once you send.

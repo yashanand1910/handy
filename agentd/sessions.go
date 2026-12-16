@@ -370,7 +370,9 @@ func (d *daemon) scan() []Agent {
 			a.Activity = ""
 			// Ended on a question for you (the chat's tap-to-answer choices): it needs you
 			// until you reply. Recent turns only, so a restart doesn't ask the model about old ones.
-			if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && !t.midTurn &&
+			// Not while its background tasks run: they wake it with a turn of its own, so you're
+			// only what it waits on once they're done (the chat still offers the choices).
+			if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && !t.midTurn && len(a.Background) == 0 &&
 				time.Since(t.mod) < 24*time.Hour && mayAsk(t.messages[i].Text) {
 				a.Asks = needsYou(asksNow(a.Last, t.messages[i].Text))
 			}

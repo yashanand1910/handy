@@ -49,6 +49,9 @@ final class Store {
     private(set) var seen: [String: String]
     /// Unsent replies per session, kept across leaving the chat and relaunching.
     var drafts: [String: String] // saved on leaving the app, not per keystroke
+    /// Your answers to the choices of a session's last question, until you send them (by the
+    /// question's words: see Asks.picks), saved like drafts.
+    var answered: [String: [String: Answer]]
     /// Photos pasted into a session's reply, until it's sent (not saved: they're images)
     var photos: [String: [Photo]] = [:]
     /// Each machine's Claude usage (limits are the account's, tokens the machine's).
@@ -136,6 +139,7 @@ final class Store {
         used = Self.load("used") ?? [:]
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
+        answered = Self.load("answered") ?? [:]
         jumpReady = Self.load("jumpShortcut") ?? false
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
@@ -268,6 +272,7 @@ final class Store {
         Self.save("states", states)
         Self.save("used", used)
         Self.save("drafts", drafts)
+        Self.save("answered", answered)
     }
 
     /// Independent pairings contribute separate lists. Don't let an older discovery
@@ -667,7 +672,9 @@ final class Store {
         let prompt = Demo.messages[0]
         switch screen {
         case "first": messages = ["s1": [prompt]]
-        case "asks": messages = ["s1": Demo.messages + [Demo.question]]
+        case "asks":
+            messages = ["s1": Demo.messages + [Demo.question]]
+            answered = ["s1": Demo.asks.saving(picks: [0: [0], 2: [1]], into: [:])]
         case "blocked":
             messages = ["s1": Demo.messages + [Demo.limitError]]
             catalog = Demo.catalog

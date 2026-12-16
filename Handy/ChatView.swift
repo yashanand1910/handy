@@ -68,10 +68,6 @@ struct ChatView: View {
     @State private var queueOpen = false
     /// Tap-to-answer choices for Claude's last message, when it asks something.
     @State private var asks: Asks?
-    /// Your picks among them: question -> chosen options
-    @State private var picks: [Int: Set<Int>] = Demo.screen == "asks" ? [0: [0], 2: [1]] : [:]
-    /// And what you typed under the questions that have no choices
-    @State private var answers: [Int: String] = [:]
     /// You just sent a reply to an idle session: the strip shows at once, so the input
     /// changes height one time (with your bubble) instead of again when agentd catches up.
     @State private var starting = false
@@ -299,7 +295,7 @@ struct ChatView: View {
                     }
                     ForEach(shown) { row in
                         if row.id == divider { NewDivider() }
-                        RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: $picks, answers: $answers)
+                        RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: picks, answers: answers)
                             .id(row.id)
                             // Your own message takes the place of its sent bubble: no second entrance
                             .transition(row.role == "user" ? AnyTransition.identity : AnyTransition.opacity)
@@ -440,7 +436,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: $picks, answers: $answers,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: picks, answers: answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
                       locked: locked, alternatives: alternatives, refused: (agent?.blocked?.model).flatMap { store.model($0) },
                       continueOn: { m in Task { await continueBlocked(on: m) } }, retry: { Task { await continueBlocked() } },
@@ -563,7 +559,6 @@ struct ChatView: View {
         }
         // Once a turn ends on a message from Claude, ask for its choices
         .task(id: asksKey) { await loadAsks() }
-        .onChange(of: asks?.message) { freshPicks() }
         // The choices come and go inside the message: the chat makes room in the same motion
         .animation(motion, value: liveAsks)
         .onChange(of: agent?.queued) { reconcile() }
@@ -775,7 +770,10 @@ struct ChatView: View {
             outbox.append(item)
             if agent != nil && agent?.busy != true { starting = true }
             // Answered (or passed over): the choices leave with the reply
-            if agent?.busy != true { asks = nil }
+            if agent?.busy != true {
+                asks = nil
+                store.answered[agentID] = nil
+            }
         }
         Task { await deliver(item.id) }
         Task { // if Claude never starts (the send failed), let go of the strip
@@ -808,10 +806,24 @@ struct ChatView: View {
         outbox.removeAll { $0.id == item.id }
     }
 
-    /// New choices, fresh picks.
-    private func freshPicks() {
-        if Demo.screen == nil { picks = [:] }
-        answers = [:]
+    /// Your picks among the choices (question -> chosen options), and what you typed under the
+    /// questions that have none. Kept in the store by the question's words, like a draft: they
+    /// stay through a turn a background task starts, leaving the chat and relaunching, and
+    /// carry over when the same question is asked again. Gone once you send.
+    private var picks: Binding<[Int: Set<Int>]> {
+        Binding(get: { asks?.picks(store.answered[agentID] ?? [:]) ?? [:] },
+                set: { new in
+                    guard let asks else { return }
+                    store.answered[agentID] = asks.saving(picks: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
+                })
+    }
+
+    private var answers: Binding<[Int: String]> {
+        Binding(get: { asks?.typed(store.answered[agentID] ?? [:]) ?? [:] },
+                set: { new in
+                    guard let asks else { return }
+                    store.answered[agentID] = asks.saving(typed: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
+                })
     }
 
     /// What Claude's last message asks, while it's still yours to answer: not once it's busy again.

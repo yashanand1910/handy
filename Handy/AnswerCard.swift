@@ -96,6 +96,55 @@ extension Asks {
     }
 }
 
+/// Your answer to one question, by the words of its options (indices change when it's asked again)
+struct Answer: Codable, Hashable {
+    var picked: [String] = []
+    var typed = ""
+}
+
+extension Asks {
+    /// Your saved answers as picks for these questions: matched by the question's words and
+    /// its options', so a question asked again in a later message keeps them.
+    func picks(_ saved: [String: Answer]) -> [Int: Set<Int>] {
+        var out: [Int: Set<Int>] = [:]
+        for (i, q) in questions.enumerated() {
+            let on = Set((saved[q.question]?.picked ?? []).compactMap { q.options.firstIndex(of: $0) })
+            if !on.isEmpty { out[i] = on }
+        }
+        return out
+    }
+
+    func typed(_ saved: [String: Answer]) -> [Int: String] {
+        var out: [Int: String] = [:]
+        for (i, q) in questions.enumerated() {
+            if let t = saved[q.question]?.typed, !t.isEmpty { out[i] = t }
+        }
+        return out
+    }
+
+    func saving(picks: [Int: Set<Int>], into saved: [String: Answer]) -> [String: Answer] {
+        var out = saved
+        for (i, q) in questions.enumerated() {
+            out[q.question, default: Answer()].picked = (picks[i] ?? []).sorted().compactMap { q.options.indices.contains($0) ? q.options[$0] : nil }
+            if out[q.question] == Answer() { out[q.question] = nil }
+        }
+        return out
+    }
+
+    func saving(typed: [Int: String], into saved: [String: Answer]) -> [String: Answer] {
+        var out = saved
+        for (i, q) in questions.enumerated() {
+            out[q.question, default: Answer()].typed = typed[i] ?? ""
+            if out[q.question] == Answer() { out[q.question] = nil }
+        }
+        return out
+    }
+}
+
+extension Dictionary {
+    var nilIfEmpty: Self? { isEmpty ? nil : self }
+}
+
 extension Asks {
     /// The questions it waits on you for (not the offers), by index.
     var required: [Int] { questions.indices.filter { questions[$0].optional != true } }
