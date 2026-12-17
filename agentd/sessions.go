@@ -35,8 +35,9 @@ type Agent struct {
 	Queued   []string `json:"queued,omitempty"`  // replies held until the turn ends
 	Failed   []string `json:"failed,omitempty"`  // replies that never arrived; retry or delete
 	Todos    []Todo   `json:"todos,omitempty"`
-	Last     string   `json:"last,omitempty"` // newest user or assistant message, for unread
-	Asks     string   `json:"asks,omitempty"` // the turn ended on a question for you: it, in a few words
+	Last     string   `json:"last,omitempty"`    // newest user or assistant message, for unread
+	Asks     string   `json:"asks,omitempty"`    // the turn ended on a question for you: it, in a few words
+	Threads  int      `json:"threads,omitempty"` // how many threads you've started in it (threads.go)
 	// Background: what it left running in the background and waits on (commands, monitors,
 	// agents), oldest first. Its status stays idle: you can still reply.
 	Background []string `json:"background,omitempty"`
@@ -328,6 +329,7 @@ func (d *daemon) scan() []Agent {
 
 		t := readTranscript(id)
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
+		a.Threads = t.threads
 		a.Last, a.Updated, a.Model, a.ModelID = lastID(t.messages), t.mod.Unix(), t.model, t.modelID
 		a.Background = t.runningBackground(time.Now())
 		if i := indexOf(t.messages, a.Last); i >= 0 {
@@ -372,7 +374,10 @@ func (d *daemon) scan() []Agent {
 			// until you reply. Recent turns only, so a restart doesn't ask the model about old ones.
 			// Not while its background tasks run: they wake it with a turn of its own, so you're
 			// only what it waits on once they're done (the chat still offers the choices).
-			if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && !t.midTurn && len(a.Background) == 0 &&
+			// In threads, it's an ask Claude sent that you haven't replied to in its thread.
+			if ask := openAsk(t.messages); ask != "" && !t.midTurn && len(a.Background) == 0 {
+				a.Asks = ask
+			} else if i := indexOf(t.messages, a.Last); i >= 0 && a.lastRole == "assistant" && t.messages[i].Kind == "" && !t.midTurn && len(a.Background) == 0 &&
 				time.Since(t.mod) < 24*time.Hour && mayAsk(t.messages[i].Text) {
 				a.Asks = needsYou(asksNow(a.Last, t.messages[i].Text))
 			}
@@ -420,6 +425,9 @@ func (d *daemon) handleState(w http.ResponseWriter, r *http.Request) {
 
 func (d *daemon) handleMessages(w http.ResponseWriter, r *http.Request) {
 	msgs := readTranscript(r.PathValue("id")).messages
+	if thread := r.URL.Query().Get("thread"); thread != "" {
+		msgs = threadMessages(msgs, thread)
+	}
 	if before := r.URL.Query().Get("before"); before != "" {
 		msgs = msgs[:max(0, indexOf(msgs, before))] // unknown id: nothing older
 	}
@@ -468,12 +476,17 @@ func (d *daemon) handleNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		return
 	}
-	if err := hostDo(id, hostCmd{Send: prompt}); err != nil {
+	// Its first message starts its first thread
+	thread := body["Thread"]
+	if !threadID.MatchString(thread) {
+		thread = newThreadID()
+	}
+	if err := hostDo(id, hostCmd{Send: wrapThread(thread, prompt)}); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	log.Printf("new %s in %s", short(id), dir)
-	writeJSON(w, map[string]string{"id": id})
+	writeJSON(w, map[string]string{"id": id, "thread": thread})
 }
 
 // asksNow is asksFor without waiting: the choices if they're known, otherwise none yet while

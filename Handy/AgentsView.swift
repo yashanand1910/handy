@@ -6,13 +6,26 @@ struct Route: Hashable {
     let host: Host
     let id: String
     var title: String?
+    /// Inside the session: nil is its threads (SessionView), "" its activity (every step and
+    /// note, the chat as it is without threads), anything else that thread
+    var thread: String? = nil
 
     // The same session is the same route, whatever its title says by now: the iPad sidebar
     // highlights the open chat by this
-    static func == (a: Route, b: Route) -> Bool { a.host.name == b.host.name && a.id == b.id }
+    static func == (a: Route, b: Route) -> Bool { a.host.name == b.host.name && a.id == b.id && a.thread == b.thread }
     func hash(into h: inout Hasher) {
         h.combine(host.name)
         h.combine(id)
+        h.combine(thread)
+    }
+
+    /// The session itself (its threads)
+    var session: Route { Route(host: host, id: id, title: title) }
+    func inThread(_ t: String) -> Route { Route(host: host, id: id, title: title, thread: t) }
+
+    /// Where a route inside a session goes.
+    @MainActor @ViewBuilder static func destination(_ r: Route) -> some View {
+        if r.thread == nil { SessionView(route: r) } else { ChatView(route: r) }
     }
 }
 
@@ -23,6 +36,8 @@ struct AgentsView: View {
     @Environment(Store.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [Route] = []
+    /// What's open inside the iPad's session (a thread, its activity)
+    @State private var detailPath: [Route] = []
     /// The open chat, on iPad
     @State private var selected: Route? = Demo.screen == "split" ? Route(host: Demo.host, id: "s1") : nil
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -83,9 +98,10 @@ struct AgentsView: View {
             NavigationSplitView(columnVisibility: $columns) {
                 home
             } detail: {
-                NavigationStack {
+                NavigationStack(path: $detailPath) {
                     if let selected {
-                        ChatView(route: selected).id(selected)
+                        SessionView(route: selected).id(selected)
+                            .navigationDestination(for: Route.self) { Route.destination($0) }
                     } else {
                         Text("Choose a session to open it here")
                             .foregroundStyle(.secondary)
@@ -96,7 +112,8 @@ struct AgentsView: View {
             .onChange(of: store.opening) {
                 if let r = store.opening {
                     store.showNew = false
-                    selected = r
+                    selected = r.session
+                    detailPath = r.thread == nil ? [] : [r]
                     store.opening = nil
                 }
             }
@@ -110,12 +127,12 @@ struct AgentsView: View {
         } else {
             NavigationStack(path: $path) {
                 home
-                    .navigationDestination(for: Route.self) { ChatView(route: $0) }
+                    .navigationDestination(for: Route.self) { Route.destination($0) }
             }
             .onChange(of: store.opening) {
                 if let r = store.opening {
                     store.showNew = false
-                    path = [r]
+                    path = r.thread == nil ? [r] : [r.session, r]
                     store.opening = nil
                 }
             }

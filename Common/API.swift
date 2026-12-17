@@ -23,6 +23,7 @@ struct Agent: Codable, Identifiable, Hashable {
     var effort: String? = nil  // sessions agentd runs: the effort chosen for it; nil for the default
     var permit: [Choice]? = nil // answers to its open permission prompt
     var asks: String? = nil // its turn ended on a question for you: it, in a few words
+    var threads: Int? = nil // how many threads you've started in it; nil before the first
     var background: [String]? = nil // tasks it left running in the background, oldest first
     /// The PRs, issues, runs, Linear tickets and marshal integrations it's about, newest mention
     /// first, written as links or not (agentd resolves "CED-2654", "cedana#1014", its branch's PR)
@@ -465,6 +466,27 @@ struct Message: Codable, Hashable, Identifiable {
     let role: String // user | assistant | tool
     let text: String
     var at: Int? = nil // when it was written, unix seconds; a tool step: when it started (newer agentd)
+    /// The thread it's in: yours, or Claude's answer or ask to it. nil for Claude's working
+    /// notes and tools, and in a session without threads
+    var thread: String? = nil
+    var kind: String? = nil // answer | ask: Claude's, sent to a thread
+    var questions: [Asks.Question]? = nil // an ask's
+}
+
+/// One thread of a session (GET /sessions/{id}/threads).
+struct ThreadInfo: Codable, Hashable, Identifiable {
+    let id: String
+    let title: String
+    let last: String // its newest message's id
+    let text: String // and that message's first line
+    let role: String // user | assistant
+    var kind: String? = nil // answer | ask
+    let updated: Int
+    let count: Int
+    var closed: Bool? = nil
+
+    /// Claude asked you something there and you haven't replied
+    var asking: Bool { role == "assistant" && kind == "ask" }
 }
 
 struct APIError: LocalizedError {
@@ -496,15 +518,15 @@ struct API {
     func state() async throws -> HostState { try JSONDecoder().decode(HostState.self, from: await call("/state", timeout: 15)) }
 
     /// A page of messages: the newest, or the ones just before `before`.
-    func messages(_ id: String, before: String? = nil) async throws -> [Message] {
-        var path = "/sessions/\(id)/messages"
-        if let before { path += "?before=\(before)" }
+    func messages(_ id: String, before: String? = nil, thread: String? = nil) async throws -> [Message] {
+        var path = "/sessions/\(id)/messages?thread=\(thread ?? "")"
+        if let before { path += "&before=\(before)" }
         return try JSONDecoder().decode([Message].self, from: await call(path, timeout: 15))
     }
 
     /// Returns whether agentd queued the reply until the current turn ends.
-    func send(_ id: String, _ prompt: String) async throws -> Bool {
-        let data = try await call("/send", ["ID": id, "Prompt": prompt], timeout: 20)
+    func send(_ id: String, _ prompt: String, thread: String? = nil) async throws -> Bool {
+        let data = try await call("/send", ["ID": id, "Prompt": prompt, "Thread": thread ?? ""], timeout: 20)
         return (try? JSONDecoder().decode([String: Bool].self, from: data))?["queued"] ?? false
     }
 
@@ -549,6 +571,15 @@ struct API {
 
     /// Choices for the session's last message. The first ask for a message takes a few
     /// seconds (a small model reads it); after that it's instant.
+    func threads(_ id: String) async throws -> [ThreadInfo] {
+        try JSONDecoder().decode([ThreadInfo].self, from: await call("/sessions/\(id)/threads", timeout: 15))
+    }
+
+    /// Tucks a thread away (or brings it back). An answer to it brings it back too.
+    func closeThread(_ id: String, _ thread: String, closed: Bool = true) async throws {
+        _ = try await call("/sessions/\(id)/threads/\(thread)/close", ["Closed": closed ? "true" : "false"])
+    }
+
     func asks(_ id: String) async throws -> Asks { try JSONDecoder().decode(Asks.self, from: await call("/sessions/\(id)/asks", timeout: 45)) }
 
     func permit(_ id: String, _ option: String) async throws { _ = try await call("/permit", ["ID": id, "Option": option]) }
@@ -587,8 +618,8 @@ struct API {
 
     /// Starts a session and returns its id, or nil if Claude was slow to start (or agentd predates ids).
     /// Opening nvim and Claude can take most of a minute.
-    func start(repo: String, prompt: String, model: String = "default") async throws -> String? {
-        let data = try await call("/new", ["Repo": repo, "Prompt": prompt, "Model": model], timeout: 90)
+    func start(repo: String, prompt: String, model: String = "default", thread: String? = nil) async throws -> String? {
+        let data = try await call("/new", ["Repo": repo, "Prompt": prompt, "Model": model, "Thread": thread ?? ""], timeout: 90)
         let id = (try? JSONDecoder().decode([String: String].self, from: data))?["id"] ?? ""
         return id.isEmpty ? nil : id
     }
@@ -671,12 +702,12 @@ struct API {
     /// Streams /events until the connection drops. agentd sends a comment every 15s, so a
     /// 30s silence means the stream is dead. With a session, "messages" events carry only
     /// what came after `after` (see MessagesEvent).
-    func events(session: String? = nil, after: String? = nil) -> AsyncThrowingStream<Event, Error> {
+    func events(session: String? = nil, after: String? = nil, thread: String? = nil) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     var path = "/events"
-                    if let session { path += "?session=\(session)&after=\(after ?? "")" }
+                    if let session { path += "?session=\(session)&after=\(after ?? "")&thread=\(thread ?? "")" }
                     let (bytes, resp) = try await URLSession.shared.bytes(for: request(path, timeout: 30))
                     try check(resp, nil)
                     var name = "message"

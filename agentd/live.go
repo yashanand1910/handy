@@ -73,6 +73,7 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	session, after := r.URL.Query().Get("session"), r.URL.Query().Get("after")
+	thread := r.URL.Query().Get("thread") // only that thread's messages
 
 	var lastKey []byte
 	var lastLoad *Load
@@ -113,6 +114,9 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			msgs := readTranscript(session).messages
+			if thread != "" {
+				msgs = threadMessages(msgs, thread)
+			}
 			reset, i := false, indexOf(msgs, after)
 			if i < 0 {
 				reset, msgs = true, tail(msgs, pageSize)

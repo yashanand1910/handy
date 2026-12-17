@@ -107,8 +107,10 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /events[?session=id[&after=msg][&pane=%N]]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and for that session `messages` plus (hosted) `live` (`{"text"}`: the reply being written, `""` once it's in the messages). `pane`: the tmux pane of the nvim showing it, for Jump in |
 | `GET /machines[?fresh]` | `[{name, url, online}]`: with `domain` set, every `handy-*` tunnel (cached 30 s; `fresh` skips the cache); otherwise just this machine, with `url` empty |
 | `GET /setup` | `{features, suggestions}`: what's on here (`claude`, `hooks`, `jump`, `push`, `machines`, `spawn`, `update`, `github`) and, for what's off, `{id, title, detail, fix}` (`fix`: a command, or empty) |
-| `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant`, `tool` or `error` (an API error Claude Code ended the turn with) and `at` is when it was written (a tool step: when it started) |
-| `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
+| `GET /sessions/{id}/messages?thread=` | `[{id, role, text, at, thread, kind, questions}]`, where role is `user`, `assistant`, `tool` or `error` (an API error Claude Code ended the turn with) and `at` is when it was written (a tool step: when it started). With `thread`, only that thread: your messages in it and Claude's answers and asks (`kind`) to it |
+| `GET /sessions/{id}/threads` | The session's threads, newest first: `[{id, title, last, text, role, kind, updated, count, closed}]` |
+| `POST /sessions/{id}/threads/{thread}/close {"Closed"}` | Tuck a thread away (`"true"`) or bring it back; a new message in it brings it back too |
+| `POST /send {"ID", "Prompt", "Thread"?}` | Reply to a session, in a thread if given (Claude gets it in the thread's tag). `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
 | `GET /uploads/{name}` | A photo `/upload` saved (the app's thumbnails in the chat) |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |

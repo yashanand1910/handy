@@ -1,1 +1,3 @@
-- **Older messages** keep loading as you scroll up past what's loaded, page after page, and the extra pages are let go once you're back at the bottom.
+- **Threads:** a session now opens to your threads. Each request you start is its own thread, and Claude replies inside it while still seeing all the session's work. What's waiting for you sorts to the top: questions first, then answers you haven't read.
+- **Nothing gets buried:** Claude sends answers and questions to their thread on purpose; its working notes and steps stay in the session's Activity.
+- **Older sessions** without threads open as their chat, as before, with New thread at the top.

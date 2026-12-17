@@ -28,6 +28,9 @@ func main() {
 	case "hook": // run by Claude Code on session events
 		runHook()
 		return
+	case "mcp": // the handy tools, served to a hosted claude (threads.go)
+		runMCP()
+		return
 	case "host": // one session's claude, started by agentd (host.go)
 		runHost(flag.Args()[1:])
 		return
@@ -73,6 +76,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", d.handleState)
 	mux.HandleFunc("GET /sessions/{id}/messages", d.handleMessages)
+	mux.HandleFunc("GET /sessions/{id}/threads", d.handleThreads)
+	mux.HandleFunc("POST /sessions/{id}/threads/{thread}/close", d.handleCloseThread)
 	mux.HandleFunc("GET /sessions/{id}/asks", d.handleAsks)
 	mux.HandleFunc("GET /sessions/{id}/edits", d.handleEdits)
 	mux.HandleFunc("POST /permit", d.handlePermit)

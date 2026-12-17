@@ -72,7 +72,9 @@ func claudeArgs(id string, resume bool, model string) []string {
 	args := []string{"-ic", `exec "$@"`, "zsh", "claude", "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", "auto",
-		"--allowedTools", "Grep,Glob", "--disallowedTools", "AskUserQuestion"}
+		"--allowedTools", "Grep,Glob," + answerTool + "," + askTool, "--disallowedTools", "AskUserQuestion",
+		// Threads (threads.go): the tools that reach you, and how to use them
+		"--mcp-config", mcpConfig(), "--append-system-prompt", threadsPrompt}
 	if resume {
 		args = append(args, "--resume", id)
 	} else {

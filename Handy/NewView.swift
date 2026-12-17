@@ -323,13 +323,15 @@ struct ProjectView: View {
         defer { starting = false }
         do {
             let title = message
-            let id = try await API(host: repo.host).start(repo: repo.path, prompt: title, model: model)
+            // Its first message is its first thread, which opens
+            let thread = newThreadID()
+            let id = try await API(host: repo.host).start(repo: repo.path, prompt: title, model: model, thread: thread)
             prompt.wrappedValue = ""
             photos = []
             await store.refresh()
             // Without an id, guessing would open some other busy session: show the list instead.
             if let id {
-                open(Route(host: repo.host, id: id, title: running.first { $0.id == id }?.name ?? title))
+                open(Route(host: repo.host, id: id, title: running.first { $0.id == id }?.name ?? title, thread: thread))
             } else {
                 dismiss()
             }
