@@ -1,2 +1,1 @@
-- **Scrolling up** a long chat or Activity is seamless: older messages load well before you reach them and appear above without moving what you're reading.
-- **Threads** show only their own queued replies.
+- **Scrolling up** is steady again: older messages load only once you've scrolled to the very top and stopped, with a spinner while they come, and appear above without moving what you're reading.

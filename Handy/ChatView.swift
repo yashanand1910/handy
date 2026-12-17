@@ -345,9 +345,8 @@ struct ChatView: View {
                 // Near: the end is less than a quarter of the visible chat below it (about 150pt
                 // on a phone, more on an iPad, less with the keyboard up)
                 let gap = g.contentSize.height - visibleBottom
-                // Near the top: within two screens of it, so older rows are built (and the page
-                // before fetched) while they're still out of sight, never in front of you
-                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < max(800, g.containerSize.height * 2),
+                // At the top: what's above comes once you're there (and at rest, see showOlder)
+                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 40,
                                    bottom: gap <= max(60, g.containerSize.height / 4), end: gap <= 2)
             } action: { old, edges in
                 if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) following \(atBottom)") }
@@ -367,6 +366,8 @@ struct ChatView: View {
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase == .interacting || phase == .decelerating
                 dragging = phase == .interacting
+                // Came to rest at the top (after the bounce): now the rows above come in
+                if phase == .idle && nearTop && positioned && !jumping { showOlder(settled, from: start) }
             }
             // Dragging the chat down (back through it) puts the input away
             // (in 8pt steps: this runs while you scroll, and needn't on every frame)
@@ -384,10 +385,6 @@ struct ChatView: View {
             // At the bottom, anything that changes size (a message, the input, the keyboard, the
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
-            // Still near the top as you scroll on (the edges don't change there): keep building
-            .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 50) } action: { _, _ in
-                if nearTop && positioned && !jumping { showOlder(settled, from: start) }
-            }
             .scrollDismissesKeyboard(.interactively)
             // Like Messages: the chat itself blurs away under the bar, progressively, with no
             // background of its own (the system's soft scroll edge effect)
@@ -693,15 +690,16 @@ struct ChatView: View {
         flinger.setContentOffset(flinger.contentOffset, animated: false)
     }
 
-    /// Near the top: build more of the rows already loaded, then fetch the page before.
-    /// A few rows at a time (building many at once can drop a frame), and the page before is
-    /// fetched while there are still rows to build, so the start is never reached while scrolling.
+    /// At the top, at rest: build the next rows already loaded above you, all at once, held so
+    /// what you're reading stays put (scroll on up into them); with none left, fetch the page
+    /// before (a spinner over the top meanwhile), then build it the same way. Never while your
+    /// finger or a fling is moving the chat: moving the offset under a scroll made it jitter.
     private func showOlder(_ rows: [Row], from start: Int) {
+        guard !userScrolling else { return }
         if start > 0 {
-            hold.arm() // (again: each build holds for its own second)
-            topMessage = rows[max(0, start - 20)].messages.first?.id
-        }
-        if start < 40 && !olderDone && messages.count >= 40 {
+            hold.arm()
+            topMessage = rows[max(0, start - 40)].messages.first?.id
+        } else if !olderDone && messages.count >= 40 {
             Task { await loadOlder() }
         }
     }
@@ -768,7 +766,7 @@ struct ChatView: View {
         guard let older = page else { return }
         if older.isEmpty { olderDone = true; return }
         store.messages[key] = older + messages // topMessage holds: what you're reading stays put
-        if nearTop {
+        if nearTop && !userScrolling {
             let rows = self.rows
             let settled = running(rows) == nil ? rows : Array(rows.dropLast())
             showOlder(settled, from: firstShown(settled))
@@ -1124,7 +1122,7 @@ extension ChatView {
 /// Rows built above what you're reading make the chat taller above it: the offset moves by as
 /// much, in the same layout pass (the content size's own change, before anything is drawn),
 /// so nothing on screen moves. SwiftUI's own anchors can't: the top anchor keeps the offset
-/// and everything slid down by the new rows' height. Armed for a second after each build: rows finish measuring a little after they appear.
+/// and everything slid down by the new rows' height. Armed briefly for each build, only with the chat at rest.
 @MainActor final class PrependHold {
     private(set) var armed = false
     private var watch: NSKeyValueObservation?
@@ -1141,9 +1139,9 @@ extension ChatView {
 
     func arm() {
         armed = true
-        until = Date().addingTimeInterval(1)
+        until = Date().addingTimeInterval(0.4)
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(0.4))
             if Date() >= self.until { self.armed = false }
         }
     }
