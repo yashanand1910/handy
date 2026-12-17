@@ -678,6 +678,7 @@ final class Store {
         let prompt = Demo.messages[0]
         switch screen {
         case "first": messages = ["s1": [prompt]]
+        case "older": messages = ["s1": Array(Demo.older.suffix(80))]
         case "asks":
             messages = ["s1": Demo.messages + [Demo.question]]
             answered = ["s1": Demo.asks.saving(picks: [0: [0], 2: [1]], into: [:])]

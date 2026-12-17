@@ -33,11 +33,13 @@ type Agent struct {
 	Effort   string   `json:"effort,omitempty"`  // hosted: the effort chosen for it (low ... max); "" for the default
 	Permit   []Choice `json:"permit,omitempty"`  // answers to the open permission prompt
 	Queued   []string `json:"queued,omitempty"`  // replies held until the turn ends
-	Failed   []string `json:"failed,omitempty"`  // replies that never arrived; retry or delete
-	Todos    []Todo   `json:"todos,omitempty"`
-	Last     string   `json:"last,omitempty"`    // newest user or assistant message, for unread
-	Asks     string   `json:"asks,omitempty"`    // the turn ended on a question for you: it, in a few words
-	Threads  int      `json:"threads,omitempty"` // how many threads you've started in it (threads.go)
+	// And each one's thread ("" outside threads), in the same order, so a thread shows its own
+	QueuedThreads []string `json:"queuedThreads,omitempty"`
+	Failed        []string `json:"failed,omitempty"` // replies that never arrived; retry or delete
+	Todos         []Todo   `json:"todos,omitempty"`
+	Last          string   `json:"last,omitempty"`    // newest user or assistant message, for unread
+	Asks          string   `json:"asks,omitempty"`    // the turn ended on a question for you: it, in a few words
+	Threads       int      `json:"threads,omitempty"` // how many threads you've started in it (threads.go)
 	// Background: what it left running in the background and waits on (commands, monitors,
 	// agents), oldest first. Its status stays idle: you can still reply.
 	Background []string `json:"background,omitempty"`
@@ -258,6 +260,7 @@ func (d *daemon) sessions() []Agent {
 				agents[i].Failed = append(agents[i].Failed, q.Text)
 			case q.Sent.IsZero():
 				agents[i].Queued = append(agents[i].Queued, q.Text)
+				agents[i].QueuedThreads = append(agents[i].QueuedThreads, q.Thread)
 			}
 		}
 	}

@@ -210,6 +210,15 @@ jobs:
           done
           # Let it finish: its per-frame scroll offsets ("motion" in layout.log) show any jump
           sleep 22
+          # Scrolling up a long chat (-demo older): older pages must arrive above without moving
+          # what's on screen ("older" lines in layout.log, older-NN frames)
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo older
+          sleep 2
+          for i in $(seq -w 1 50); do
+            xcrun simctl io "$udid" screenshot "shots/older-$i.png" >/dev/null 2>&1
+            sleep 0.25
+          done
+          sleep 3
           # Machine op cards in slow motion (-demo opmotion): a finished card is dismissed, then
           # a running one's steps open and close
           xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo opmotion
@@ -230,7 +239,7 @@ jobs:
             sleep 3
             xcrun simctl io "$ipad" screenshot "shots/ipad-$screen.png"
           done
-          xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
+          xcrun simctl spawn "$udid" log show --last 30m --style compact --predicate 'subsystem == "dev.yashanand.handy"' > shots/layout.log || true
           tail -60 shots/layout.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

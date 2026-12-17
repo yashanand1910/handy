@@ -87,6 +87,8 @@ struct ChatView: View {
     /// Near the top of what's built: an older page that lands then is built right away (the
     /// scroll edges don't change when it lands, so nothing else would build it).
     @State private var nearTop = false
+    /// Holds what you're reading in place while rows are built above it (see PrependHold)
+    @State private var hold = PrependHold()
     @State private var loadingOlder = false
     @State private var collapsed = false
     @State private var typing = false
@@ -303,9 +305,6 @@ struct ChatView: View {
                 // Not lazy: rows keep their measured heights, so scrolling up never re-lays out
                 // what's above you. Only the rows from topMessage on are built.
                 VStack(alignment: .leading, spacing: 14) {
-                    if loadingOlder {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
                     ForEach(shown) { row in
                         if row.id == divider { NewDivider() }
                         RowView(row: row, asks: row.id == liveAsks?.message ? liveAsks : nil, picks: picks, answers: answers)
@@ -327,7 +326,7 @@ struct ChatView: View {
                     Color.clear.frame(height: 12).id("end")
                 }
                 .scrollTargetLayout()
-                .background(EnclosingScrollView { flinger = $0 })
+                .background(EnclosingScrollView { flinger = $0; hold.attach($0) })
                 .edgeMargin()
                 .padding(.top, 8)
                 // The finished steps join the chat in step with the strip leaving
@@ -346,7 +345,9 @@ struct ChatView: View {
                 // Near: the end is less than a quarter of the visible chat below it (about 150pt
                 // on a phone, more on an iPad, less with the keyboard up)
                 let gap = g.contentSize.height - visibleBottom
-                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 400,
+                // Near the top: within two screens of it, so older rows are built (and the page
+                // before fetched) while they're still out of sight, never in front of you
+                return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < max(800, g.containerSize.height * 2),
                                    bottom: gap <= max(60, g.containerSize.height / 4), end: gap <= 2)
             } action: { old, edges in
                 if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) following \(atBottom)") }
@@ -383,6 +384,10 @@ struct ChatView: View {
             // At the bottom, anything that changes size (a message, the input, the keyboard, the
             // current task coming and going) keeps you at the bottom. Scrolled up, nothing moves.
             .defaultScrollAnchor(atBottom ? .bottom : .top, for: .sizeChanges)
+            // Still near the top as you scroll on (the edges don't change there): keep building
+            .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 50) } action: { _, _ in
+                if nearTop && positioned && !jumping { showOlder(settled, from: start) }
+            }
             .scrollDismissesKeyboard(.interactively)
             // Like Messages: the chat itself blurs away under the bar, progressively, with no
             // background of its own (the system's soft scroll edge effect)
@@ -390,6 +395,14 @@ struct ChatView: View {
             .onAppear { self.proxy = proxy }
         }
         .overlay { if !positioned { ProgressView() } }
+        // Scrolled to the very start of what's here while the page before is still coming: a
+        // spinner over the top, outside the chat's layout, so nothing in it moves
+        .overlay(alignment: .top) {
+            if loadingOlder && positioned && firstShown(rows) == 0 {
+                ProgressView().padding(.top, headerHeight + 8).transition(.opacity)
+            }
+        }
+        .animation(motion, value: loadingOlder)
         // The chat's PRs, tickets and runs float under the bar's buttons (under the queue's blur)
         .overlay {
             let main = mainLinks, links = self.links
@@ -569,6 +582,7 @@ struct ChatView: View {
         .task {
             if Demo.screen == "slow" && Demo.script == nil { Task { await logMotion() } }
             if Demo.screen == "live" { await demoLive() }
+            if Demo.screen == "older" { await demoOlder() }
             if Demo.script == "keys" { await demoKeys() }
             else if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
         }
@@ -680,10 +694,14 @@ struct ChatView: View {
     }
 
     /// Near the top: build more of the rows already loaded, then fetch the page before.
+    /// A few rows at a time (building many at once can drop a frame), and the page before is
+    /// fetched while there are still rows to build, so the start is never reached while scrolling.
     private func showOlder(_ rows: [Row], from start: Int) {
         if start > 0 {
-            topMessage = rows[max(0, start - 40)].messages.first?.id
-        } else if !olderDone && messages.count >= 40 {
+            hold.arm() // (again: each build holds for its own second)
+            topMessage = rows[max(0, start - 20)].messages.first?.id
+        }
+        if start < 40 && !olderDone && messages.count >= 40 {
             Task { await loadOlder() }
         }
     }
@@ -740,7 +758,14 @@ struct ChatView: View {
         guard !loadingOlder, let first = messages.first?.id else { return }
         loadingOlder = true
         defer { loadingOlder = false }
-        guard let older = try? await API(host: host).messages(agentID, before: first, thread: thread) else { return }
+        var page: [Message]? = nil
+        if Demo.screen == "older" { // a page from the demo's long chat, as slow as a real fetch
+            try? await Task.sleep(for: .seconds(0.6))
+            page = Array(Demo.older.prefix { $0.id != first }.suffix(80))
+        } else {
+            page = try? await API(host: host).messages(agentID, before: first, thread: thread)
+        }
+        guard let older = page else { return }
         if older.isEmpty { olderDone = true; return }
         store.messages[key] = older + messages // topMessage holds: what you're reading stays put
         if nearTop {
@@ -783,7 +808,12 @@ struct ChatView: View {
     private var queue: [Queued] {
         let mine = outbox.filter(\.waiting).map { Queued(text: $0.text, sending: $0.phase == .sending) }
         let shown = Set(outbox.map(\.text))
-        return mine + (agent?.queued ?? []).filter { !shown.contains($0) }.map { Queued(text: $0, sending: false) }
+        // Only this chat's: a thread's own, or (in the activity) all of them
+        let threads = agent?.queuedThreads ?? []
+        let held = (agent?.queued ?? []).enumerated().filter { i, text in
+            !shown.contains(text) && (thread == nil || (threads.indices.contains(i) && threads[i] == thread))
+        }
+        return mine + held.map { Queued(text: $0.element, sending: false) }
     }
 
     private func cancel(_ q: Queued) async {
@@ -988,6 +1018,22 @@ struct ChatView: View {
         }
     }
 
+    /// `-demo older`: scrolls up a long chat at a steady pace, logging each frame's offset and
+    /// content height ("older" in layout.log). A page built above you must move the offset by
+    /// as much as the height grew: anything else moved what's on screen.
+    private func demoOlder() async {
+        try? await Task.sleep(for: .seconds(2))
+        atBottom = false // as your finger would
+        let start = Date()
+        while Date().timeIntervalSince(start) < 14, let s = flinger {
+            let y = s.contentOffset.y, h = s.contentSize.height
+            layoutLog.notice("older t \(Date().timeIntervalSince(start), format: .fixed(precision: 3), privacy: .public) y \(Double(y), format: .fixed(precision: 1), privacy: .public) h \(Double(h), format: .fixed(precision: 1), privacy: .public) msgs \(messages.count, privacy: .public) loading \(loadingOlder, privacy: .public)")
+            let top = -s.adjustedContentInset.top
+            if y > top + 1 { s.setContentOffset(CGPoint(x: 0, y: max(top, y - 25)), animated: false) }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     private func demoSlow() async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         let text = "Run it again, **twice**"
@@ -1075,6 +1121,34 @@ extension ChatView {
 }
 
 /// Hands over the UIScrollView a SwiftUI ScrollView is drawn with, found from inside its content.
+/// Rows built above what you're reading make the chat taller above it: the offset moves by as
+/// much, in the same layout pass (the content size's own change, before anything is drawn),
+/// so nothing on screen moves. SwiftUI's own anchors can't: the top anchor keeps the offset
+/// and everything slid down by the new rows' height. Armed for a second after each build: rows finish measuring a little after they appear.
+@MainActor final class PrependHold {
+    private(set) var armed = false
+    private var watch: NSKeyValueObservation?
+    private var until = Date.distantPast
+
+    func attach(_ scroll: UIScrollView) {
+        watch = scroll.observe(\.contentSize, options: [.old, .new]) { [weak self] s, change in
+            MainActor.assumeIsolated {
+                guard let self, self.armed, let old = change.oldValue, let new = change.newValue, new.height > old.height else { return }
+                s.contentOffset.y += new.height - old.height
+            }
+        }
+    }
+
+    func arm() {
+        armed = true
+        until = Date().addingTimeInterval(1)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if Date() >= self.until { self.armed = false }
+        }
+    }
+}
+
 struct EnclosingScrollView: UIViewRepresentable {
     let found: (UIScrollView) -> Void
     func makeUIView(context: Context) -> Probe { Probe(found: found) }

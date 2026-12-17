@@ -13,6 +13,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let done: Int
     let total: Int
     let queued: [String]?
+    var queuedThreads: [String]? = nil // each queued reply's thread ("" outside threads), in order
     let failed: [String]? // replies that never arrived; retry or delete
     let last: String? // newest user or assistant message id
     let todos: [Todo]?

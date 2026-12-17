@@ -109,6 +109,15 @@ enum Demo {
         .init(name: "AdventOfVim/GS1", description: "", private: false, pushed: 1_764_910_000, path: "/home/me/code/AdventOfVim/GS1"),
     ]
 
+    /// `-demo older`: a long chat, its newest page loaded and the rest a page at a time
+    static let older: [Message] = (0..<320).map { i in
+        switch i % 4 {
+        case 0: Message(id: "o\(i)", role: "user", text: "Question \(i / 4): can you check the **reconnect** path again?")
+        case 1, 2: Message(id: "o\(i)", role: "tool", text: "Bash: Run step \(i)")
+        default: Message(id: "o\(i)", role: "assistant", text: String(repeating: "Reply \(i): the run passed and the race is gone. ", count: 1 + i % 5))
+        }
+    }
+
     static let messages: [Message] = [
         Message(id: "m1", role: "user", text: "The **reconnect** test flakes about 1 in 5 runs. Can you find out why?\n\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-1.jpg\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-2.jpg"),
         Message(id: "t1", role: "tool", text: "Bash: Run the test 20 times"),
