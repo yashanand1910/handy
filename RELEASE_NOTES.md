@@ -1,2 +1,1 @@
-- **Needs you** shows only when your answer is the last thing a session waits on: while its background tasks still run, it shows as background (the choices stay in the chat to answer early).
-- **Your picked answers** stay put like typed drafts: through a turn a background task starts, leaving the chat and relaunching, and when the same question is asked again. They clear once you send.
+- **Older messages** keep loading as you scroll up past what's loaded, page after page, and the extra pages are let go once you're back at the bottom.

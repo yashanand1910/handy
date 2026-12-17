@@ -84,6 +84,9 @@ struct ChatView: View {
     /// The UIScrollView under the chat, only to stop a fling (see halt).
     @State private var flinger: UIScrollView?
     @State private var olderDone = false
+    /// Near the top of what's built: an older page that lands then is built right away (the
+    /// scroll edges don't change when it lands, so nothing else would build it).
+    @State private var nearTop = false
     @State private var loadingOlder = false
     @State private var collapsed = false
     @State private var typing = false
@@ -343,9 +346,11 @@ struct ChatView: View {
                 if edges.bottom {
                     if !atBottom { atBottom = true }
                     markSeen()
+                    if !old.bottom { unloadOlder() }
                 } else if userScrolling {
                     atBottom = false
                 }
+                if nearTop != edges.top { nearTop = edges.top }
                 if edges.top && positioned { showOlder(settled, from: start) }
             }
             .onScrollPhaseChange { _, phase in
@@ -727,7 +732,22 @@ struct ChatView: View {
         defer { loadingOlder = false }
         guard let older = try? await API(host: host).messages(agentID, before: first) else { return }
         if older.isEmpty { olderDone = true; return }
-        store.messages[agentID] = older + messages // topMessage holds: the page shows as you scroll on
+        store.messages[agentID] = older + messages // topMessage holds: what you're reading stays put
+        if nearTop {
+            let rows = self.rows
+            let settled = running(rows) == nil ? rows : Array(rows.dropLast())
+            showOlder(settled, from: firstShown(settled))
+        }
+    }
+
+    /// Back at the bottom: let go of the older pages scrolling up loaded, down to the newest
+    /// page (as the chat opened). Not while a reply is on its way: its bubble leaves when its
+    /// message is counted in, and fewer messages would hold it there.
+    private func unloadOlder() {
+        guard messages.count > 80, !loadingOlder, outbox.isEmpty else { return }
+        store.messages[agentID] = Array(messages.suffix(80))
+        olderDone = false
+        topMessage = nil // the newest rows again (anchorTop, as the messages change)
     }
 
     private func markSeen() {
