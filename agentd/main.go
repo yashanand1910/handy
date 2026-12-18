@@ -71,6 +71,7 @@ func main() {
 	go fetchLoop()
 	go d.catalogLoop()
 	go chatgptRefreshLoop()
+	go chatgptLimitLoop()
 	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
 
 	mux := http.NewServeMux()

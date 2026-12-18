@@ -1,1 +1,1 @@
-- **Scrolling up** is steady again: older messages load only once you've scrolled to the very top and stopped, with a spinner while they come, and appear above without moving what you're reading.
+- **ChatGPT in the usage card** now says whether the plan has room ("Available" or "Limit reached") instead of today's tokens. agentd checks with OpenAI at start and every half hour, so a limit hit from Codex or ChatGPT itself, and its reset, show without a session running into it, and a limit is remembered over restarts.

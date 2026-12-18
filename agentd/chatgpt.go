@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
@@ -560,24 +561,120 @@ func (d *daemon) handleChatGPTLogout(w http.ResponseWriter, r *http.Request) {
 	d.handleChatGPT(w, r)
 }
 
-// This refusal can be for the plan or the app. It reports neither remaining quota nor reset time.
+// This refusal can be for the plan or the app. It reports neither remaining quota nor reset
+// time, and no endpoint this sign-in can call does, so whether you're limited is all we know.
 const chatgptLimitCode = "subscription_sharing_usage_limit_exceeded"
 
 var chatgptLimit struct {
 	sync.Mutex
-	since time.Time // when a request was first refused for the limit; zero when not limited
+	since  time.Time // when a request was first refused for the limit; zero when not limited
+	loaded bool
+}
+
+// Kept over restarts, so "limit reached 2 days ago" doesn't become "just now"
+var chatgptLimitFile = filepath.Join(home, ".local/state/agentd/chatgpt-limit")
+
+// chatgptLimitLoop asks ChatGPT whether the plan has room, at start and every half hour, so
+// a limit reached from Codex or ChatGPT itself, or its reset, shows without a session's
+// request. The ask stops at the first word of the answer, so it costs next to nothing.
+func chatgptLimitLoop() {
+	time.Sleep(10 * time.Second)
+	for {
+		chatgpt.Lock()
+		loadChatGPT()
+		signedIn := chatgpt.creds.Refresh != ""
+		chatgpt.Unlock()
+		if signedIn {
+			if err := probeChatGPT(); err != nil {
+				log.Printf("chatgpt: limit check: %v", err)
+			}
+		}
+		time.Sleep(30 * time.Minute)
+	}
+}
+
+func probeChatGPT() error {
+	models, err := chatgptModels()
+	if err != nil {
+		return err
+	}
+	if len(models) == 0 {
+		return errors.New("no models")
+	}
+	tok, err := accessToken()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	body, _ := json.Marshal(map[string]any{"model": models[0].Slug, "instructions": "Reply with OK.",
+		"input": []any{map[string]any{"role": "user", "content": "OK?"}}, "store": false, "stream": true})
+	req, _ := http.NewRequestWithContext(ctx, "POST", chatgptAPI+"/responses", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		if bytes.Contains(b, []byte(chatgptLimitCode)) {
+			noteChatGPTLimit(true, false)
+			return nil
+		}
+		return fmt.Errorf("%s %s", resp.Status, b[:min(len(b), 200)])
+	}
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		data, ok := strings.CutPrefix(sc.Text(), "data: ")
+		if !ok {
+			continue
+		}
+		var ev struct {
+			Type string `json:"type"`
+		}
+		json.Unmarshal([]byte(data), &ev)
+		switch {
+		case strings.Contains(data, chatgptLimitCode):
+			noteChatGPTLimit(true, false)
+			return nil
+		case ev.Type == "error" || ev.Type == "response.failed":
+			return fmt.Errorf("%s", data[:min(len(data), 300)])
+		case strings.HasPrefix(ev.Type, "response.output_") || strings.HasPrefix(ev.Type, "response.reasoning") ||
+			ev.Type == "response.completed":
+			noteChatGPTLimit(false, true) // it's answering: there's room
+			return nil
+		}
+	}
+	return errors.New("the stream ended without an answer")
+}
+
+// loadChatGPTLimit reads the saved limit once (call with chatgptLimit held).
+func loadChatGPTLimit() {
+	if chatgptLimit.loaded {
+		return
+	}
+	chatgptLimit.loaded = true
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(readFile(chatgptLimitFile))); err == nil {
+		chatgptLimit.since = t
+	}
 }
 
 // noteChatGPTLimit records a reply: refused for the plan's limit, or one that went through.
 func noteChatGPTLimit(limited, ok bool) {
 	chatgptLimit.Lock()
 	defer chatgptLimit.Unlock()
+	loadChatGPTLimit()
 	switch {
 	case limited && chatgptLimit.since.IsZero():
-		chatgptLimit.since = time.Now()
+		chatgptLimit.since = time.Now().UTC()
+		os.WriteFile(chatgptLimitFile, []byte(chatgptLimit.since.Format(time.RFC3339)), 0o600)
 		log.Printf("chatgpt: the plan's limit is reached")
 	case ok && !limited && !chatgptLimit.since.IsZero():
 		chatgptLimit.since = time.Time{}
+		os.Remove(chatgptLimitFile)
 		log.Printf("chatgpt: under the limit again")
 	}
 }
@@ -585,5 +682,6 @@ func noteChatGPTLimit(limited, ok bool) {
 func chatgptLimited() time.Time {
 	chatgptLimit.Lock()
 	defer chatgptLimit.Unlock()
+	loadChatGPTLimit()
 	return chatgptLimit.since
 }

@@ -64,8 +64,8 @@ struct LimitRing: View {
     }
 }
 
-/// A plan beside Claude's rings: ChatGPT's tokens today (or that a limit was reached),
-/// OpenRouter's credit left.
+/// A plan beside Claude's rings: whether ChatGPT has room (OpenAI reports no percent or
+/// reset, only a refusal), OpenRouter's credit left.
 struct PlanBadge: View {
     let plan: Usage.Plan
 
@@ -77,8 +77,8 @@ struct PlanBadge: View {
                     Text("Limit reached").foregroundStyle(.red)
                 } else if let balance = plan.balance {
                     Text("\(balance.formatted(.currency(code: "USD"))) left").foregroundStyle(plan.low ? .orange : .primary)
-                } else if plan.plan == "chatgpt", let today = plan.today {
-                    Text("\(tokens(today)) today")
+                } else if plan.plan == "chatgpt" {
+                    Text("Available")
                 } else {
                     Text("\(tokens(plan.tokens)) this week")
                 }
@@ -238,7 +238,7 @@ private struct PlanRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let since = plan.limitedSince {
-                Text("Usage limit reached \(since.formatted(.relative(presentation: .named))). Check ChatGPT settings for the applicable limit.")
+                Text("Usage limit reached \(since.formatted(.relative(presentation: .named))). OpenAI doesn't say when it resets: ChatGPT's usage settings do. Handy checks every half hour.")
                     .font(.caption).foregroundStyle(.red)
             }
             if let url = URL(string: plan.manage) {
