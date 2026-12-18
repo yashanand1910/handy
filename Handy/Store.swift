@@ -52,10 +52,6 @@ final class Store {
     /// Your answers to the choices of a session's last question, until you send them (by the
     /// question's words: see Asks.picks), saved like drafts.
     var answered: [String: [String: Answer]]
-    /// The newest message you've seen in each thread (key "session#thread"), for its unread dot
-    var threadSeen: [String: String]
-    /// Each opened session's threads, so reopening shows them at once
-    var threadLists: [String: [ThreadInfo]] = [:]
     /// Photos pasted into a session's reply, until it's sent (not saved: they're images)
     var photos: [String: [Photo]] = [:]
     /// Each machine's Claude usage (limits are the account's, tokens the machine's).
@@ -144,7 +140,6 @@ final class Store {
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
         answered = Self.load("answered") ?? [:]
-        threadSeen = Self.load("threadSeen") ?? [:]
         jumpReady = Self.load("jumpShortcut") ?? false
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
@@ -278,7 +273,6 @@ final class Store {
         Self.save("used", used)
         Self.save("drafts", drafts)
         Self.save("answered", answered)
-        Self.save("threadSeen", threadSeen)
     }
 
     /// Independent pairings contribute separate lists. Don't let an older discovery

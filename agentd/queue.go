@@ -17,11 +17,10 @@ import (
 // queue is saved, so a restart of agentd loses nothing.
 
 type reply struct {
-	Text   string    `json:"text"`
-	Thread string    `json:"thread,omitempty"` // the thread it's in: Claude gets it in its tag
-	Base   int       `json:"base"`             // matching messages before delivery; one more means it landed
-	Sent   time.Time `json:"sent"`             // last delivery attempt
-	Tries  int       `json:"tries"`            // delivery attempts
+	Text  string    `json:"text"`
+	Base  int       `json:"base"`  // matching messages before delivery; one more means it landed
+	Sent  time.Time `json:"sent"`  // last delivery attempt
+	Tries int       `json:"tries"` // delivery attempts
 	// Failed: it never showed up after maxRetries deliveries. It stays (and holds the
 	// replies behind it, to keep their order) until you retry or delete it in the app.
 	Failed bool `json:"failed"`
@@ -126,9 +125,6 @@ func (d *daemon) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := &reply{Text: prompt}
-	if t := body["Thread"]; threadID.MatchString(t) {
-		q.Thread = t
-	}
 	d.mu.Lock()
 	saved := d.setQueue(id, append(d.queue[id], q))
 	d.mu.Unlock()
@@ -174,7 +170,7 @@ func (d *daemon) handleRetry(w http.ResponseWriter, r *http.Request) {
 			if !q.Sent.IsZero() && userCount(id, q.Text) > q.Base {
 				break // landed late: let pump acknowledge it instead
 			}
-			if !d.setReply(q, reply{Text: prompt, Thread: q.Thread}) {
+			if !d.setReply(q, reply{Text: prompt}) {
 				d.mu.Unlock()
 				http.Error(w, "cannot save reply queue", http.StatusInternalServerError)
 				return
@@ -271,9 +267,9 @@ func (d *daemon) pump(id string) {
 	}
 	var err error
 	if running {
-		err = deliver(a, wrapThread(next.Thread, next.Text))
+		err = deliver(a, next.Text)
 	} else {
-		err = resume(id, wrapThread(next.Thread, next.Text))
+		err = resume(id, next.Text)
 	}
 	if err == nil {
 		log.Printf("send %s: delivered %q (try %d, %s)", short(id), clip(next.Text), next.Tries, map[bool]string{true: a.Frontend, false: "resume"}[running])

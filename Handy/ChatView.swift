@@ -103,13 +103,8 @@ struct ChatView: View {
 
     private var host: Host { store.host(named: route.host.name) ?? route.host }
     private var agentID: String { route.id }
-    /// The thread open here (threads.go in agentd): its messages and Claude's answers and asks
-    /// to it. nil in the session's activity, every step and note (and a session without threads)
-    private var thread: String? { route.thread.flatMap { $0.isEmpty ? nil : $0 } }
-    /// Where this chat's messages, draft and answers are kept: the session's, or the thread's
-    private var key: String { thread.map { "\(agentID)#\($0)" } ?? agentID }
     private var agent: Agent? { store.states[host.name]?.sessions.first { $0.id == agentID } }
-    private var messages: [Message] { store.messages[key] ?? [] }
+    private var messages: [Message] { store.messages[agentID] ?? [] }
     /// The machine whose details are open (the info button by its status).
     @State private var infoHost: Host?
     /// Switching models: the one asked for until the session reports it, and the full list
@@ -170,25 +165,20 @@ struct ChatView: View {
     private func setAutoResume(_ on: Bool) async {
         do { try await API(host: host).setAutoResume(agentID, on) } catch { self.error = error.localizedDescription }
     }
-    private var title: String {
-        if route.thread == "" { return "Activity" }
-        if thread != nil { return messages.first { $0.role == "user" }.flatMap { $0.text.split(separator: "\n").first.map(String.init) } ?? "New thread" }
-        return agent?.name ?? route.title ?? "Session"
-    }
+    private var title: String { agent?.name ?? route.title ?? "Session" }
     /// Claude's replies you haven't seen, for the pill.
     private var unseenReplies: [Message] { unseen.filter { $0.role == "assistant" } }
 
     /// Messages after the last one you saw (tool lines don't count).
     private var unseen: [Message] {
-        guard let seen = thread == nil ? store.seen[agentID] : store.threadSeen[key], let i = messages.lastIndex(where: { $0.id == seen }) else { return [] }
+        guard let seen = store.seen[agentID], let i = messages.lastIndex(where: { $0.id == seen }) else { return [] }
         return messages[(i + 1)...].filter { $0.role != "tool" }
     }
 
     /// The turn just ended but its reply hasn't streamed in yet: the strip stays (as working)
     /// until it lands, so the strip leaving and the reply appearing are one change, not two.
     private var finishing: Bool {
-        // (A thread can't tell: the session's last message may be in another one)
-        guard thread == nil, turnOpen, let agent, !agent.busy, let last = agent.last else { return false }
+        guard turnOpen, let agent, !agent.busy, let last = agent.last else { return false }
         return !messages.contains { $0.id == last }
     }
 
@@ -461,7 +451,7 @@ struct ChatView: View {
         // The input floats over the chat's end: the chat scrolls on under its glass, and its
         // height (task strip, more lines, the keyboard) is the chat's bottom inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInput(agentID: key, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: picks, answers: answers,
+            ChatInput(agentID: agentID, agent: agent, steps: current?.messages ?? [], queue: queue, asks: liveAsks, picks: picks, answers: answers,
                       showAsk: { jump(to: "ask-\($0)", anchor: .center) }, starting: starting || finishing, room: room, host: host, link: link,
                       locked: locked, alternatives: alternatives, refused: (agent?.blocked?.model).flatMap { store.model($0) },
                       continueOn: { m in Task { await continueBlocked(on: m) } }, retry: { Task { await continueBlocked() } },
@@ -724,7 +714,7 @@ struct ChatView: View {
     /// other, both showed for a frame and the message slid back into place.
     private func append(_ new: [Message]) {
         withAnimation(motion) {
-            store.messages[key] = messages + new
+            store.messages[agentID] = messages + new
             reconcile()
         }
     }
@@ -734,11 +724,11 @@ struct ChatView: View {
         var backoff: Double = 0.5
         while !Task.isCancelled {
             do {
-                for try await event in API(host: host).events(session: agentID, after: messages.last?.id, thread: thread) where event.name == "messages" {
+                for try await event in API(host: host).events(session: agentID, after: messages.last?.id) where event.name == "messages" {
                     backoff = 0.5
                     guard let e = try? JSONDecoder().decode(MessagesEvent.self, from: event.data) else { continue }
                     if e.reset {
-                        if e.messages != messages { store.messages[key] = e.messages; reconcile() }
+                        if e.messages != messages { store.messages[agentID] = e.messages; reconcile() }
                         olderDone = false
                     } else if !e.messages.isEmpty {
                         append(e.messages)
@@ -761,11 +751,11 @@ struct ChatView: View {
             try? await Task.sleep(for: .seconds(0.6))
             page = Array(Demo.older.prefix { $0.id != first }.suffix(80))
         } else {
-            page = try? await API(host: host).messages(agentID, before: first, thread: thread)
+            page = try? await API(host: host).messages(agentID, before: first)
         }
         guard let older = page else { return }
         if older.isEmpty { olderDone = true; return }
-        store.messages[key] = older + messages // topMessage holds: what you're reading stays put
+        store.messages[agentID] = older + messages // topMessage holds: what you're reading stays put
         if nearTop && !userScrolling {
             let rows = self.rows
             let settled = running(rows) == nil ? rows : Array(rows.dropLast())
@@ -778,18 +768,13 @@ struct ChatView: View {
     /// message is counted in, and fewer messages would hold it there.
     private func unloadOlder() {
         guard messages.count > 80, !loadingOlder, outbox.isEmpty else { return }
-        store.messages[key] = Array(messages.suffix(80))
+        store.messages[agentID] = Array(messages.suffix(80))
         olderDone = false
         topMessage = nil // the newest rows again (anchorTop, as the messages change)
     }
 
     private func markSeen() {
-        guard positioned, let last = messages.last(where: { $0.role != "tool" }) else { return }
-        if thread != nil {
-            if store.threadSeen[key] != last.id { store.threadSeen[key] = last.id }
-        } else {
-            store.markSeen(agentID, last.id, on: host)
-        }
+        if positioned, let last = messages.last(where: { $0.role != "tool" }) { store.markSeen(agentID, last.id, on: host) }
     }
 
     // MARK: Sending
@@ -806,12 +791,7 @@ struct ChatView: View {
     private var queue: [Queued] {
         let mine = outbox.filter(\.waiting).map { Queued(text: $0.text, sending: $0.phase == .sending) }
         let shown = Set(outbox.map(\.text))
-        // Only this chat's: a thread's own, or (in the activity) all of them
-        let threads = agent?.queuedThreads ?? []
-        let held = (agent?.queued ?? []).enumerated().filter { i, text in
-            !shown.contains(text) && (thread == nil || (threads.indices.contains(i) && threads[i] == thread))
-        }
-        return mine + held.map { Queued(text: $0.element, sending: false) }
+        return mine + (agent?.queued ?? []).filter { !shown.contains($0) }.map { Queued(text: $0, sending: false) }
     }
 
     private func cancel(_ q: Queued) async {
@@ -833,10 +813,9 @@ struct ChatView: View {
             outbox.append(item)
             if agent != nil && agent?.busy != true { starting = true }
             // Answered (or passed over): the choices leave with the reply
-            // (in a thread, busy or not: the reply waits in the queue for the turn to end)
-            if agent?.busy != true || thread != nil {
+            if agent?.busy != true {
                 asks = nil
-                store.answered[key] = nil
+                store.answered[agentID] = nil
             }
         }
         Task { await deliver(item.id) }
@@ -852,7 +831,7 @@ struct ChatView: View {
         let text = outbox[i].text
         if Demo.screen != nil { set(id, outbox[i].queuing ? .queued : .delivered); return }
         do {
-            let queued = try await API(host: host).send(agentID, text, thread: thread)
+            let queued = try await API(host: host).send(agentID, text)
             set(id, queued ? .queued : .delivered)
             error = nil
         } catch {
@@ -875,31 +854,29 @@ struct ChatView: View {
     /// stay through a turn a background task starts, leaving the chat and relaunching, and
     /// carry over when the same question is asked again. Gone once you send.
     private var picks: Binding<[Int: Set<Int>]> {
-        Binding(get: { asks?.picks(store.answered[key] ?? [:]) ?? [:] },
+        Binding(get: { asks?.picks(store.answered[agentID] ?? [:]) ?? [:] },
                 set: { new in
                     guard let asks else { return }
-                    store.answered[key] = asks.saving(picks: new, into: store.answered[key] ?? [:]).nilIfEmpty
+                    store.answered[agentID] = asks.saving(picks: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
                 })
     }
 
     private var answers: Binding<[Int: String]> {
-        Binding(get: { asks?.typed(store.answered[key] ?? [:]) ?? [:] },
+        Binding(get: { asks?.typed(store.answered[agentID] ?? [:]) ?? [:] },
                 set: { new in
                     guard let asks else { return }
-                    store.answered[key] = asks.saving(typed: new, into: store.answered[key] ?? [:]).nilIfEmpty
+                    store.answered[agentID] = asks.saving(typed: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
                 })
     }
 
     /// What Claude's last message asks, while it's still yours to answer: not once it's busy again.
     private var liveAsks: Asks? {
-        // A thread's stays while the session works on something else: your answer waits for it
-        guard let asks, !asks.questions.isEmpty, agent?.busy != true || thread != nil, !starting, !finishing else { return nil }
+        guard let asks, !asks.questions.isEmpty, agent?.busy != true, !starting, !finishing else { return nil }
         return asks
     }
 
     /// The message choices would answer, once the turn is over: Claude's, and the latest.
     private var asksKey: String? {
-        if thread != nil { return messages.last.flatMap { $0.kind == "ask" ? $0.id : nil } }
         guard agent?.busy != true, let last = messages.last(where: { $0.role != "tool" }), last.role == "assistant" else { return nil }
         return last.id
     }
@@ -911,11 +888,6 @@ struct ChatView: View {
             return
         }
         if asks?.message == key { return }
-        // A thread's ask carries its questions: Claude asked them with the ask tool
-        if thread != nil, let m = messages.last, m.id == key {
-            withAnimation(motion) { asks = Asks(message: key, questions: m.questions ?? []) }
-            return
-        }
         withAnimation(motion) { asks = nil }
         if let a = try? await API(host: host).asks(agentID), a.message == key, !a.questions.isEmpty, asksKey == key {
             withAnimation(motion) { asks = a }

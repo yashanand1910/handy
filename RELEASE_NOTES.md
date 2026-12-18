@@ -1,1 +1,2 @@
-- **ChatGPT in the usage card** now says whether the plan has room ("Available" or "Limit reached") instead of today's tokens. agentd checks with OpenAI at start and every half hour, so a limit hit from Codex or ChatGPT itself, and its reset, show without a session running into it, and a limit is remembered over restarts.
+- **Threads are gone:** sessions open as their chat again, as before. Saved answer picks, needs you only when nothing else runs, and the steadier scrolling stay.
+- **Session names are back** in the chat and the Live Activity for sessions Handy started, which showed none.

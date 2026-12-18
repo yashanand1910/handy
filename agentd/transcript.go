@@ -21,12 +21,6 @@ type Message struct {
 	Role string `json:"role"` // user | assistant | tool
 	Text string `json:"text"`
 	At   int64  `json:"at,omitempty"` // when it was written, unix seconds (a tool step: when it started)
-	// Thread: the thread it's in (threads.go): yours, or Claude's answer or ask to it. ""
-	// for everything else (Claude's working notes, tools) and for a session without threads
-	Thread string `json:"thread,omitempty"`
-	Kind   string `json:"kind,omitempty"` // answer | ask: Claude's, sent to a thread
-	// An ask's questions, with their choices
-	Questions []Question `json:"questions,omitempty"`
 }
 
 // transcript is what agentd needs from ~/.claude/projects/<cwd>/<id>.jsonl.
@@ -39,7 +33,6 @@ type transcript struct {
 	background                   []bgTask // tasks it left running in the background, oldest first
 	midTurn                      bool     // the last assistant message didn't end the turn
 	unanswered                   bool     // your last message has no reply yet (nor was it interrupted)
-	threads                      int      // how many threads your messages are in
 	messages                     []Message
 	mod                          time.Time
 	turnStart                    time.Time // when the latest turn began: your message, or what woke it
@@ -275,15 +268,8 @@ type parser struct {
 	offset    int64           // bytes consumed: complete lines only
 	bash      map[string]bool // gh pr/issue create calls, whose result prints what they made, by tool_use id
 	refs      map[string]int  // each reference's latest mention, by order of mention
-	// The thread your message that started this turn is in, whether the turn has answered
-	// into a thread, and its latest working note: a turn you started that ends with no
-	// answer has that note as its answer, so it can't be lost among the notes
-	turnThread string
-	threads    map[string]bool // the threads seen so far
-	answered   bool
-	lastNote   int
-	yours      map[string]bool // references you mentioned (not only Claude or a command)
-	seq        int
+	yours     map[string]bool // references you mentioned (not only Claude or a command)
+	seq       int
 }
 
 // mention notes the references in a text: in what you wrote all kinds, in a command's
@@ -341,7 +327,11 @@ func (p *parser) feed(r *bufio.Reader) {
 				case "custom-title":
 					t.title = e.CustomTitle
 				case "last-prompt":
-					_, t.prompt = unwrapThread(e.LastPrompt)
+					// Newer Claude Code writes these with no text (only a leafUuid): keep the
+					// prompt from your first message then, or the session has no name
+					if e.LastPrompt != "" {
+						t.prompt = unthread(e.LastPrompt)
+					}
 				case "user", "assistant":
 					if e.IsSidechain || e.IsCompact {
 						break
@@ -355,48 +345,37 @@ func (p *parser) feed(r *bufio.Reader) {
 					}
 					for i, b := range blocks(e.Message.Content) {
 						id := fmt.Sprintf("%s/%d", e.UUID, i)
+						if e.Type == "user" && b.Type == "text" {
+							b.Text = unthread(b.Text)
+						}
 						// Anything said to it that isn't a tool's result starts a turn: your
 						// message, or a background task reporting back
 						// (not one that lands in the middle of a turn)
 						if e.Type == "user" && b.Type == "text" && !t.midTurn && !strings.HasPrefix(b.Text, "[Request interrupted") {
 							t.turnStart = e.Timestamp
-							p.turnThread, p.answered, p.lastNote = "", false, -1
-						}
-						thread, text := "", b.Text
-						if e.Type == "user" && b.Type == "text" {
-							thread, text = unwrapThread(b.Text)
-							if thread != "" {
-								p.turnThread = thread
-								if p.threads == nil {
-									p.threads = map[string]bool{}
-								}
-								p.threads[thread] = true
-								t.threads = len(p.threads)
-							}
 						}
 						switch {
 						case e.Type == "user" && b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted"):
 							t.midTurn = false // the turn ended without an end_turn
 							t.unanswered = false
-						case e.Type == "user" && b.Type == "text" && !e.IsMeta && (thread != "" || !strings.HasPrefix(strings.TrimSpace(b.Text), "<")):
-							t.messages = append(t.messages, Message{ID: id, Role: "user", Text: text, At: at, Thread: thread})
-							p.mention(text, false, true)
+						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
+							t.messages = append(t.messages, Message{id, "user", b.Text, at})
+							p.mention(b.Text, false, true)
 							t.unanswered = true
 							t.apiErr = nil // you asked again: whatever stopped it is up to this turn
 							if t.prompt == "" {
-								t.prompt = text
+								t.prompt = b.Text
 							}
 						case e.Type == "assistant" && b.Type == "text" && e.IsAPIError:
 							// Claude Code's own line, not Claude's: the app shows it as an error
-							t.messages = append(t.messages, Message{ID: id, Role: "error", Text: b.Text, At: at})
+							t.messages = append(t.messages, Message{id, "error", b.Text, at})
 							var code string
 							json.Unmarshal(e.ErrorCode, &code)
 							ae := &apiError{id: id, model: t.modelID, at: e.Timestamp, status: e.APIStatus}
 							ae.classify(code, b.Text)
 							t.apiErr = ae
 						case e.Type == "assistant" && b.Type == "text" && strings.TrimSpace(b.Text) != "":
-							t.messages = append(t.messages, Message{ID: id, Role: "assistant", Text: b.Text, At: at})
-							p.lastNote = len(t.messages) - 1
+							t.messages = append(t.messages, Message{id, "assistant", b.Text, at})
 							// Not mentioned: Claude names tickets as examples, in reports and
 							// explanations. What a session is about is what you say and what it does
 						case e.Type == "user" && b.Type == "tool_result":
@@ -413,12 +392,12 @@ func (p *parser) feed(r *bufio.Reader) {
 									p.bgOrder = append(p.bgOrder, id)
 								}
 							}
-						case e.Type == "assistant" && b.Type == "tool_use":
-							if m, ok := toolMessage(b, id, at); ok { // an answer or ask: it goes in its thread, not the steps
-								t.messages = append(t.messages, m)
-								p.answered = true
-								break
+						case e.Type == "assistant" && b.Type == "tool_use" && (b.Name == oldAnswerTool || b.Name == oldAskTool):
+							// What a session from the days of threads sent you: a reply like any other
+							if text := oldThreadReply(b); text != "" {
+								t.messages = append(t.messages, Message{id, "assistant", text, at})
 							}
+						case e.Type == "assistant" && b.Type == "tool_use":
 							if l, ok := backgroundLaunch(b); ok {
 								at := e.Timestamp
 								if at.IsZero() {
@@ -453,7 +432,7 @@ func (p *parser) feed(r *bufio.Reader) {
 								}
 							}
 							p.lastTool = toolSummary(b)
-							t.messages = append(t.messages, Message{ID: id, Role: "tool", Text: p.lastTool, At: at})
+							t.messages = append(t.messages, Message{id, "tool", p.lastTool, at})
 							switch b.Name {
 							case "TodoWrite":
 								var in struct {
@@ -497,15 +476,6 @@ func (p *parser) feed(r *bufio.Reader) {
 						// An API error ends the turn, though it says stop_sequence: read as
 						// mid-turn, it held every reply in the queue for good
 						t.midTurn = e.Message.StopReason != "end_turn" && !e.IsAPIError
-						if !t.midTurn && !p.answered && p.turnThread != "" && p.lastNote >= 0 && p.lastNote < len(t.messages) {
-							// A copy: earlier results share the old array, and readers use them unlocked
-							msgs := append([]Message(nil), t.messages...)
-							msgs[p.lastNote].Thread, msgs[p.lastNote].Kind = p.turnThread, "answer"
-							t.messages = msgs
-						}
-						if !t.midTurn {
-							p.turnThread, p.lastNote = "", -1
-						}
 					}
 				}
 			}
@@ -616,4 +586,33 @@ func firstLine(s string) string {
 		s = string(r[:120]) + "…"
 	}
 	return s
+}
+
+// Sessions started while Handy had threads (2026-12-17) have your messages in a thread's tag
+// and Claude's replies as calls to the handy answer and ask tools. They read as a plain chat.
+var threadTag = regexp.MustCompile(`^<thread id="[A-Za-z0-9_-]{1,32}">\n?([\s\S]*?)\n?</thread>\s*$`)
+
+const (
+	oldAnswerTool = "mcp__handy__answer"
+	oldAskTool    = "mcp__handy__ask"
+)
+
+func unthread(text string) string {
+	if m := threadTag.FindStringSubmatch(strings.TrimSpace(text)); m != nil {
+		return m[1]
+	}
+	return text
+}
+
+func oldThreadReply(b block) string {
+	var in struct {
+		Text      string
+		Questions []struct{ Question string }
+	}
+	json.Unmarshal(b.Input, &in)
+	parts := []string{strings.TrimSpace(in.Text)}
+	for _, q := range in.Questions {
+		parts = append(parts, q.Question)
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
