@@ -14,7 +14,7 @@ if ! xcrun simctl install "$udid" "$app"; then
     codesign --force --sign - "$app"
     xcrun simctl install "$udid" "$app"
 fi
-for shot in list:light split:light chat:light asks:dark new:light machineinfo:dark usage:light activity:dark widget:dark; do
+for shot in list:light split:light chat:light asks:dark new:light machineinfo:dark usage:light activity:dark widget:dark models:light compare:light newmachine:light spawnactivity:dark; do
     xcrun simctl ui "$udid" appearance "${shot#*:}"
     xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo "${shot%%:*}"
     sleep 4

@@ -40,3 +40,25 @@ s = p.read_text().replace('        usage = ["us-east-1": Demo.usage]', '''      
         if screen == "split" { sample.plans = nil }
         usage = ["us-east-1": sample]''')
 p.write_text(s)
+
+# Model screens: the public catalog snapshot (store/capture/catalog.json) as sample data
+p = Path('Handy/HandyApp.swift')
+s = p.read_text()
+anchor = '                case "activity":'
+assert s.count(anchor) == 1
+p.write_text(s.replace(anchor, '''                case "models":
+                    ModelsView()
+                case "compare":
+                    ModelsView(focus: .compare(Array((store.catalog?.models ?? []).prefix(3).map(\\.id))))
+''' + anchor))
+import shutil
+shutil.copyfile('store/capture/catalog.json', 'Handy/SampleCatalog.json')
+p = Path('Handy/Store.swift')
+s = p.read_text()
+a = '            catalog = Demo.catalog'
+assert s.count(a) == 1
+s = s.replace(a, a + '''
+        case "models", "compare":
+            catalog = Bundle.main.url(forResource: "SampleCatalog", withExtension: "json")
+                .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }''')
+p.write_text(s)
