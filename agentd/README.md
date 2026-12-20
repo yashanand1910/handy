@@ -85,8 +85,9 @@ The App Store app's push key can't be on your machine, so without `apns.p8` agen
 notifications through `agentd relay` at `https://handyrelay.yashanand.dev/push`. The relay
 forwards a push only with the app transaction Apple signed for the install (the app hands
 it to agentd when it registers for notifications), checked against Apple's root
-certificate, and keeps nothing. [`deploy/relay`](../deploy/relay) runs it on a Kubernetes
-cluster behind a Cloudflare tunnel.
+certificate, and keeps nothing. It runs on AWS Lambda behind CloudFront
+([`ci/relay-lambda.sh`](../ci/relay-lambda.sh) deploys it); [`deploy/relay`](../deploy/relay)
+runs the same binary on a Kubernetes cluster instead.
 
 ## Jump in
 

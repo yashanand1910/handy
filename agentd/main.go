@@ -24,6 +24,13 @@ var (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7787", "listen address")
 	flag.Parse()
+	// On AWS Lambda this binary is the push relay, started with no arguments
+	if os.Getenv("AWS_LAMBDA_RUNTIME_API") != "" {
+		if err := runRelay(nil); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	switch flag.Arg(0) {
 	case "hook": // run by Claude Code on session events
 		runHook()
