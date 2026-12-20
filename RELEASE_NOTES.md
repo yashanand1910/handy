@@ -1,2 +1,1 @@
-- **Sessions stay put:** the list keeps one order, newest started first, instead of moving sessions up and down as they work.
-- **Pulled, not applied** shows only for dotfiles changes pulled from another machine, not for ones made on this machine.
+- **Long chats stop flickering at the bottom:** a chat whose newest messages are mostly steps no longer loads and drops its older messages over and over once you reach the end.

@@ -338,15 +338,20 @@ struct ChatView: View {
                 // At the top: what's above comes once you're there (and at rest, see showOlder)
                 return ScrollEdges(top: g.contentOffset.y + g.contentInsets.top < 40,
                                    bottom: gap <= max(60, g.containerSize.height / 4), end: gap <= 2)
-            } action: { old, edges in
+            } action: { _, edges in
                 if Demo.screen != nil { layoutLog.notice("scroll edges top \(edges.top) bottom \(edges.bottom) following \(atBottom)") }
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
                 if atEnd != edges.end { atEnd = edges.end }
                 if jumping { return }
                 if edges.bottom {
-                    if !atBottom { atBottom = true }
+                    // Back after scrolling away (only your scrolling clears atBottom): not when
+                    // older rows built over a chat this short leave you at its end, or the two
+                    // loaded and dropped the same page forever
+                    if !atBottom {
+                        atBottom = true
+                        unloadOlder()
+                    }
                     markSeen()
-                    if !old.bottom { unloadOlder() }
                 } else if userScrolling {
                     atBottom = false
                 }
@@ -687,7 +692,9 @@ struct ChatView: View {
     private func showOlder(_ rows: [Row], from start: Int) {
         guard !userScrolling else { return }
         if start > 0 {
-            hold.arm()
+            // At the end, the bottom anchor already keeps it still: the hold on top of it
+            // pushed the chat past its end
+            if !atBottom { hold.arm() }
             topMessage = rows[max(0, start - 40)].messages.first?.id
         } else if !olderDone && messages.count >= 40 {
             Task { await loadOlder() }
