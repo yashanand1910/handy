@@ -1,2 +1,2 @@
-- **Threads are gone:** sessions open as their chat again, as before. Saved answer picks, needs you only when nothing else runs, and the steadier scrolling stay.
-- **Session names are back** in the chat and the Live Activity for sessions Handy started, which showed none.
+- **Pairing codes are checked:** scanning a pairing code now confirms the machine answers, and says why if it doesn't, instead of waiting forever.
+- **Lighter widgets:** the Lock Screen widgets refresh only when your limits change.

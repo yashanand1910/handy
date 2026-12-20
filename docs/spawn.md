@@ -12,5 +12,5 @@ token, `apns.p8` and `apns.env`, `~/.cloudflared/cert.pem`, `~/.docker/config.js
 present), `~/.oh-my-zsh/custom/env.zsh` and `~/.config/agentd/account.json`. These are
 secrets, and they go to your new machine.
 
-**Terminate** first runs `~/code/dotfiles/scripts/nuke --yes` on the machine over SSH, if
+**Terminate** first runs `scripts/nuke --yes` from your `dotfiles` checkout (same path under home) on the machine over SSH, if
 it's there, then terminates the instance.
