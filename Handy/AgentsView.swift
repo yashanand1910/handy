@@ -34,13 +34,13 @@ struct AgentsView: View {
     /// The machine whose sessions are shown (tap its pill); nil shows every machine's.
     @State private var machine: String?
 
-    /// A project on a machine, with its running sessions, most recently active first.
+    /// A project on a machine, with its running sessions, newest started first (agentd's order).
     private struct Project: Identifiable {
         let host: Host
         let cwd: String
         var agents: [Agent]
         var id: String { host.name + cwd }
-        var updated: Int { agents.map { $0.updated ?? 0 }.max() ?? 0 }
+        var started: Int { agents.map { $0.started ?? 0 }.max() ?? 0 }
     }
 
     private var projects: [Project] {
@@ -50,7 +50,8 @@ struct AgentsView: View {
                 byID[host.name + a.cwd, default: Project(host: host, cwd: a.cwd, agents: [])].agents.append(a)
             }
         }
-        return byID.values.sorted { $0.updated > $1.updated }
+        // By when their newest session started, not by activity: rows never move as sessions work
+        return byID.values.sorted { ($0.started, $1.id) > ($1.started, $0.id) }
     }
 
     /// Every running session and every one being closed, on every machine.

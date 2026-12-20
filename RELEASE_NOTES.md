@@ -1,2 +1,2 @@
-- **Pairing codes are checked:** scanning a pairing code now confirms the machine answers, and says why if it doesn't, instead of waiting forever.
-- **Lighter widgets:** the Lock Screen widgets refresh only when your limits change.
+- **Sessions stay put:** the list keeps one order, newest started first, instead of moving sessions up and down as they work.
+- **Pulled, not applied** shows only for dotfiles changes pulled from another machine, not for ones made on this machine.

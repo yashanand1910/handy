@@ -41,6 +41,7 @@ type Agent struct {
 	// agents), oldest first. Its status stays idle: you can still reply.
 	Background []string `json:"background,omitempty"`
 	Updated    int64    `json:"updated"` // transcript's last change, unix seconds
+	Started    int64    `json:"started"` // its first message, unix seconds: what the list is ordered by
 	// Since: when what it's doing now began, unix seconds, for the app's elapsed times. Working
 	// or at a permission prompt: the turn's start. Waiting on background tasks or on your
 	// answer: its last message. 0 when idle.
@@ -331,11 +332,7 @@ func (d *daemon) scan() []Agent {
 		}
 	}
 
-	type ranked struct {
-		Agent
-		mod time.Time
-	}
-	var list []ranked
+	agents := []Agent{}
 	for id, pid := range pids {
 		a := Agent{ID: id, Status: "idle", pid: pid, Frontend: "background"}
 		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
@@ -359,6 +356,10 @@ func (d *daemon) scan() []Agent {
 		a.Title, a.Prompt, a.Activity, a.Done, a.Total, a.Todos = t.title, t.prompt, t.activity, t.done, t.total, t.todos
 		a.Last, a.Updated, a.Model, a.ModelID = lastID(t.messages), t.mod.Unix(), t.model, t.modelID
 		a.Background = t.runningBackground(time.Now())
+		a.Started = time.Now().Unix() // no messages yet: it just started
+		if len(t.messages) > 0 {
+			a.Started = t.messages[0].At
+		}
 		if i := indexOf(t.messages, a.Last); i >= 0 {
 			a.lastRole = t.messages[i].Role
 		}
@@ -414,13 +415,12 @@ func (d *daemon) scan() []Agent {
 		case (a.Asks != "" || len(a.Background) > 0) && i >= 0:
 			a.Since = t.messages[i].At
 		}
-		list = append(list, ranked{a, t.mod})
+		agents = append(agents, a)
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
-	agents := make([]Agent, len(list))
-	for i, r := range list {
-		agents[i] = r.Agent
-	}
+	// Newest started first: a fixed order, so sessions don't move as they work
+	sort.Slice(agents, func(i, j int) bool {
+		return agents[i].Started > agents[j].Started || agents[i].Started == agents[j].Started && agents[i].ID < agents[j].ID
+	})
 	return agents
 }
 

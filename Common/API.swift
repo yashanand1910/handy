@@ -33,6 +33,9 @@ struct Agent: Codable, Identifiable, Hashable {
     /// Its turn ended on a plan's limit (Claude's 5-hour or weekly, ChatGPT's, OpenRouter's
     /// credit): it waits for the reset, or another plan's model
     var blocked: Blocked? = nil
+    /// Its first message (unix seconds). The list's order: newest started first, never moving
+    /// as sessions work. nil from an agentd older than it.
+    var started: Int? = nil
 
     var repo: String { (cwd as NSString).lastPathComponent }
     var name: String { title ?? prompt ?? repo }
