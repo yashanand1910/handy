@@ -20,6 +20,7 @@ main { max-width: 1100px; margin: auto; padding: 0 24px 64px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; margin: 40px 0; }
 .grid h3 { margin: 0 0 6px; }
 .grid p { margin: 0; color: var(--muted); }
+.grid.vs { margin-top: 8px; }
 .how { text-align: center; margin: 56px 0; }
 pre { text-align: left; background: #1f2635; color: #F4EFE6; padding: 16px 20px; border-radius: 14px; overflow-x: auto; font-size: 14px; }
 .how pre { display: inline-block; max-width: 100%; }

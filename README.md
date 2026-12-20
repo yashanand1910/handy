@@ -78,6 +78,21 @@ when they reset sit on Home and on the Lock Screen.
   <img src="docs/images/usage.png" width="30%" alt="Plan limits and token usage">
 </p>
 
+## Why not just Remote Control?
+
+Claude Code's Remote Control is the quickest way to steer one session from a browser.
+Handy is built for days when your agents are doing the work, across all your machines.
+
+| | Remote Control | Handy |
+| --- | --- | --- |
+| Which sessions | Ones started with Remote Control on | Every Claude Code session on your machines, past ones included |
+| Back at a keyboard | A chat window | **Jump in**: the session's tmux pane, with Neovim on the same chat |
+| Machines | Computers you set up yourself | Spawn new ones from your phone, update all from your dotfiles, see load and cost |
+| Models | Anthropic only (no model gateway) | Compare models and switch a chat to GPT, Gemini and more, history intact |
+| Login | Full claude.ai login on each machine | Also a `claude setup-token`, as on a fresh cloud machine |
+| Your transcripts | A copy kept on Anthropic's servers | Only on your machines, reached over your own HTTPS link |
+| On the Lock Screen | Push notifications | Notifications, Live Activities, Dynamic Island, plan limits |
+
 ## How it fits together
 
 ```
