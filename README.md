@@ -5,7 +5,7 @@
 <h1 align="center">Handy</h1>
 
 <p align="center"><b>Your coding agents, in your pocket.</b><br>
-Watch your Claude Code sessions, answer them and start new ones, on any of your machines, from your iPhone, iPad or Neovim.</p>
+Run Claude Code in Neovim at your desk. When you step away, your iPhone becomes its remote. When you're back, one tap puts you back in the terminal.</p>
 
 <p align="center">
   <a href="https://handy.yashanand.dev/app">App Store (coming soon)</a> ·
@@ -14,35 +14,68 @@ Watch your Claude Code sessions, answer them and start new ones, on any of your 
   <a href="https://github.com/yashanand1910/handy.nvim">handy.nvim</a>
 </p>
 
+## 1. At your desk: Neovim
+
+[handy.nvim](https://github.com/yashanand1910/handy.nvim) puts a Claude Code chat beside your
+code. The session runs on your machine (agentd hosts it), not in the editor, so closing
+Neovim doesn't stop it.
+
+<p align="center"><img src="docs/images/nvim.png" width="100%" alt="Neovim with code on the left and a Claude Code chat on the right"></p>
+
+## 2. Away from it: your phone is the remote
+
+The same sessions, live on your iPhone or iPad. See what each one is doing, approve a
+command, answer its questions with a tap, or send a photo. Your hands are free and your
+agents keep going.
+
 <p align="center">
-  <img src="docs/images/list.png" width="23%" alt="Sessions">
-  <img src="docs/images/chat.png" width="23%" alt="A chat">
-  <img src="docs/images/asks.png" width="23%" alt="Answering a question">
-  <img src="docs/images/new.png" width="23%" alt="New session">
+  <img src="docs/images/list.png" width="30%" alt="Every session on every machine">
+  <img src="docs/images/chat.png" width="30%" alt="A chat, replies streaming in">
+  <img src="docs/images/asks.png" width="30%" alt="Answering questions with a tap">
 </p>
 
-## What it is
-
-Coding agents run for minutes at a time and then stop to ask you something. Handy lets you
-keep them moving from wherever you are:
-
-- **Every session on every machine** in one list, live: what each one is doing, its to-do
-  progress, and which ones need you.
-- **Chat** with any session: replies stream in as they're written; answer permission
-  prompts and questions with a tap; send photos.
-- **Notifications and a Live Activity** when a session finishes or needs you, with replies
-  right from the notification. Press and hold the Dynamic Island to see the request on
-  supported iPhones.
-- **Start sessions** in any repo on any machine. Handy can clone the repo from GitHub
-  for you, and you can switch models and effort mid-chat.
-- **Usage and limits** for your plans, on Home and on the Lock Screen.
-- **Jump in** to a session's terminal when you want the full view. It needs tmux, Neovim
-  with handy.nvim (sessions started from the app open in it), Rootshell and a Shortcut the
-  app walks you through.
+A notification you can reply to arrives when a session finishes or needs you. A Live
+Activity follows the work on the Lock Screen, and the Dynamic Island shows what's waiting.
 
 <p align="center">
-  <img src="docs/images/activity.png" width="46%" alt="A Live Activity with two sessions working and one waiting for approval">
-  <img src="docs/images/island.png" width="46%" alt="Compact and expanded views of the same request in the Dynamic Island">
+  <img src="docs/images/activity.png" width="46%" alt="Live Activity with sessions working and one waiting">
+  <img src="docs/images/island.png" width="46%" alt="Compact and expanded Dynamic Island">
+</p>
+
+## 3. Back again: take over in one tap
+
+Tap **Jump in** and Rootshell opens the session's tmux pane on your machine, with Neovim and
+handy.nvim already on that chat. Keep typing where your phone left off.
+
+<p align="center"><img src="docs/images/jump-in.png" width="100%" alt="Jump in: from the chat on the phone to the same session in tmux and Neovim"></p>
+
+Needs tmux, Neovim with handy.nvim, the Rootshell app and one Shortcut the app sets up with you.
+
+## Many machines, working at once
+
+Run sessions on several machines at the same time: your workstation, a cloud GPU box, a
+spare server. They all show up in one list, and a new session starts on whichever you pick.
+If your dev setup lives in a dotfiles repo, Handy can spawn a new EC2 machine from your
+phone, set it up from your dotfiles, and keep every machine in step with **Update**
+([New machines](docs/spawn.md), [Update](docs/update.md)).
+
+<p align="center">
+  <img src="docs/images/new.png" width="30%" alt="New session across two machines">
+  <img src="docs/images/machine.png" width="30%" alt="A machine's load, hardware and cost">
+</p>
+<p align="center"><img src="docs/images/spawn.png" width="60%" alt="Live Activity while a new machine is set up"></p>
+
+## The right model for the job
+
+Compare models on intelligence, Terminal-Bench, agent and coding benchmarks, price and
+speed, then switch a chat to another one mid-conversation; the history stays. Claude models
+work out of the box; GPT, Gemini and others through a model gateway. Your plan's limits and
+when they reset sit on Home and on the Lock Screen.
+
+<p align="center">
+  <img src="docs/images/models.png" width="30%" alt="Models ranked by benchmark">
+  <img src="docs/images/compare.png" width="30%" alt="Three models side by side">
+  <img src="docs/images/usage.png" width="30%" alt="Plan limits and token usage">
 </p>
 
 ## How it fits together
