@@ -270,4 +270,4 @@ for step in steps:
         {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots, "status": draft}[step]()
 for t in todo:
     print("To do by hand:", t)
-print("Confirm App Privacy and age rating in App Store Connect. This workflow never submits for review.")
+print("Only submit:NUMBER sends the app to App Review.")
