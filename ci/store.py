@@ -224,11 +224,48 @@ def draft(number=None):
               [image["attributes"]["assetDeliveryState"]["state"] for image in images])
 
 
+def submit(number):
+    """Submit the prepared version for App Review, only if the draft is complete."""
+    v = version(create_missing=False)
+    path = f"/v1/appStoreVersions/{v['id']}"
+    build = call("GET", path + "/build").get("data")
+    if not build or build["attributes"]["version"] != number:
+        raise SystemExit(f"Build {number} isn't the attached build")
+    loc = next(l for l in get_all(path + "/appStoreVersionLocalizations") if l["attributes"]["locale"] == "en-US")
+    if any(loc["attributes"].get(k) != LISTING[k] for k in ("description", "keywords", "promotionalText")):
+        raise SystemExit("The listing differs from store/listing.json: run listing first")
+    sets = get_all(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")
+    shots = [x for st in sets for x in get_all(f"/v1/appScreenshotSets/{st['id']}/appScreenshots")]
+    if len(sets) < 2 or any(x["attributes"]["assetDeliveryState"]["state"] != "COMPLETE" for x in shots):
+        raise SystemExit("Screenshots are missing or still processing")
+    attrs = call("GET", f"/v1/apps/{APP}")["data"]["attributes"]
+    if not attrs.get("contentRightsDeclaration"):
+        # Handy shows the user's own sessions from their own machines
+        call("PATCH", f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP, "attributes": {
+            "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"}}})
+        print("content rights: does not use third-party content")
+    open_ = [r for r in get_all("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"})
+             if r["attributes"]["state"] in ("READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES")]
+    if any(r["attributes"]["state"] != "READY_FOR_REVIEW" for r in open_):
+        raise SystemExit("A submission is already with App Review")
+    sub = open_[0] if open_ else create("reviewSubmissions", {"platform": "IOS"}, app=ref("apps", APP))
+    items = get_all(f"/v1/reviewSubmissions/{sub['id']}/items")
+    if not items:
+        create("reviewSubmissionItems", {}, reviewSubmission=ref("reviewSubmissions", sub["id"]),
+               appStoreVersion=ref("appStoreVersions", v["id"]))
+    call("PATCH", f"/v1/reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"],
+         "attributes": {"submitted": True}}})
+    state = call("GET", f"/v1/reviewSubmissions/{sub['id']}")["data"]["attributes"]["state"]
+    print(f"submitted {v['attributes']['versionString']} (build {number}) for review: {state}")
+
+
 steps = sys.argv[1:] or ["listing", "screenshots"]
 for step in steps:
     print(f"== {step}", flush=True)
     if step.startswith("build:"):
         draft(step.removeprefix("build:"))
+    elif step.startswith("submit:"):
+        submit(step.removeprefix("submit:"))
     else:
         {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots, "status": draft}[step]()
 for t in todo:
