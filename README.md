@@ -16,9 +16,10 @@ Run Claude Code in Neovim at your desk. When you step away, your iPhone becomes 
 
 ## 1. At your desk: Neovim
 
-[handy.nvim](https://github.com/yashanand1910/handy.nvim) puts a Claude Code chat beside your
-code. The session runs on your machine (agentd hosts it), not in the editor, so closing
-Neovim doesn't stop it.
+[handy.nvim](https://github.com/yashanand1910/handy.nvim) is a Cursor-style agent pane for
+Neovim, on Claude Code: chat beside your code, send it a selection, review its edits. The
+session runs on your machine (agentd hosts it), not in the editor, so closing Neovim doesn't
+stop it. It works on its own, no phone needed.
 
 <p align="center"><img src="docs/images/nvim.png" width="100%" alt="Neovim with code on the left and a Claude Code chat on the right"></p>
 
