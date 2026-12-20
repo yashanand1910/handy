@@ -118,6 +118,17 @@ enum Demo {
         }
     }
 
+    /// `-demo steps`: a long busy session whose newest page is nearly all steps (77 of 80, as
+    /// in a real one that flickered), so that page alone is about a screen tall
+    static let steps: [Message] = (0..<400).map { i in
+        if i >= 320 { // the newest page: three short replies among the steps
+            return [330, 395, 399].contains(i) ? Message(id: "t\(i)", role: "assistant", text: "Step \(i): the suite passed and vet is clean.")
+                : Message(id: "t\(i)", role: "tool", text: "Bash: Run step \(i)")
+        }
+        return i % 5 == 0 ? Message(id: "t\(i)", role: "assistant", text: String(repeating: "Reply \(i): the run passed. ", count: 1 + i % 7))
+            : Message(id: "t\(i)", role: "tool", text: "Bash: Run step \(i)")
+    }
+
     static let messages: [Message] = [
         Message(id: "m1", role: "user", text: "The **reconnect** test flakes about 1 in 5 runs. Can you find out why?\n\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-1.jpg\n/home/ubuntu/.local/state/agentd/uploads/photo-demo-2.jpg"),
         Message(id: "t1", role: "tool", text: "Bash: Run the test 20 times"),

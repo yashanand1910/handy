@@ -219,6 +219,15 @@ jobs:
             sleep 0.25
           done
           sleep 3
+          # A busy chat whose newest page is mostly steps (-demo steps): it must open full, at its
+          # end, and hold still as steps arrive and you scroll away and back ("steps" lines)
+          xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo steps
+          sleep 1
+          for i in $(seq -w 1 30); do
+            xcrun simctl io "$udid" screenshot "shots/steps-$i.png" >/dev/null 2>&1
+            sleep 0.25
+          done
+          sleep 12
           # Machine op cards in slow motion (-demo opmotion): a finished card is dismissed, then
           # a running one's steps open and close
           xcrun simctl launch --terminate-running-process "$udid" dev.yashanand.handy -demo opmotion

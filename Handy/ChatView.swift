@@ -84,6 +84,11 @@ struct ChatView: View {
     /// The UIScrollView under the chat, only to stop a fling (see halt).
     @State private var flinger: UIScrollView?
     @State private var olderDone = false
+    /// How many messages the chat opened with: at least a page, more if a page didn't fill
+    /// the screen. Back at the bottom, the older ones scrolling up loaded go down to this.
+    @State private var opened = 80
+    /// The chat is shorter than the space between the header and the input.
+    @State private var short = false
     /// Near the top of what's built: an older page that lands then is built right away (the
     /// scroll edges don't change when it lands, so nothing else would build it).
     @State private var nearTop = false
@@ -374,6 +379,10 @@ struct ChatView: View {
             .onScrollGeometryChange(for: Bool.self) { g in
                 g.contentSize.height <= g.containerSize.height // the height between the header and the input
             } action: { _, f in fits = f }
+            // Shorter than the screen, measured as laid out (the UIKit scroll view isn't found yet then)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height > 0 && g.contentSize.height < g.containerSize.height
+            } action: { _, s in short = s }
             // So does tapping the chat (its buttons and links still win)
             .onTapGesture { putInputAway() }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -389,21 +398,27 @@ struct ChatView: View {
         .overlay { if !positioned { ProgressView() } }
         // Scrolled to the very start of what's here while the page before is still coming: a
         // spinner over the top, outside the chat's layout, so nothing in it moves
+        // (Its animation on the spinner alone: on the whole view, it animated the page coming in
+        // with it, and the chat slid down as the rows grew)
         .overlay(alignment: .top) {
-            if loadingOlder && positioned && firstShown(rows) == 0 {
-                ProgressView().padding(.top, headerHeight + 8).transition(.opacity)
+            ZStack {
+                if loadingOlder && positioned && firstShown(rows) == 0 {
+                    ProgressView().padding(.top, headerHeight + 8).transition(.opacity)
+                }
             }
+            .animation(motion, value: loadingOlder)
         }
-        .animation(motion, value: loadingOlder)
         // The chat's PRs, tickets and runs float under the bar's buttons (under the queue's blur)
         .overlay {
             let main = mainLinks, links = self.links
-            if positioned && !(main.isEmpty && links.isEmpty) {
-                LinkRail(main: main, links: links, open: $linksOpen)
-                    .transition(.scale(0.6, anchor: .topTrailing).combined(with: .opacity))
+            ZStack {
+                if positioned && !(main.isEmpty && links.isEmpty) {
+                    LinkRail(main: main, links: links, open: $linksOpen)
+                        .transition(.scale(0.6, anchor: .topTrailing).combined(with: .opacity))
+                }
             }
+            .animation(motion, value: positioned && !(main.isEmpty && links.isEmpty))
         }
-        .animation(motion, value: positioned && !(mainLinks.isEmpty && links.isEmpty))
         // The open queue blurs the chat behind it; tap the chat to close it
         .overlay {
             if queueOpen {
@@ -575,6 +590,7 @@ struct ChatView: View {
             if Demo.screen == "slow" && Demo.script == nil { Task { await logMotion() } }
             if Demo.screen == "live" { await demoLive() }
             if Demo.screen == "older" { await demoOlder() }
+            if Demo.screen == "steps" { await demoSteps() }
             if Demo.script == "keys" { await demoKeys() }
             else if Demo.screen == "slow" { Demo.script == "fold" ? await demoFold() : await demoSlow() }
         }
@@ -615,7 +631,7 @@ struct ChatView: View {
     // MARK: Loading
 
     /// Opens at the first message you hadn't seen, or at the bottom.
-    private func position() {
+    private func position(fill: Bool = true) {
         anchorTop(rows)
         divider = unseen.first?.id
         if let divider {
@@ -629,10 +645,23 @@ struct ChatView: View {
         // Reveal after this layout pass, so the jump itself is never visible. Opening at the
         // bottom means everything is read (the bottom edge already "appeared" while hidden).
         DispatchQueue.main.async {
+            // Shorter than the screen with more before it (a page of mostly steps): fetch the
+            // page before while still hidden, and position again. Shown short, it filled
+            // itself once you touched it, and the whole chat slid down.
+            if fill && short && !olderDone && messages.count >= 40 {
+                let count = messages.count
+                Task {
+                    await loadOlder()
+                    // More came in: the messages' change positions again
+                    if messages.count == count { position(fill: false) }
+                }
+                return
+            }
             // Late layout (the input's height, link cards) may have moved the end: land on it
             if divider == nil { toBottom(animated: false) }
             // It all fits: what you hadn't seen is already in view, and the end with it
             if fits { atBottom = true }
+            opened = max(80, messages.count)
             withAnimation(.easeOut(duration: 0.2)) { positioned = true }
             if atBottom { markSeen() }
         }
@@ -754,9 +783,9 @@ struct ChatView: View {
         loadingOlder = true
         defer { loadingOlder = false }
         var page: [Message]? = nil
-        if Demo.screen == "older" { // a page from the demo's long chat, as slow as a real fetch
+        if Demo.screen == "older" || Demo.screen == "steps" { // a page from the demo's long chat, as slow as a real fetch
             try? await Task.sleep(for: .seconds(0.6))
-            page = Array(Demo.older.prefix { $0.id != first }.suffix(80))
+            page = Array((Demo.screen == "steps" ? Demo.steps : Demo.older).prefix { $0.id != first }.suffix(80))
         } else {
             page = try? await API(host: host).messages(agentID, before: first)
         }
@@ -770,12 +799,12 @@ struct ChatView: View {
         }
     }
 
-    /// Back at the bottom: let go of the older pages scrolling up loaded, down to the newest
-    /// page (as the chat opened). Not while a reply is on its way: its bubble leaves when its
+    /// Back at the bottom: let go of the older pages scrolling up loaded, down to the
+    /// messages the chat opened with. Not while a reply is on its way: its bubble leaves when its
     /// message is counted in, and fewer messages would hold it there.
     private func unloadOlder() {
-        guard messages.count > 80, !loadingOlder, outbox.isEmpty else { return }
-        store.messages[agentID] = Array(messages.suffix(80))
+        guard messages.count > opened, !loadingOlder, outbox.isEmpty else { return }
+        store.messages[agentID] = Array(messages.suffix(opened))
         olderDone = false
         topMessage = nil // the newest rows again (anchorTop, as the messages change)
     }
@@ -1007,6 +1036,34 @@ struct ChatView: View {
             layoutLog.notice("older t \(Date().timeIntervalSince(start), format: .fixed(precision: 3), privacy: .public) y \(Double(y), format: .fixed(precision: 1), privacy: .public) h \(Double(h), format: .fixed(precision: 1), privacy: .public) msgs \(messages.count, privacy: .public) loading \(loadingOlder, privacy: .public)")
             let top = -s.adjustedContentInset.top
             if y > top + 1 { s.setContentOffset(CGPoint(x: 0, y: max(top, y - 25)), animated: false) }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    /// `-demo steps`: a busy session whose newest page is a screen of steps. A step arrives
+    /// every 1.5s as follow() would add it; at 12s the chat is scrolled up and back down as
+    /// your finger would. Every frame's offset, height and loading state go to layout.log
+    /// ("steps" lines): the chat must hold still at its end throughout.
+    private func demoSteps() async {
+        let start = Date()
+        var next = 1.5, n = 400, last = ""
+        while Date().timeIntervalSince(start) < 26 {
+            let t = Date().timeIntervalSince(start)
+            if t >= next {
+                append([Message(id: "t\(n)", role: "tool", text: "Bash: Run step \(n)")])
+                n += 1; next += 1.5
+            }
+            if t >= 12 && t < 12.02 { userScrolling = true; atBottom = false; flinger?.setContentOffset(CGPoint(x: 0, y: max(0, (flinger?.contentOffset.y ?? 0) - 300)), animated: true) }
+            if t >= 13 && t < 13.02 { flinger.map { $0.setContentOffset(CGPoint(x: 0, y: $0.contentSize.height + $0.adjustedContentInset.bottom - $0.bounds.height), animated: true) } }
+            if t >= 13.6 && t < 13.62 { userScrolling = false }
+            if let s = flinger {
+                let y = s.layer.presentation()?.bounds.origin.y ?? s.contentOffset.y
+                let line = "y \(Int(y)) h \(Int(s.contentSize.height)) msgs \(messages.count) pos \(positioned) bottom \(atBottom) top \(nearTop) loading \(loadingOlder) first \(topMessage ?? "-")"
+                if line != last {
+                    layoutLog.notice("steps t \(t, format: .fixed(precision: 3), privacy: .public) \(line, privacy: .public)")
+                    last = line
+                }
+            }
             try? await Task.sleep(for: .milliseconds(16))
         }
     }

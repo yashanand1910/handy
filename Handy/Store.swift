@@ -675,11 +675,12 @@ final class Store {
     /// Fills the store with Demo data instead of connecting (CI screenshots).
     func loadDemo(_ screen: String) {
         hosts = [Demo.host]
-        states = ["us-east-1": Demo.state(busy: screen == "busy" || screen == "first", background: screen == "background", blocked: screen == "blocked")]
+        states = ["us-east-1": Demo.state(busy: screen == "busy" || screen == "first" || screen == "steps", background: screen == "background", blocked: screen == "blocked")]
         let prompt = Demo.messages[0]
         switch screen {
         case "first": messages = ["s1": [prompt]]
         case "older": messages = ["s1": Array(Demo.older.suffix(80))]
+        case "steps": messages = ["s1": Array(Demo.steps.suffix(80))]
         case "asks":
             messages = ["s1": Demo.messages + [Demo.question]]
             answered = ["s1": Demo.asks.saving(picks: [0: [0], 2: [1]], into: [:])]
@@ -689,7 +690,7 @@ final class Store {
         case "reply": messages = ["s1": [prompt, Message(id: "r1", role: "assistant", text: "On it: running it 20 times first.")]]
         default: messages = ["s1": Demo.messages]
         }
-        seen = ["s1": screen == "reply" ? prompt.id : screen == "asks" ? "q1" : screen == "blocked" ? "e1" : "m6", "s2": "x1"]
+        seen = ["s1": screen == "reply" ? prompt.id : screen == "asks" ? "q1" : screen == "blocked" ? "e1" : screen == "steps" ? "t399" : "m6", "s2": "x1"]
         jumpReady = true
         connected = ["us-east-1"]
         usage = ["us-east-1": Demo.usage]

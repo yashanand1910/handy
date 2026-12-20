@@ -1,1 +1,1 @@
-- **Long chats stop flickering at the bottom:** a chat whose newest messages are mostly steps no longer loads and drops its older messages over and over once you reach the end.
+- **Chats no longer flicker or slide:** a chat whose newest messages are mostly steps opens already filled and at its end, and stays put when you scroll away and back or older messages load.
