@@ -36,7 +36,9 @@ keep them moving from wherever you are:
 - **Start sessions** in any repo on any machine. Handy can clone the repo from GitHub
   for you, and you can switch models and effort mid-chat.
 - **Usage and limits** for your plans, on Home and on the Lock Screen.
-- **Jump in** to a session's terminal (tmux, through Rootshell) when you want the full view.
+- **Jump in** to a session's terminal when you want the full view. It needs tmux, Neovim
+  with handy.nvim (sessions started from the app open in it), Rootshell and a Shortcut the
+  app walks you through.
 
 <p align="center">
   <img src="docs/images/activity.png" width="46%" alt="A Live Activity with two sessions working and one waiting for approval">
@@ -67,9 +69,9 @@ On the machine where your agents run (Linux, with [Claude Code](https://claude.c
 curl -fsSL https://handy.yashanand.dev/install | sh
 ```
 
-That installs agentd, starts it as a service and installs Claude Code's hooks. Then make it
-reachable from your phone over HTTPS ([Tailscale or a Cloudflare tunnel](docs/reach.md)) and
-pair:
+That installs agentd, starts it as a service and installs Claude Code's hooks (in
+`~/.claude/settings.json`). Then make it reachable from your phone over HTTPS
+([Tailscale or a Cloudflare tunnel](docs/reach.md)) and pair with that `https://` URL:
 
 ```sh
 agentd setup https://my-machine.example.ts.net
@@ -78,7 +80,7 @@ agentd setup https://my-machine.example.ts.net
 Scan the QR code it prints with your iPhone's Camera, and Handy opens on your sessions. The
 full guide is at [handy.yashanand.dev/docs](https://handy.yashanand.dev/docs/).
 
-Anything a machine is missing (tmux for Jump in, the GitHub CLI for cloning, more machines)
+Anything a machine is missing (tmux and handy.nvim for Jump in, the GitHub CLI for cloning, more machines)
 shows up as a suggestion in the app and in `:checkhealth handy`, with the command that fixes it.
 
 ## Free

@@ -31,6 +31,17 @@ struct NewMachineView: View {
         return types.filter { $0.category == category && (q.isEmpty || $0.type.contains(q) || $0.gpu.lowercased().contains(q)) }
     }
 
+    /// The new machine's tunnel host, on the domain your other machines use.
+    private var urlHint: String {
+        let label = "handy-\(name.isEmpty ? "<name>" : name)"
+        let domain = store.hosts.lazy
+            .compactMap { URL(string: $0.url)?.host() }
+            .first { $0.hasPrefix("handy-") && $0.contains(".") }
+            .map { $0.split(separator: ".").dropFirst().joined(separator: ".") }
+        if let domain { return "Its URL becomes \(label).\(domain)" }
+        return "Its URL becomes \(label) on your domain"
+    }
+
     private var ready: Bool { !name.isEmpty && nameError == nil && selected != nil && !spawning }
 
     var body: some View {
@@ -45,7 +56,7 @@ struct NewMachineView: View {
                     if let nameError {
                         Text(nameError).foregroundStyle(.red)
                     } else {
-                        Text("Its URL becomes handy-\(name.isEmpty ? "<name>" : name).yashanand.dev")
+                        Text(urlHint)
                     }
                 }
                 Section {

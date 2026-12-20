@@ -3,7 +3,7 @@ import Foundation
 /// A machine running agentd, as its /machines lists it.
 struct Host: Codable, Identifiable, Hashable {
     var name: String
-    var url: String // e.g. https://handy-beam.yashanand.dev
+    var url: String // e.g. https://handy-mybox.example.dev
     var online: Bool
     var id: String { name }
 }

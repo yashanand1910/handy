@@ -79,6 +79,8 @@ final class Store {
     var jumpSetup = false
     /// A machine is paired (Config), or the demo is on: otherwise the app shows Welcome.
     var paired = !Config.pairings.isEmpty
+    /// Why a pairing link didn't pair, shown as an alert.
+    var pairError: String?
     /// This phone's token for ordinary notifications, handed to every machine.
     var deviceToken: String? { didSet { registerDevice() } }
 
@@ -304,6 +306,7 @@ final class Store {
             for host in hosts where host.online {
                 group.addTask { (host.name, try? await API(host: host).usage()) }
             }
+            let before = UsageSummary(usage)
             var changed = false
             for await (name, u) in group {
                 if let u, usage[name] != u { usage[name] = u; changed = true }
@@ -312,7 +315,11 @@ final class Store {
             for name in usage.keys where host(named: name) == nil { usage[name] = nil; changed = true }
             if changed {
                 Self.save("usage", usage) // the card shows the last numbers at launch and offline
-                WidgetCenter.shared.reloadAllTimelines() // the lock-screen usage widgets
+                // The lock-screen usage widgets, only when what they show moved
+                let after = UsageSummary(usage)
+                if after.accounts.first?.limits != before.accounts.first?.limits || after.alert != before.alert {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
             }
         }
     }
@@ -755,7 +762,20 @@ final class Store {
         }
         if url.host() == "pair", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
            let base = q.first(where: { $0.name == "url" })?.value, let token = q.first(where: { $0.name == "token" })?.value {
+            Task { await checkPair(url: base, token: token) }
+        }
+    }
+
+    /// A pairing from a link, kept only once agentd answers with its token (as Welcome checks a typed one).
+    private func checkPair(url: String, token: String) async {
+        let base = url.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        Config.pair(url: base, token: token)
+        do {
+            _ = try await API(url: base).machines(fresh: true)
             pair(url: base, token: token)
+        } catch {
+            Config.unpair(url: base)
+            withAnimation(motion) { pairError = "Couldn't reach agentd there: \(error.localizedDescription)" }
         }
     }
 

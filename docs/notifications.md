@@ -16,8 +16,9 @@ you. Tap to open Handy.
 Pushes to the App Store app go through Handy's relay at `handyrelay.yashanand.dev`, which holds
 the app's push key. When the app registers for notifications it hands agentd the app
 transaction Apple signed for your install; agentd sends it along with each push, and the
-relay checks Apple's signature, so it only forwards pushes for the real app. The relay keeps
-nothing: it forwards the push to Apple and forgets it.
+relay checks Apple's signature, so it only forwards pushes for the real app. The relay
+stores no push content: it forwards the push to Apple. Apple's error statuses are logged
+for 7 days.
 
 Nothing to set up: allow notifications when the app asks.
 

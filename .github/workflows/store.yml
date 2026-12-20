@@ -1,6 +1,6 @@
 name: store
 # Capture raw demo screens for review, or sync the reviewed gallery from the repo.
-# Capturing never touches App Store Connect. Neither job submits for review.
+# Capturing never touches App Store Connect. Only submit:NUMBER sends the app to App Review.
 on:
   workflow_dispatch:
     inputs:

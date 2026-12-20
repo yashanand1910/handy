@@ -32,7 +32,7 @@ enum Demo {
                   Todo(text: busy ? "Running the test suite" : "Run the suite", status: busy ? "in_progress" : "completed"),
                   Todo(text: "Write it up", status: busy ? "pending" : "completed"),
               ],
-              updated: Int(Date().timeIntervalSince1970) - 90, frontend: "nvim", model: "Fable 5.2")
+              updated: Int(Date().timeIntervalSince1970) - 90, frontend: "handy", model: "Fable 5.2")
         // Stacks in the rail and the row: Linear (two), a GitHub PR and run
         a.links = ["https://linear.app/acme/issue/ENG-42", "https://linear.app/acme/issue/ENG-17",
                    "https://github.com/acme/api/pull/12", "https://github.com/acme/api/actions/runs/1234567890"]
@@ -70,7 +70,7 @@ enum Demo {
         var asking = Agent(id: "s3", cwd: "/home/me/code/handy", target: "main:2.0", title: "Usage chart style",
                            attach: nil, status: "idle", prompt: nil, activity: nil,
                            done: 0, total: 0, queued: nil, failed: nil, last: "y2", todos: nil,
-                           updated: Int(Date().timeIntervalSince1970) - 1200, frontend: "nvim")
+                           updated: Int(Date().timeIntervalSince1970) - 1200, frontend: "handy")
         asking.asks = "Bars or lines for daily usage?"
         // Its turn is over, but it waits on CI it left running
         var waitingOnCI = Agent(id: "s4", cwd: "/home/me/code/handy", target: "main:3.0", title: "Live Activity redesign",

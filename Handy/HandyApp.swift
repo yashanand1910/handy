@@ -56,6 +56,11 @@ struct HandyApp: App {
                 delegate.store = store
             }
             .onOpenURL { store.handle($0) }
+            .alert("Couldn't pair", isPresented: Binding(get: { store.pairError != nil }, set: { if !$0 { store.pairError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.pairError ?? "")
+            }
             .sheet(isPresented: Binding(get: { store.jumpSetup }, set: { store.jumpSetup = $0 })) {
                 NavigationStack {
                     JumpSetupView()

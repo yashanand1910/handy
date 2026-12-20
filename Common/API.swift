@@ -17,7 +17,7 @@ struct Agent: Codable, Identifiable, Hashable {
     let last: String? // newest user or assistant message id
     let todos: [Todo]?
     let updated: Int?
-    let frontend: String? // nvim | terminal | background
+    let frontend: String? // handy | terminal | background
     var model: String? = nil // of the latest reply, e.g. "Fable 5.2"
     var modelId: String? = nil // the model it's on: the latest reply's, or the one just chosen
     var effort: String? = nil  // sessions agentd runs: the effort chosen for it; nil for the default
@@ -717,7 +717,7 @@ struct API {
         }
     }
 
-    // /new waits for nvim and avante to start, hence the long default
+    // /new waits for the session to start, hence the long default
     private func call(_ path: String, _ body: [String: String]? = nil, timeout: TimeInterval = 60) async throws -> Data {
         let (data, resp) = try await URLSession.shared.data(for: request(path, body, timeout: timeout))
         try check(resp, data)

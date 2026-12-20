@@ -22,11 +22,18 @@ The installer downloads agentd to `~/.local/bin`, checks its checksum, and runs
 `agentd setup`, which:
 
 - creates a token in `~/.config/agentd/token` (every request needs it),
-- installs Claude Code hooks, so sessions you start in a terminal show up too,
-- starts agentd as a systemd user service (`systemctl --user status agentd`).
+- installs Claude Code hooks into `~/.claude/settings.json`, so sessions you start in a
+  terminal show up too,
+- starts agentd as a systemd user service (`systemctl --user status agentd`) and tries
+  `loginctl enable-linger`, so it keeps running after you log out,
+- prints the machine's name in the app (change it in `~/.config/agentd/name`).
 
-Without systemd, start `agentd` under your service manager instead. On systemd,
-run `loginctl enable-linger` once if agentd should keep running after you log out.
+agentd also keeps `modelPicker` in `~/.claude/settings.json` up to date: the models Claude
+Code's picker offers (only Claude models, unless you use a model gateway through
+`ANTHROPIC_BASE_URL`).
+
+Without systemd, start `agentd` under your service manager instead. Rerunning
+`agentd setup` restarts the service, so it picks up a new binary.
 
 Prefer to build it? `go install github.com/yashanand1910/handy/agentd@latest` (Go 1.27),
 then `agentd setup`.
@@ -45,7 +52,7 @@ Cloudflare tunnel: see [Reaching your machine](reach.md).
 agentd setup https://my-machine.example.ts.net
 ```
 
-It prints a QR code. Scan it with your iPhone's Camera and Handy opens, paired. You can also
+The URL must start with `https://`. It prints a QR code. Scan it with your iPhone's Camera and Handy opens, paired. You can also
 type the URL and token in the app (Welcome, then *Enter URL and token*). Pairings sync to
 your other devices through iCloud Keychain.
 
@@ -56,14 +63,28 @@ it: on Home and in a machine's info sheet, and in `:checkhealth handy`. For exam
 
 | Missing | What you lose | Fix |
 | --- | --- | --- |
-| tmux | Jump in (open a session's terminal) | install tmux |
-| GitHub CLI | New session's repo list and cloning | `gh auth login` |
+| Claude Code login | every session | run `claude`, then `/login` |
+| tmux, Neovim with handy.nvim | Jump in (open a session's terminal) | install tmux and [handy.nvim](https://github.com/yashanand1910/handy.nvim) |
+| GitHub CLI | your GitHub repos in New session, and cloning | `gh auth login` |
 | Claude Code hooks | sessions started in a terminal | `agentd install-hooks` |
 | `domain` | your other machines | [Several machines](machines.md) |
 
-Jump in also needs the Rootshell app, with a connection profile named like each machine
-(Handy opens the session's tmux pane in it), and one Shortcut that the app walks you through
-the first time.
+Jump in needs tmux, Neovim with handy.nvim (sessions started from the app open in it), the
+Rootshell app with a connection profile named like each machine (Handy opens the session's
+tmux pane in it), and one Shortcut that the app walks you through the first time.
+
+New session lists the git checkouts under `~/code` (one or two levels down) and the repos
+where sessions and tmux windows already run. Repos you clone from it go to `~/code`.
+
+## Uninstall
+
+```sh
+agentd uninstall
+```
+
+It removes the service and agentd's Claude Code hooks. Then delete `~/.local/bin/agentd`,
+and `~/.config/agentd` and `~/.local/state/agentd` if you don't want to keep the token and
+state.
 
 ## More
 

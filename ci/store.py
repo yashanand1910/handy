@@ -1,8 +1,8 @@
 """Sets up Handy on the App Store through the App Store Connect API, idempotently: the price
 (free), the listing (subtitle, description, keywords, URLs, category, review notes) and its
-screenshots. Run by the store workflow; steps: listing, screenshots (default: both), and
-unsubscribe (once: removes the subscription from before Handy went free).
-Use status to check the draft, build:NUMBER to attach a processed build without submitting."""
+screenshots. Run by the store workflow. Steps: listing, screenshots (default: both), status
+(check the draft), build:NUMBER (attach a processed build without submitting) and
+submit:NUMBER (send that build to App Review)."""
 import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 import jwt
@@ -56,16 +56,6 @@ def ref(kind, id):
 app = call("GET", "/v1/apps", **{"filter[bundleId]": BUNDLE})["data"][0]
 APP = app["id"]
 print("app", APP, app["attributes"]["name"])
-
-
-def unsubscribe():
-    """Handy is free: removes the subscription set up before that was decided (never submitted)."""
-    for g in get_all(f"/v1/apps/{APP}/subscriptionGroups"):
-        for sub in get_all(f"/v1/subscriptionGroups/{g['id']}/subscriptions"):
-            call("DELETE", f"/v1/subscriptions/{sub['id']}")
-            print("deleted subscription", sub["attributes"]["productId"])
-        call("DELETE", f"/v1/subscriptionGroups/{g['id']}")
-        print("deleted group", g["attributes"]["referenceName"])
 
 
 def free():
@@ -267,7 +257,7 @@ for step in steps:
     elif step.startswith("submit:"):
         submit(step.removeprefix("submit:"))
     else:
-        {"unsubscribe": unsubscribe, "listing": listing, "screenshots": screenshots, "status": draft}[step]()
+        {"listing": listing, "screenshots": screenshots, "status": draft}[step]()
 for t in todo:
     print("To do by hand:", t)
 print("Only submit:NUMBER sends the app to App Review.")
