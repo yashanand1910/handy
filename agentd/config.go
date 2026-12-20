@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,7 @@ type ConfigStatus struct {
 
 var (
 	configCache ttl[ConfigStatus]
+	appliedAt   atomic.Int64 // appliedPath's mtime at the last look
 	// ./update writes the commit it applied here when it finishes
 	appliedPath = filepath.Join(home, ".local/state/dotfiles/applied")
 )
@@ -30,7 +32,11 @@ func configState() ConfigStatus {
 	if !settings.canUpdate() {
 		return ConfigStatus{}
 	}
-	return configCache.get(10*time.Second, readConfig)
+	// fetchLoop expires it too; an ./update that finishes does at once
+	if st, err := os.Stat(appliedPath); err == nil && appliedAt.Swap(st.ModTime().UnixNano()) != st.ModTime().UnixNano() {
+		configCache.expire()
+	}
+	return configCache.get(time.Minute, readConfig)
 }
 
 func readConfig() ConfigStatus {

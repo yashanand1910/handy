@@ -124,13 +124,9 @@ type activity struct {
 type pushState struct {
 	// By device (the app's identifierForVendor; "" for apps that don't say)
 	Activities map[string]*activity `json:"activities,omitempty"`
-	// Before Activities, the one device's: moved into Activities[""] on load
-	Start   string            `json:"start,omitempty"`
-	Update  string            `json:"update,omitempty"`
-	Started time.Time         `json:"started,omitzero"`
-	Devices []string          `json:"devices"`       // the app's tokens for ordinary notifications
-	URL     string            `json:"url"`           // how the app reaches this agentd, for replies from a notification
-	Ops     map[string]string `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
+	Devices    []string             `json:"devices"`       // the app's tokens for ordinary notifications
+	URL        string               `json:"url"`           // how the app reaches this agentd, for replies from a notification
+	Ops        map[string]string    `json:"ops,omitempty"` // op id -> its Live Activity's update token (ops.go)
 	// Kept across restarts, so the Live Activity still lists what you haven't read
 	Unseen map[string]string `json:"unseen,omitempty"` // daemon.unseen
 	Read   map[string]string `json:"read,omitempty"`   // daemon.read
@@ -149,10 +145,6 @@ func (d *daemon) loadPush() {
 	if d.push.Read != nil {
 		d.read = d.push.Read
 	}
-	if d.push.Start != "" || d.push.Update != "" {
-		d.device("").Start, d.device("").Update, d.device("").Started = d.push.Start, d.push.Update, d.push.Started
-	}
-	d.push.Start, d.push.Update, d.push.Started = "", "", time.Time{}
 	relayProof.Store(d.push.Proof)
 }
 
@@ -285,6 +277,13 @@ func (d *daemon) track(agents []Agent) (notices []notice) {
 			if _, ok := now[id]; !ok {
 				delete(m, id)
 				changed = true
+			}
+		}
+	}
+	for _, m := range []map[string]string{d.lastMsg, d.blocked} {
+		for id := range m {
+			if _, ok := now[id]; !ok {
+				delete(m, id)
 			}
 		}
 	}

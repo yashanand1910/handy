@@ -33,7 +33,16 @@ type Setup struct {
 
 const docs = "https://handy.yashanand.dev/docs/"
 
-var githubReady ttl[bool]
+var githubReady, claudeLoggedIn ttl[bool]
+
+// loggedIn is whether claude, with your shell's environment as sessions get it, is logged in.
+func loggedIn() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell(), "-ic", `exec "$@"`, "zsh", claudeBin(), "auth", "status")
+	cmd.WaitDelay = time.Second
+	return cmd.Run() == nil
+}
 
 func (d *daemon) setup() Setup {
 	// The service's PATH may lack ~/.local/bin, where installers put claude
@@ -46,7 +55,7 @@ func (d *daemon) setup() Setup {
 	f := map[string]bool{
 		"claude":   has("claude"),
 		"hooks":    hooks,
-		"jump":     has("tmux"),
+		"jump":     has("tmux") && has("nvim"),
 		"push":     d.apns != nil && (d.apns.relay == "" || relayProof.Load() != nil && relayProof.Load().(string) != ""),
 		"machines": settings.Domain != "",
 		"spawn":    settings.canSpawn(),
@@ -57,6 +66,7 @@ func (d *daemon) setup() Setup {
 			return exec.CommandContext(ctx, "gh", "auth", "status").Run() == nil
 		}),
 	}
+	f["login"] = f["claude"] && claudeLoggedIn.get(time.Minute, loggedIn)
 	s := []Suggestion{}
 	add := func(id, title, detail, fix string) {
 		if !f[id] {
@@ -65,20 +75,30 @@ func (d *daemon) setup() Setup {
 	}
 	add("claude", "Install Claude Code", "agentd runs your sessions with the claude CLI.",
 		"curl -fsSL https://claude.ai/install.sh | bash")
+	if f["claude"] {
+		add("login", "Log in to Claude Code", "agentd's sessions need Claude Code logged in: run claude, then /login.", "claude")
+	}
 	add("hooks", "Find sessions started in a terminal",
 		"Claude Code hooks tell agentd about sessions you start yourself, not just the ones it hosts.",
 		"agentd install-hooks")
-	add("jump", "Jump into a session's terminal", "Jump in opens a session in tmux; install tmux.", "")
+	add("jump", "Jump into a session's terminal",
+		"Jump in opens a session in tmux and Neovim with handy.nvim; install tmux, Neovim and handy.nvim.", "")
 	add("push", "Notifications and Live Activities",
 		"Alerts when a session finishes or needs you: open Handy once (with notifications allowed) so it can register.", "")
 	add("github", "Start sessions in your GitHub repos",
 		"New session lists and clones your repos with the GitHub CLI.", "gh auth login")
 	add("machines", "See all your machines",
-		"Give each machine a Cloudflare tunnel named handy-<name> and set \"domain\" in ~/.config/agentd/config.json. See "+docs+"machines", "")
-	add("spawn", "Spawn machines on EC2",
-		"Set \"spawn\" in ~/.config/agentd/config.json (key pair and bootstrap script). See "+docs+"spawn", "")
-	add("update", "Update this machine from the app",
-		"Set \"dotfiles\" in ~/.config/agentd/config.json to a checkout with an ./update script. See "+docs+"update", "")
+		"Needs Cloudflare tunnels: give each machine a tunnel named handy-<name> and set \"domain\" in ~/.config/agentd/config.json. "+
+			"With Tailscale or another setup, pair each machine separately. See "+docs+"machines", "")
+	// Advanced: only once you've started setting them up
+	if sp := settings.Spawn; sp.KeyName != "" || sp.SSHKey != "" || sp.Bootstrap != "" || sp.NamePrefix != "" {
+		add("spawn", "Spawn machines on EC2",
+			"Set \"spawn\" in ~/.config/agentd/config.json (key pair and bootstrap script). See "+docs+"spawn", "")
+	}
+	if settings.Dotfiles != "" {
+		add("update", "Update this machine from the app",
+			"Set \"dotfiles\" in ~/.config/agentd/config.json to a checkout with an ./update script. See "+docs+"update", "")
+	}
 	return Setup{f, s}
 }
 
@@ -87,6 +107,13 @@ func (d *daemon) handleSetup(w http.ResponseWriter, r *http.Request) { writeJSON
 // runSetup is `agentd setup [url]`: the token, the hooks, a user service where there's
 // systemd, and a code to pair the app. url is where the app reaches this machine.
 func runSetup(args []string) error {
+	base := ""
+	if len(args) > 0 {
+		base = strings.TrimRight(args[0], "/")
+	}
+	if err := checkPairURL(base); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(confDir, 0o700); err != nil {
 		return err
 	}
@@ -111,31 +138,15 @@ func runSetup(args []string) error {
 	fmt.Println("Claude Code hooks: installed")
 
 	if _, err := os.Stat("/run/systemd/system"); err == nil {
-		unit := filepath.Join(home, ".config/systemd/user/agentd.service")
-		if readFile(unit) == "" {
-			if err := os.MkdirAll(filepath.Dir(unit), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(unit, []byte("[Unit]\nDescription=agentd: coding agents for Handy\n\n[Service]\nExecStart="+bin+
-				"\nKillMode=process\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"), 0o644); err != nil {
-				return err
-			}
-			if out, err := exec.Command("systemctl", "--user", "daemon-reload").CombinedOutput(); err != nil {
-				return fmt.Errorf("systemctl daemon-reload: %w: %s", err, out)
-			}
+		if err := installService(bin); err != nil {
+			fmt.Println("Warning: " + err.Error())
+			fmt.Println("Start `agentd` yourself (it listens on 127.0.0.1:7787)")
 		}
-		if out, err := exec.Command("systemctl", "--user", "enable", "--now", "agentd").CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl enable --now agentd: %w: %s", err, out)
-		}
-		fmt.Println("Service: agentd (systemctl --user status agentd); run `loginctl enable-linger` to keep it up after logout")
 	} else {
 		fmt.Println("No systemd: start `agentd` yourself (it listens on 127.0.0.1:7787)")
 	}
+	fmt.Println("Machine name: " + machineName() + " (change it in " + filepath.Join(confDir, "name") + ")")
 
-	base := ""
-	if len(args) > 0 {
-		base = strings.TrimRight(args[0], "/")
-	}
 	if base == "" {
 		fmt.Println("\nagentd listens on 127.0.0.1:7787 only. Make it reachable from your phone (Tailscale serve,")
 		fmt.Println("or a Cloudflare tunnel: see " + docs + "reach), then pair with: agentd setup <url>")
@@ -145,5 +156,103 @@ func runSetup(args []string) error {
 	fmt.Println("\nScan with your iPhone's camera to pair Handy:")
 	qrterminal.GenerateHalfBlock(link, qrterminal.L, os.Stdout)
 	fmt.Println("Or in the app: Enter URL and token, URL " + base + ", token in " + tokenPath)
+	return nil
+}
+
+// checkPairURL rejects a pairing URL the app won't use: it sends the token over https only.
+func checkPairURL(base string) error {
+	if base != "" && !strings.HasPrefix(base, "https://") {
+		return fmt.Errorf("%s: the URL must start with https:// (Handy sends its token over https only)", base)
+	}
+	return nil
+}
+
+var unitPath = filepath.Join(home, ".config/systemd/user/agentd.service")
+
+// installService writes agentd's systemd user unit for bin and starts it, restarting it when
+// the unit pointed at another binary (hosted sessions survive: KillMode=process).
+func installService(bin string) error {
+	unit := "[Unit]\nDescription=agentd: coding agents for Handy\n\n[Service]\nExecStart=" + bin +
+		"\nKillMode=process\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"
+	old := readFile(unitPath)
+	changed := old != "" && !sameFile(unitExec(old), bin)
+	if old == "" || changed {
+		if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+			return err
+		}
+		if err := systemctl("daemon-reload"); err != nil {
+			return err
+		}
+	}
+	if err := systemctl("enable", "--now", "agentd"); err != nil {
+		return err
+	}
+	if changed {
+		if err := systemctl("restart", "agentd"); err != nil {
+			return err
+		}
+	}
+	fmt.Println("Service: agentd (systemctl --user status agentd)")
+	if err := exec.Command("loginctl", "enable-linger", os.Getenv("USER")).Run(); err != nil {
+		fmt.Println("Run `loginctl enable-linger` to keep it up after you log out")
+	}
+	return nil
+}
+
+// unitExec is the program a unit's ExecStart runs, with %h expanded.
+func unitExec(unit string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart="); ok {
+			if f := strings.Fields(strings.ReplaceAll(v, "%h", home)); len(f) > 0 {
+				return f[0]
+			}
+		}
+	}
+	return ""
+}
+
+func sameFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
+}
+
+func systemctl(args ...string) error {
+	if out, err := exec.Command("systemctl", append([]string{"--user"}, args...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl --user %s: %w: %s", strings.Join(args, " "), err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// runUninstall is `agentd uninstall`: stops and removes the service and the hooks, and
+// keeps the token, settings and state.
+func runUninstall() error {
+	if readFile(unitPath) != "" {
+		if err := systemctl("disable", "--now", "agentd"); err != nil {
+			fmt.Println("Warning: " + err.Error())
+		}
+		if err := os.Remove(unitPath); err != nil {
+			return err
+		}
+		systemctl("daemon-reload")
+		fmt.Println("Service: removed")
+	}
+	bin, _ := os.Executable()
+	removed, err := uninstallHooks(bin)
+	if err != nil {
+		return err
+	}
+	if removed {
+		fmt.Println("Claude Code hooks: removed")
+	}
+	state := filepath.Join(home, ".local/state/agentd")
+	fmt.Println("Kept " + confDir + " (token, name, settings) and " + state + " (state). To delete them too:")
+	fmt.Println("  rm -rf " + shellQuote(confDir) + " " + shellQuote(state))
 	return nil
 }

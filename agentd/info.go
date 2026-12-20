@@ -52,14 +52,26 @@ var info struct {
 	at time.Time
 }
 
-// GET /info: what doesn't change is read once a minute; uptime and free disk are live.
-func (d *daemon) handleInfo(w http.ResponseWriter, r *http.Request) {
+// currentInfo is the machine's info: the hardware read once, the public address (and an EC2
+// price that couldn't be found) again every 10 minutes.
+func currentInfo() Info {
 	info.Lock()
-	if info.v == nil || time.Since(info.at) > time.Minute {
-		info.v, info.at = readInfo(), time.Now()
+	defer info.Unlock()
+	stale := time.Since(info.at) > 10*time.Minute
+	if info.v == nil || stale && info.v.EC2 != nil && info.v.EC2.Price == 0 {
+		info.v = readInfo()
+	} else if stale {
+		info.v.IP = publicIP()
 	}
-	v := *info.v
-	info.Unlock()
+	if stale {
+		info.at = time.Now()
+	}
+	return *info.v
+}
+
+// GET /info: the hardware (currentInfo); uptime and free disk are live.
+func (d *daemon) handleInfo(w http.ResponseWriter, r *http.Request) {
+	v := currentInfo()
 	var st syscall.Statfs_t
 	if syscall.Statfs(home, &st) == nil {
 		v.Disk = float64(st.Blocks*uint64(st.Bsize)) / (1 << 30)

@@ -66,6 +66,11 @@ func loadOp(id string) (*Op, error) {
 }
 
 func (op *Op) save() {
+	op.write()
+	opsCache.expire()
+}
+
+func (op *Op) write() {
 	b, _ := json.Marshal(op)
 	tmp := opPath(op.ID) + ".tmp"
 	if os.WriteFile(tmp, b, 0o600) == nil {
@@ -73,9 +78,20 @@ func (op *Op) save() {
 	}
 }
 
-// listOps is every op on this machine, newest first. A running op whose process is gone
-// (the machine rebooted) is marked failed.
-func listOps() []Op {
+// remove deletes a finished op and its log.
+func (op *Op) remove() {
+	os.Remove(opPath(op.ID))
+	os.Remove(filepath.Join(opsDir, op.ID+".log"))
+}
+
+var opsCache ttl[[]Op]
+
+// listOps is every op on this machine, newest first, cached briefly (op processes write
+// their progress themselves). A running op whose process is gone (the machine rebooted) is
+// marked failed; one finished over a week ago is deleted.
+func listOps() []Op { return opsCache.get(2*time.Second, readOps) }
+
+func readOps() []Op {
 	files, _ := filepath.Glob(filepath.Join(opsDir, "*.json"))
 	ops := []Op{}
 	for _, f := range files {
@@ -85,7 +101,11 @@ func listOps() []Op {
 		}
 		if op.Status == "running" && syscall.Kill(op.PID, 0) != nil {
 			op.Status, op.Error, op.Ended = "failed", "interrupted: the op's process is gone", time.Now().Unix()
-			op.save()
+			op.write()
+		}
+		if op.Status != "running" && op.Ended > 0 && time.Since(time.Unix(op.Ended, 0)) > 7*24*time.Hour {
+			op.remove()
+			continue
 		}
 		ops = append(ops, *op)
 	}
@@ -111,6 +131,7 @@ func startOp(op *Op) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		os.Remove(opPath(op.ID))
+		opsCache.expire()
 		return err
 	}
 	go cmd.Wait()
@@ -206,8 +227,8 @@ func (d *daemon) handleDismiss(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no finished op "+body["ID"], http.StatusBadRequest)
 		return
 	}
-	os.Remove(opPath(op.ID))
-	os.Remove(filepath.Join(opsDir, op.ID+".log"))
+	op.remove()
+	opsCache.expire()
 }
 
 // OpContent is the op Live Activity's ContentState (Handy's MachineAttributes.ContentState).
@@ -311,7 +332,9 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // updateSteps: what ./update will run here (Ubuntu: every install step; beam: the user ones),
 // after the pull. Publish images (./publish) runs the same, then builds.
 func updateSteps() []string {
-	out, _ := exec.Command(filepath.Join(settings.Dotfiles, "update"), "--steps").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, filepath.Join(settings.Dotfiles, "update"), "--steps").Output()
 	return strings.Fields(string(out))
 }
 
@@ -541,10 +564,25 @@ func (op *Op) script(command string) error {
 	return nil
 }
 
+// remoteNuke is the dotfiles' scripts/nuke on a spawned machine, for its shell: the same
+// path relative to home as here. "" without dotfiles.
+func remoteNuke() string {
+	if settings.Dotfiles == "" {
+		return ""
+	}
+	p := filepath.Join(settings.Dotfiles, "scripts/nuke")
+	if rel, err := filepath.Rel(home, p); err == nil && !strings.HasPrefix(rel, "..") {
+		return `"$HOME"/` + shellQuote(rel)
+	}
+	return shellQuote(p)
+}
+
 func (op *Op) terminate() error {
 	op.at("Nuke", "Connecting to "+op.IP)
-	if op.IP != "" && ssh(op.IP, "true").Run() == nil {
-		err := op.stream(ssh(op.IP, "f=~/code/dotfiles/scripts/nuke; if [ -x $f ]; then $f --yes; else echo 'already nuked'; fi"), op.note)
+	if nuke := remoteNuke(); nuke == "" {
+		op.note("No \"dotfiles\" in config.json: skipping nuke")
+	} else if op.IP != "" && ssh(op.IP, "true").Run() == nil {
+		err := op.stream(ssh(op.IP, "f="+nuke+`; if [ -x "$f" ]; then "$f" --yes; else echo 'already nuked'; fi`), op.note)
 		if err != nil {
 			op.note(fmt.Sprintf("nuke exited with %v; terminating anyway", err))
 		}
@@ -653,7 +691,7 @@ func deleteDNS(host string) error {
 	call := func(method, path string) (ids []string, err error) {
 		req, _ := http.NewRequest(method, "https://api.cloudflare.com/client/v4/zones/"+t.ZoneID+"/dns_records"+path, nil)
 		req.Header.Set("Authorization", "Bearer "+t.APIToken)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiHTTP.Do(req)
 		if err != nil {
 			return nil, err
 		}

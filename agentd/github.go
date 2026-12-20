@@ -49,14 +49,16 @@ func githubRepos() ([]GithubRepo, error) {
 	if github.repos != nil && time.Since(github.at) < 10*time.Minute {
 		return github.repos, nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if github.login == "" {
-		out, err := exec.Command("gh", "api", "user", "-q", ".login").Output()
+		out, err := exec.CommandContext(ctx, "gh", "api", "user", "-q", ".login").Output()
 		if err != nil {
 			return nil, err
 		}
 		github.login = strings.TrimSpace(string(out))
 	}
-	out, err := exec.Command("gh", "api", "--paginate", "--slurp",
+	out, err := exec.CommandContext(ctx, "gh", "api", "--paginate", "--slurp",
 		"user/repos?per_page=100&affiliation=owner,collaborator,organization_member").Output()
 	if err != nil {
 		return nil, err

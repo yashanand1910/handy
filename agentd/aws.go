@@ -2,9 +2,11 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -23,10 +25,19 @@ import (
 // the services don't need them in their environment.
 
 // zshEnv is this process's environment plus env.zsh's exports whose names start with prefix
-// (the services don't run zsh, so they lack them).
+// (the services don't run zsh, so they lack them). Without env.zsh, your login shell's.
 func zshEnv(prefix string) []string {
 	env := os.Environ()
-	for _, line := range strings.Split(readFile(filepath.Join(home, ".oh-my-zsh/custom/env.zsh")), "\n") {
+	zsh := readFile(filepath.Join(home, ".oh-my-zsh/custom/env.zsh"))
+	if zsh == "" {
+		for _, kv := range loginEnv() {
+			if strings.HasPrefix(kv, prefix) {
+				env = append(env, kv)
+			}
+		}
+		return env
+	}
+	for _, line := range strings.Split(zsh, "\n") {
 		kv, ok := strings.CutPrefix(strings.TrimSpace(line), "export "+prefix)
 		if k, v, ok2 := strings.Cut(kv, "="); ok && ok2 {
 			env = append(env, prefix+k+"="+strings.Trim(v, `"'`))
@@ -34,6 +45,25 @@ func zshEnv(prefix string) []string {
 	}
 	return env
 }
+
+// loginEnv is the environment an interactive login shell sets up, read once.
+var loginEnv = sync.OnceValue(func() []string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell(), "-lic", "env")
+	cmd.WaitDelay = time.Second // don't wait on what the rc file left running
+	out, err := cmd.Output()
+	if err != nil {
+		log.Printf("login shell env: %v", err)
+	}
+	env := []string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if k, _, ok := strings.Cut(line, "="); ok && k != "" && !strings.ContainsAny(k, " \t") {
+			env = append(env, line)
+		}
+	}
+	return env
+})
 
 // aws runs the CLI in a region and decodes its JSON output into out (nil: ignore it).
 func aws(region string, out any, args ...string) error {
@@ -263,7 +293,7 @@ var instances struct {
 func awsInstances(fresh bool) ([]Instance, error) {
 	instances.Lock()
 	defer instances.Unlock()
-	if !fresh && time.Since(instances.at) < 30*time.Second {
+	if !fresh && time.Since(instances.at) < 5*time.Minute {
 		return instances.list, nil
 	}
 	regs, err := awsRegions()

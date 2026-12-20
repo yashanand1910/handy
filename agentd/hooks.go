@@ -167,3 +167,56 @@ func installHooks(bin string) error {
 	b, _ := json.MarshalIndent(settings, "", "  ")
 	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
+
+// uninstallHooks removes what installHooks added (the hooks that run `bin hook`), leaving
+// other settings and hooks alone. It reports whether there was anything to remove.
+func uninstallHooks(bin string) (bool, error) {
+	path := filepath.Join(home, ".claude/settings.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, nil
+	}
+	settings := map[string]any{}
+	if err := json.Unmarshal(b, &settings); err != nil {
+		return false, fmt.Errorf("%s isn't JSON: %w", path, err)
+	}
+	hooks, _ := settings["hooks"].(map[string]any)
+	cmd, removed := bin+" hook", false
+	for ev, v := range hooks {
+		groups, _ := v.([]any)
+		kept := []any{}
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			inner, _ := gm["hooks"].([]any)
+			if gm == nil || inner == nil {
+				kept = append(kept, g)
+				continue
+			}
+			left := []any{}
+			for _, h := range inner {
+				if hm, _ := h.(map[string]any); hm != nil && hm["command"] == cmd {
+					removed = true
+					continue
+				}
+				left = append(left, h)
+			}
+			if len(left) > 0 {
+				gm["hooks"] = left
+				kept = append(kept, gm)
+			}
+		}
+		if len(kept) > 0 {
+			hooks[ev] = kept
+		} else {
+			delete(hooks, ev)
+		}
+	}
+	if !removed {
+		return false, nil
+	}
+	if len(hooks) == 0 {
+		delete(settings, "hooks")
+	}
+	out, _ := json.MarshalIndent(settings, "", "  ")
+	return true, os.WriteFile(path, append(out, '\n'), 0o644)
+}

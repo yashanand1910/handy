@@ -37,24 +37,69 @@ func (d *daemon) handleMachines(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Has("fresh") || time.Since(machines.at) > 30*time.Second {
-		out, err := exec.Command("cloudflared", "tunnel", "list", "--output", "json").Output()
-		var tunnels []struct {
-			Name        string `json:"name"`
-			Connections []any  `json:"connections"`
-		}
-		if err != nil || json.Unmarshal(out, &tunnels) != nil {
+		if err := readMachines(); err != nil {
 			http.Error(w, "cloudflared tunnel list failed", http.StatusBadGateway)
 			return
 		}
-		machines.list = []Machine{}
-		for _, t := range tunnels {
-			if name, ok := strings.CutPrefix(t.Name, "handy-"); ok {
-				machines.list = append(machines.list, Machine{name, machineURL(name), len(t.Connections) > 0})
-			}
-		}
-		machines.at = time.Now()
 	}
 	writeJSON(w, machines.list)
+}
+
+// listMachines is the machines, cached for 30 s; nil when they can't be read.
+func listMachines() []Machine {
+	machines.Lock()
+	defer machines.Unlock()
+	if time.Since(machines.at) > 30*time.Second && readMachines() != nil {
+		return nil
+	}
+	return machines.list
+}
+
+// readMachines lists the tunnels into machines (locked).
+func readMachines() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "cloudflared", "tunnel", "list", "--output", "json").Output()
+	var tunnels []struct {
+		Name        string `json:"name"`
+		Connections []any  `json:"connections"`
+	}
+	if err == nil {
+		err = json.Unmarshal(out, &tunnels)
+	}
+	if err != nil {
+		return err
+	}
+	machines.list = []Machine{}
+	for _, t := range tunnels {
+		if name, ok := strings.CutPrefix(t.Name, "handy-"); ok {
+			machines.list = append(machines.list, Machine{name, machineURL(name), len(t.Connections) > 0})
+		}
+	}
+	machines.at = time.Now()
+	return nil
+}
+
+// stateSnap is the state as every event stream sends it, and its change key: a working
+// session's transcript time ticks every second; alone, that isn't news (the app shows its
+// activity, not its time). Everything else is.
+type stateSnap struct{ json, key []byte }
+
+var stateCache ttl[stateSnap]
+
+func (d *daemon) stateSnap() stateSnap {
+	st := d.state()
+	key := st
+	key.Sessions = make([]Agent, len(st.Sessions))
+	for i, a := range st.Sessions {
+		if a.Status != "idle" {
+			a.Updated = 0
+		}
+		key.Sessions[i] = a
+	}
+	b, _ := json.Marshal(st)
+	k, _ := json.Marshal(key)
+	return stateSnap{b, k}
 }
 
 // handleEvents streams server-sent events: "state" whenever this machine's state changes
@@ -89,21 +134,9 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		sent := false
 		if session == "" {
-			st := d.state()
-			// A working session's transcript time ticks every second; alone, that isn't news
-			// (the app shows its activity, not its time). Everything else is.
-			key := st
-			key.Sessions = make([]Agent, len(st.Sessions))
-			for i, a := range st.Sessions {
-				if a.Status != "idle" {
-					a.Updated = 0
-				}
-				key.Sessions[i] = a
-			}
-			if k, _ := json.Marshal(key); !bytes.Equal(k, lastKey) {
-				b, _ := json.Marshal(st)
-				fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
-				lastKey, sent = k, true
+			if st := stateCache.get(600*time.Millisecond, d.stateSnap); !bytes.Equal(st.key, lastKey) {
+				fmt.Fprintf(w, "event: state\ndata: %s\n\n", st.json)
+				lastKey, sent = st.key, true
 			}
 			// The machine's load, for the app's usage bars, when it has moved (Load.moved)
 			if l := currentLoad(); lastLoad == nil || l.moved(*lastLoad) {
@@ -195,6 +228,9 @@ func watchLive(ctx context.Context, id, pane string) <-chan string {
 	return ch
 }
 
+// apiHTTP is for small API calls: they give up rather than hang a request.
+var apiHTTP = &http.Client{Timeout: 20 * time.Second}
+
 // Release is a published Handy build, from the handy repo's GitHub releases.
 type Release struct {
 	Tag   string `json:"tag"`
@@ -211,12 +247,15 @@ var releases struct {
 }
 
 // handleReleases lists Handy's releases, newest first, for the app's update banner and
-// release notes. CI publishes one once TestFlight has the build (gh is logged in here).
+// release notes. CI publishes one once TestFlight has the build (a public repo: no login).
 func (d *daemon) handleReleases(w http.ResponseWriter, r *http.Request) {
 	releases.Lock()
 	defer releases.Unlock()
 	if time.Since(releases.at) > 5*time.Minute {
-		out, err := exec.Command("gh", "api", "repos/yashanand1910/handy/releases?per_page=50").Output()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		out, err := fetchURL(ctx, "https://api.github.com/repos/yashanand1910/handy/releases?per_page=50",
+			map[string]string{"Accept": "application/vnd.github+json"})
+		cancel()
 		var raw []struct {
 			Tag   string `json:"tag_name"`
 			Name  string `json:"name"`

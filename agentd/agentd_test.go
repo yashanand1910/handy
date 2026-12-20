@@ -122,12 +122,12 @@ func TestEndedOnlyCurrent(t *testing.T) {
 func TestStartPerDevice(t *testing.T) {
 	stateFile = filepath.Join(t.TempDir(), "push.json")
 	d := newDaemon("t")
-	d.push.Start = "phone-start" // from before Activities
 	d.loadPush()
 	push := func(dev, token string) {
 		r := httptest.NewRequest("POST", "/push", strings.NewReader(`{"Kind":"start","Device":"`+dev+`","Token":"`+token+`"}`))
 		d.handlePush(httptest.NewRecorder(), r)
 	}
+	push("", "phone-start")
 	push("ipad", "ipad-start")
 	push("phone", "phone-start")
 	if len(d.push.Activities) != 2 || d.device("phone").Start != "phone-start" || d.device("ipad").Start != "ipad-start" {

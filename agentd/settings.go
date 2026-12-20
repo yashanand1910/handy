@@ -76,18 +76,34 @@ func (s Settings) canUpdate() bool {
 }
 
 // shell is your login shell (from /etc/passwd: a service has no $SHELL), which runs claude
-// interactively so it gets what your rc file exports. bash where it can't be found.
+// interactively so it gets what your rc file exports. bash where it can't be found, or
+// isn't a POSIX shell (fish and nu can't run `exec "$@"`).
 func shell() string {
+	return posixShell(loginShell())
+}
+
+func loginShell() string {
 	u := os.Getenv("USER")
 	for _, line := range strings.Split(readFile("/etc/passwd"), "\n") {
 		if f := strings.Split(line, ":"); len(f) == 7 && f[0] == u && f[6] != "" {
 			return f[6]
 		}
 	}
-	if s := os.Getenv("SHELL"); s != "" {
+	return os.Getenv("SHELL")
+}
+
+func posixShell(s string) string {
+	switch filepath.Base(s) {
+	case "sh", "bash", "zsh", "ksh", "dash", "ash":
 		return s
 	}
 	return "bash"
+}
+
+// isFile reports whether p exists and isn't a directory.
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 // shellQuote quotes s for a POSIX shell.

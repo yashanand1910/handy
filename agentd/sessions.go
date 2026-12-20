@@ -200,10 +200,13 @@ func readWindows() []Window {
 	return windows
 }
 
-// listRepos returns the git checkouts in ~/code, one or two levels deep (~/code/cedana/cedana).
-func listRepos() []string { return reposCache.get(30*time.Second, readRepos) }
+// listRepos returns the git checkouts in ~/code, one or two levels deep (~/code/cedana/cedana),
+// and the ones dirs (running sessions' and tmux windows' directories) are in.
+func listRepos(dirs []string) []string {
+	return reposCache.get(30*time.Second, func() []string { return readRepos(dirs) })
+}
 
-func readRepos() []string {
+func readRepos(dirs []string) []string {
 	repos := []string{}
 	for _, pattern := range []string{"*/.git", "*/*/.git"} {
 		m, _ := filepath.Glob(filepath.Join(home, "code", pattern))
@@ -211,8 +214,23 @@ func readRepos() []string {
 			repos = append(repos, filepath.Dir(g))
 		}
 	}
+	for _, d := range dirs {
+		if r := gitRoot(d); r != "" {
+			repos = append(repos, r)
+		}
+	}
 	sort.Strings(repos)
-	return repos
+	return slices.Compact(repos)
+}
+
+// gitRoot is the directory at or above dir that has a .git, "" when there's none below home.
+func gitRoot(dir string) string {
+	for d := filepath.Clean(dir); d != home && strings.HasPrefix(d, home+"/"); d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+	}
+	return ""
 }
 
 // ttl caches an expensive read for a short while, so several event streams, the push loop
@@ -267,11 +285,22 @@ func (d *daemon) sessions() []Agent {
 // state is everything the app shows for this machine.
 func (d *daemon) state() HostState {
 	clones := listClones()
+	sessions, windows := d.sessions(), listWindows()
+	repos := listRepos(func() []string {
+		dirs := []string{}
+		for _, a := range sessions {
+			dirs = append(dirs, a.Cwd)
+		}
+		for _, w := range windows {
+			dirs = append(dirs, w.Path)
+		}
+		return dirs
+	}())
 	// A checkout still being cloned isn't a project yet
-	repos := slices.DeleteFunc(slices.Clone(listRepos()), func(r string) bool {
+	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool {
 		return slices.ContainsFunc(clones, func(c Clone) bool { return c.Path == r })
 	})
-	return HostState{Host: d.name, Sessions: d.sessions(), Windows: listWindows(), Repos: repos, Ops: listOps(),
+	return HostState{Host: d.name, Sessions: sessions, Windows: windows, Repos: repos, Ops: listOps(),
 		Config: configState(), Clones: clones}
 }
 
@@ -311,8 +340,8 @@ func (d *daemon) scan() []Agent {
 		a := Agent{ID: id, Status: "idle", pid: pid, Frontend: "background"}
 		a.Cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
 
-		// Walk up to its tmux pane. Claude under an editor (an old avante chat) isn't typed
-		// into: replies wait until it exits, then resume it hosted.
+		// Walk up to its tmux pane. Claude running under an editor isn't typed into: replies
+		// wait until it exits, then resume it hosted.
 		inEditor := false
 		for p, depth := pid, 0; p > 1 && depth < 32; p, depth = procs[p].ppid, depth+1 {
 			inEditor = inEditor || procs[p].comm == "nvim"

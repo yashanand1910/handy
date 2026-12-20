@@ -145,9 +145,6 @@ func asksFor(ctx context.Context, id, text string) []Question {
 		go func() {
 			asksSlots <- struct{}{}
 			q, ok := extractAsks(text)
-			if !ok { // once more: a failure would otherwise hide the choices from the chat that waits for them
-				q, ok = extractAsks(text)
-			}
 			<-asksSlots
 			c.Lock()
 			if ok {
@@ -293,5 +290,8 @@ func claudeBin() string {
 	if p, err := exec.LookPath("claude"); err == nil {
 		return p
 	}
-	return home + "/.local/bin/claude"
+	if p := home + "/.local/bin/claude"; isFile(p) {
+		return p
+	}
+	return "claude" // left to the shell's PATH
 }

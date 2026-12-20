@@ -64,12 +64,12 @@ type hostMsg struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// claudeArgs runs claude as avante's sessions did (auto mode, Grep and Glob opted back
-// in, no AskUserQuestion: its answers can't come through a permission prompt), inside an
-// interactive login shell (shell()) so it has the same environment as a terminal: the login
-// token and API keys the shell's rc file exports.
+// claudeArgs runs claude in auto mode (Grep and Glob opted back in, no AskUserQuestion:
+// its answers can't come through a permission prompt), inside an interactive shell
+// (shell()) so it has the same environment as a terminal: the login token and API keys
+// the shell's rc file exports. claude by its full path: a non-login bash lacks ~/.local/bin.
 func claudeArgs(id string, resume bool, model string) []string {
-	args := []string{"-ic", `exec "$@"`, "zsh", "claude", "-p",
+	args := []string{"-ic", `exec "$@"`, "zsh", claudeBin(), "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--permission-prompt-tool", "stdio", "--permission-mode", "auto",
 		"--allowedTools", "Grep,Glob", "--disallowedTools", "AskUserQuestion"}
@@ -402,7 +402,7 @@ func (h *host) title() {
 	var err error
 	title := ""
 	for _, model := range quickModels() { // Haiku, else a cheap model, when Claude's limit is used up
-		cmd := exec.Command(shell(), "-ic", `exec "$@"`, "zsh", "claude", "-p", "--model", model,
+		cmd := exec.Command(shell(), "-ic", `exec "$@"`, "zsh", claudeBin(), "-p", "--model", model,
 			"--no-session-persistence", "--tools", "", "--settings", `{"disableAllHooks":true}`,
 			"--system-prompt", "You name chats with a coding agent. Reply with a title of 3 to 6 words for the chat that begins with the user's message, and nothing else: no quotes, no full stop.")
 		cmd.Dir, cmd.Stdin = home, strings.NewReader(first)

@@ -203,14 +203,29 @@ func transcriptFiles(pattern string) []string {
 	return out
 }
 
+var (
+	pathsMu sync.Mutex
+	paths   = map[string]string{} // session id -> transcript, found once
+)
+
 func transcriptPath(id string) string {
 	if !validID.MatchString(id) {
 		return ""
 	}
+	pathsMu.Lock()
+	p := paths[id]
+	pathsMu.Unlock()
+	if p != "" && isFile(p) {
+		return p
+	}
 	m, _ := filepath.Glob(filepath.Join(home, ".claude/projects/*", id+".jsonl"))
+	pathsMu.Lock()
+	defer pathsMu.Unlock()
 	if len(m) == 0 {
+		delete(paths, id)
 		return ""
 	}
+	paths[id] = m[0]
 	return m[0]
 }
 

@@ -21,6 +21,15 @@ var (
 	confDir = filepath.Join(home, ".config/agentd")
 )
 
+// machineName is ~/.config/agentd/name, else the hostname.
+func machineName() string {
+	if name := strings.TrimSpace(readFile(filepath.Join(confDir, "name"))); name != "" {
+		return name
+	}
+	name, _ := os.Hostname()
+	return name
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7787", "listen address")
 	flag.Parse()
@@ -57,17 +66,18 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	case "uninstall": // undoes setup (setup.go)
+		if err := runUninstall(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 
 	token := strings.TrimSpace(readFile(filepath.Join(confDir, "token")))
 	if token == "" {
 		log.Fatalf("no token in %s/token (run `agentd setup`)", confDir)
 	}
-	name := strings.TrimSpace(readFile(filepath.Join(confDir, "name")))
-	if name == "" {
-		name, _ = os.Hostname()
-	}
-
+	name := machineName()
 	d := newDaemon(name)
 	go d.pushLoop()
 	go d.queueLoop()
@@ -76,7 +86,7 @@ func main() {
 	go d.catalogLoop()
 	go chatgptRefreshLoop()
 	go chatgptLimitLoop()
-	go func() { info.Lock(); info.v, info.at = readInfo(), time.Now(); info.Unlock() }() // the first /info is slow (AWS)
+	go currentInfo() // the first read is slow (AWS)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", d.handleState)

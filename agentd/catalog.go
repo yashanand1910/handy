@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -199,7 +198,8 @@ func (d *daemon) updateCatalog(models []CatalogModel) {
 
 // writePicker lists the catalog in Claude Code's model picker (modelPicker in
 // ~/.claude/settings.json, after its built-in rows), so every session (its /model) and Handy can
-// pick any of them. It leaves the file alone when the list is the same.
+// pick any of them. Other labs' models only work through a model gateway (ANTHROPIC_BASE_URL),
+// so without one it lists Claude's alone. It leaves the file alone when the list is the same.
 func writePicker(models []CatalogModel) error {
 	path := filepath.Join(home, ".claude/settings.json")
 	b, err := os.ReadFile(path)
@@ -210,8 +210,13 @@ func writePicker(models []CatalogModel) error {
 	if err := json.Unmarshal(b, &settings); err != nil {
 		return err
 	}
+	env, _ := settings["env"].(map[string]any)
+	gateway := env["ANTHROPIC_BASE_URL"] != nil && env["ANTHROPIC_BASE_URL"] != "" || os.Getenv("ANTHROPIC_BASE_URL") != ""
 	var options []map[string]string
 	for _, m := range models {
+		if !gateway && m.Plan != "claude" {
+			continue
+		}
 		var parts []string
 		if v, ok := m.Scores["intelligence"]; ok {
 			parts = append(parts, fmt.Sprintf("Intelligence %g", v))
@@ -303,16 +308,8 @@ func (d *daemon) announce(m CatalogModel, why string) {
 }
 
 func (d *daemon) leadsMachines() bool {
-	out, err := exec.Command("cloudflared", "tunnel", "list", "--output", "json").Output()
-	var tunnels []struct {
-		Name        string `json:"name"`
-		Connections []any  `json:"connections"`
-	}
-	if err != nil || json.Unmarshal(out, &tunnels) != nil {
-		return true // better twice than never
-	}
-	for _, t := range tunnels {
-		if name, ok := strings.CutPrefix(t.Name, "handy-"); ok && len(t.Connections) > 0 && name < d.name {
+	for _, m := range listMachines() { // none when they can't be read: better twice than never
+		if m.Online && m.Name < d.name {
 			return false
 		}
 	}

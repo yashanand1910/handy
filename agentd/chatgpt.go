@@ -2,8 +2,8 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -396,7 +396,7 @@ func chatgptModels() ([]ChatGPTModel, error) {
 	}
 	req, _ := http.NewRequest("GET", chatgptAPI+"/models", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
