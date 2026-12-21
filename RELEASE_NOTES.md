@@ -1,1 +1,2 @@
-- **Machines with the same name both show:** two machines paired separately that share a name (two boxes called "ubuntu") no longer merge into one. Each gets its address after its name, and notifications and Live Activities open the right one.
+- **Usage stays in sync:** Home's limits refresh the moment you leave a chat, and a limit that has reset shows up right away instead of after a manual refresh.
+- **Permission buttons answer at once:** the one you tap fills and shows a spinner while the others fade, instead of sitting there.

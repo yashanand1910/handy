@@ -624,6 +624,7 @@ struct ChatView: View {
         .onDisappear {
             if atBottom { markSeen() }
             store.visible = nil
+            Task { await store.loadUsage() } // Home skipped it while the chat was open
         }
         .environment(\.machine, host) // where the bubbles' photos come from
     }

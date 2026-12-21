@@ -212,18 +212,37 @@ struct AskStrip: View {
 struct PermitChips: View {
     let choices: [Choice]
     let permit: (Choice) -> Void
+    /// The one tapped, until Claude moves on: it answers at once, the wait shows on it
+    @State private var sent: Choice.ID?
 
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(choices) { c in
                 let reject = ["reject", "deny", "no"].contains { c.name.lowercased().contains($0) }
-                Button { permit(c) } label: {
-                    Text(c.name).chip(on: !reject, tint: .orange, ink: .red)
+                let mine = sent == c.id
+                Button {
+                    guard sent == nil else { return }
+                    withAnimation(motion) { sent = c.id }
+                    permit(c)
+                } label: {
+                    HStack(spacing: 6) {
+                        if mine { ProgressView().controlSize(.mini).tint(reject ? .red : .white) }
+                        Text(c.name)
+                    }
+                    .chip(on: mine ? !reject : !reject && sent == nil, tint: .orange, ink: .red)
+                    .opacity(sent == nil || mine ? 1 : 0.35)
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(.impact(weight: .light), trigger: sent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: choices) { sent = nil } // asked again, or answered: fresh buttons
+        .task(id: sent) { // it never got through: the buttons come back
+            guard sent != nil else { return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { withAnimation(motion) { sent = nil } }
+        }
     }
 }
 

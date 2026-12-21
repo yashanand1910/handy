@@ -98,7 +98,14 @@ func (d *daemon) handleUsage(w http.ResponseWriter, r *http.Request) {
 	loadLimits()
 	// The endpoint rate-limits after a handful of calls (a 429 for ~5 minutes), so ask at
 	// most every few minutes, whether the last try worked or not; limits move slowly.
-	if time.Since(usageCache.tried) > limitsEvery && time.Since(usageCache.at) > limitsEvery {
+	// A reset that has passed since the last read makes those numbers wrong at once: read
+	// again, but no more than once a minute.
+	reset := false
+	for _, l := range usageCache.limits {
+		reset = reset || (l.ResetsAt.After(usageCache.at) && !l.ResetsAt.After(time.Now()))
+	}
+	if reset && time.Since(usageCache.tried) > time.Minute ||
+		time.Since(usageCache.tried) > limitsEvery && time.Since(usageCache.at) > limitsEvery {
 		usageCache.tried = time.Now()
 		if l, err := fetchLimits(); err == nil {
 			saveLimits(l)
