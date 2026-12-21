@@ -1,4 +1,5 @@
 import ActivityKit
+import Foundation
 
 /// One Live Activity per machine, started and updated by that machine's agentd over APNs.
 /// Field names are the JSON keys agentd sends (agentd/apns.go Summary).
