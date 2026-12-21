@@ -1,8 +1,9 @@
 """Sets up Handy on the App Store through the App Store Connect API, idempotently: the price
 (free), the listing (subtitle, description, keywords, URLs, category, review notes) and its
 screenshots. Run by the store workflow. Steps: listing, screenshots (default: both), status
-(check the draft), build:NUMBER (attach a processed build without submitting) and
-submit:NUMBER (send that build to App Review)."""
+(check the draft), review (submissions, and any subscription or in-app purchase left: Handy
+is free), build:NUMBER (attach a processed build without submitting) and submit:NUMBER (send
+that build to App Review, refused while any product exists)."""
 import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 import jwt
@@ -214,8 +215,33 @@ def draft(number=None):
               [image["attributes"]["assetDeliveryState"]["state"] for image in images])
 
 
+def products():
+    """Handy is free: every subscription and in-app purchase the app still has, as
+    (kind, id, product id, state). Should be none."""
+    out = []
+    for g in get_all(f"/v1/apps/{APP}/subscriptionGroups"):
+        out.append(("subscriptionGroups", g["id"], g["attributes"]["referenceName"], ""))
+        for s in get_all(f"/v1/subscriptionGroups/{g['id']}/subscriptions"):
+            out.append(("subscriptions", s["id"], s["attributes"]["productId"], s["attributes"].get("state", "")))
+    for p in get_all(f"/v1/apps/{APP}/inAppPurchasesV2"):
+        out.append(("inAppPurchases", p["id"], p["attributes"]["productId"], p["attributes"].get("state", "")))
+    return out
+
+
+def review():
+    """What's with App Review: the app's submissions, their items, and its products."""
+    for r in get_all("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"}):
+        items = get_all(f"/v1/reviewSubmissions/{r['id']}/items")
+        print("submission", r["id"], r["attributes"]["state"], r["attributes"].get("submittedDate"),
+              [(i["attributes"].get("state"), [k for k, v in i.get("relationships", {}).items() if v.get("data")]) for i in items])
+    found = products()
+    print("products:", found or "none")
+
+
 def submit(number):
     """Submit the prepared version for App Review, only if the draft is complete."""
+    if products():
+        raise SystemExit("Handy is free, but the app still has subscriptions or in-app purchases: run review")
     v = version(create_missing=False)
     path = f"/v1/appStoreVersions/{v['id']}"
     build = call("GET", path + "/build").get("data")
@@ -257,7 +283,7 @@ for step in steps:
     elif step.startswith("submit:"):
         submit(step.removeprefix("submit:"))
     else:
-        {"listing": listing, "screenshots": screenshots, "status": draft}[step]()
+        {"listing": listing, "screenshots": screenshots, "status": draft, "review": review}[step]()
 for t in todo:
     print("To do by hand:", t)
 print("Only submit:NUMBER sends the app to App Review.")

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "Steps: capture (preview only), listing, screenshots, build:NUMBER (attach only), status, submit:NUMBER (App Review). Default: listing screenshots."
+        description: "Steps: capture (preview only), listing, screenshots, build:NUMBER (attach only), status, review (submissions and leftover products), submit:NUMBER (App Review). Default: listing screenshots."
         required: false
         default: ""
 
