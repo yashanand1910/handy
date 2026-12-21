@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let hostName = info["host"] as? String ?? ""
         let title = r.notification.request.content.title
         await MainActor.run {
-            let host = store?.host(named: hostName) ?? Host(name: hostName, url: url, online: true)
+            // By its URL: two machines can share a name
+            let host = store?.hosts.first { $0.at(url) } ?? store?.host(named: hostName) ?? Host(name: hostName, url: url, online: true)
             store?.opening = Route(host: host, id: session, title: title)
         }
     }

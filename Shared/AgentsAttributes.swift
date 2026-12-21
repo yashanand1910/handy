@@ -31,4 +31,17 @@ struct AgentsAttributes: ActivityAttributes {
     }
 
     var host: String
+    var url: String? // the machine's address (newer agentd): names can repeat, addresses can't
+
+    /// The machine this card belongs to.
+    func machine(in hosts: [Host]) -> Host? {
+        if let url, let h = hosts.first(where: { $0.at(url) }) { return h }
+        return hosts.first { ($0.own ?? $0.name) == host }
+    }
+
+    /// What the card calls its machine: the app's name for it, which tells namesakes apart.
+    var label: String {
+        let saved = UserDefaults.standard.data(forKey: "machines").flatMap { try? JSONDecoder().decode([Host].self, from: $0) } ?? []
+        return url.flatMap { u in saved.first { $0.at(u) }?.name } ?? host
+    }
 }

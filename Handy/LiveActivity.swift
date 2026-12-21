@@ -44,8 +44,8 @@ enum LiveActivity {
     static func reportGone(_ hosts: [Host], device: String) async {
         let showing = Set(Activity<AgentsAttributes>.activities
             .filter { $0.activityState == .active || $0.activityState == .stale }
-            .map(\.attributes.host))
-        for host in hosts where !showing.contains(host.name) {
+            .compactMap { $0.attributes.machine(in: hosts).map { Host.key($0.url) } })
+        for host in hosts where !showing.contains(Host.key(host.url)) {
             try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name, device: device)
         }
     }
@@ -54,9 +54,11 @@ enum LiveActivity {
     /// (`keeping`) is the one agentd just started; otherwise the newest (last listed) stays.
     private static func endExtras(keeping new: Activity<AgentsAttributes>? = nil) async {
         let showing = Activity<AgentsAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
-        for host in Set(showing.map(\.attributes.host)) {
-            let mine = showing.filter { $0.attributes.host == host }
-            let keep = new.flatMap { n in n.attributes.host == host ? n.id : nil } ?? mine.last?.id
+        // A machine is its address (newer agentd), else its name
+        func machine(_ a: Activity<AgentsAttributes>) -> String { a.attributes.url.map(Host.key) ?? a.attributes.host }
+        for host in Set(showing.map(machine)) {
+            let mine = showing.filter { machine($0) == host }
+            let keep = new.flatMap { n in machine(n) == host ? n.id : nil } ?? mine.last?.id
             for activity in mine where activity.id != keep {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
@@ -81,7 +83,7 @@ enum LiveActivity {
     }
 
     private static func watch(_ activity: Activity<AgentsAttributes>, _ hosts: [Host], device: String) async {
-        guard let host = hosts.first(where: { $0.name == activity.attributes.host }) else { return }
+        guard let host = activity.attributes.machine(in: hosts) else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await data in activity.pushTokenUpdates {

@@ -640,7 +640,14 @@ func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
 	switch event {
 	case "start":
 		aps["attributes-type"] = "AgentsAttributes"
-		aps["attributes"] = map[string]string{"host": d.name}
+		attrs := map[string]string{"host": d.name}
+		// The app tells machines apart by address: two can share a name
+		d.mu.Lock()
+		if d.push.URL != "" {
+			attrs["url"] = d.push.URL
+		}
+		d.mu.Unlock()
+		aps["attributes"] = attrs
 	case "end":
 		// Gone at once: an ended activity can't be updated, so one left showing "All quiet"
 		// would sit beside the new one the next busy spell starts

@@ -20,5 +20,18 @@ import Foundation
         precondition(fallback == both)
         let removed = await Host.discover(seeds: [a.url], previous: both) { _ in [a] }
         precondition(removed == [a])
+
+        // Two independent machines with the same name both show, told apart by their address
+        let boxes = ["https://box1.example.dev", "https://box2.example.dev"]
+        let ubuntu = await Host.discover(seeds: boxes, previous: []) { _ in [Host(name: "ubuntu", url: "", online: true)] }
+        precondition(ubuntu.map(\.name) == ["ubuntu (box1)", "ubuntu (box2)"])
+        precondition(ubuntu.allSatisfy { $0.own == "ubuntu" })
+        // One of them down: its cached entry stands in, under the same name
+        let down = await Host.discover(seeds: boxes, previous: ubuntu) { $0 == boxes[0] ? [Host(name: "ubuntu", url: "", online: true)] : nil }
+        precondition(down == ubuntu)
+        // The first label is the name too: the whole address
+        let same = ["https://ubuntu.a.dev", "https://ubuntu.b.dev"]
+        let named = await Host.discover(seeds: same, previous: []) { _ in [Host(name: "ubuntu", url: "", online: true)] }
+        precondition(named.map(\.name) == ["ubuntu (ubuntu.a.dev)", "ubuntu (ubuntu.b.dev)"])
     }
 }

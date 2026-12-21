@@ -291,7 +291,11 @@ final class Store {
                 streams.removeValue(forKey: old.name)?.cancel()
                 connected.remove(old.name)
             }
-            withAnimation(motion) { hosts = list }
+            withAnimation(motion) {
+                hosts = list
+                // A machine that's gone (or now goes by another name) takes its sessions with it
+                states = states.filter { name, _ in list.contains { $0.name == name } }
+            }
             Self.save("machines", hosts)
             registerDevice()
             Task { await loadUsage() }

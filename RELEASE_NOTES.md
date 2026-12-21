@@ -1,1 +1,1 @@
-- **Chats no longer flicker or slide:** a chat whose newest messages are mostly steps opens already filled and at its end, and stays put when you scroll away and back or older messages load.
+- **Machines with the same name both show:** two machines paired separately that share a name (two boxes called "ubuntu") no longer merge into one. Each gets its address after its name, and notifications and Live Activities open the right one.

@@ -138,13 +138,13 @@ struct AgentsLiveActivity: Widget {
         ActivityConfiguration(for: AgentsAttributes.self) { context in
             // The system's see-through background. (Liquid Glass here drew over the content on
             // a device, leaving an empty pill: Live Activities don't render glass.)
-            LockScreenView(host: context.attributes.host, state: context.state)
+            LockScreenView(host: context.attributes.label, state: context.state)
                 .padding(16)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.host, systemImage: "smallcircle.filled.circle")
+                    Label(context.attributes.label, systemImage: "smallcircle.filled.circle")
                         .font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {

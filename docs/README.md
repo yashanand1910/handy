@@ -1,7 +1,13 @@
 # Getting started
 
-Handy has two halves: **agentd**, a small server on each machine where your coding agents
-run, and a client: the **Handy** app on iPhone and iPad, or **handy.nvim** in Neovim.
+Work with your coding agents beside your code in **handy.nvim**. When you step away, the
+**Handy** app on your iPhone or iPad becomes the remote for the same sessions: see what each
+one is doing, answer its questions, reply. Back at a keyboard, **Jump in** opens the
+session's tmux pane in Rootshell, right where it left off.
+
+What makes that work is **agentd**, a small server on each Linux machine. It keeps sessions
+running when you close Neovim, and with it on several machines they all work at once and show
+up in one list. Start with one machine. Only want the Neovim plugin? Skip the phone steps.
 
 <p align="center">
   <img src="images/list.png" width="30%" alt="Sessions on Home">

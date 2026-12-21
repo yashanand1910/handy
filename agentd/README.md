@@ -1,10 +1,13 @@
 # agentd
 
-The server half of [Handy](https://handy.yashanand.dev). It runs on each Linux machine where
-your coding agents work: it runs Claude Code sessions itself (hosted sessions), finds the
-`claude` you start in a terminal, and serves them all to the Handy app and
-[handy.nvim](https://github.com/yashanand1910/handy.nvim) over HTTP, behind a token. It also
-sends their notifications and Live Activities.
+agentd is what keeps your [Handy](https://handy.yashanand.dev) sessions going when you close
+Neovim or walk away. It runs on each Linux machine where your coding agents work: it hosts
+Claude Code sessions in the background, finds the `claude` you start in a terminal, and serves
+them all, behind a token, to [handy.nvim](https://github.com/yashanand1910/handy.nvim) and to
+the Handy app on your iPhone or iPad, which it also sends notifications and Live Activities.
+
+Run it on several machines and they all work at once: every session shows up in one list, in
+Neovim and on your phone, and Jump in takes you to any of them in tmux.
 
 <p align="center">
   <img src="../docs/images/list.png" width="29%" alt="Live sessions grouped by project">
