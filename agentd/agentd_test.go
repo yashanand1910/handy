@@ -212,6 +212,11 @@ func TestAnswered(t *testing.T) {
 `); tr.unanswered || len(tr.messages) != 3 || len(tr.refs) != 0 {
 		t.Errorf("a compaction summary isn't your message: %+v", tr)
 	}
+	if tr := parse(`{"type":"user","uuid":"u1","message":{"content":"<command-name>/model</command-name>"}}
+{"type":"user","uuid":"u2","message":{"content":"<leader>aa should open a new chat"}}
+`); len(tr.messages) != 1 || tr.messages[0].Text != "<leader>aa should open a new chat" {
+		t.Errorf("yours may start with <, Claude Code's tags aren't yours: %+v", tr.messages)
+	}
 
 	now := time.Now()
 	cases := []struct {

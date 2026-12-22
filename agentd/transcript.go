@@ -127,6 +127,8 @@ var (
 	notification = regexp.MustCompile(`<task-notification>([\s\S]*?)</task-notification>`)
 	notifiedID   = regexp.MustCompile(`<task-id>([A-Za-z0-9_-]+)</task-id>`)
 	ended        = regexp.MustCompile(`<status>(?:completed|failed|killed|stopped)</status>`)
+	// The tags Claude Code writes as user text. Only these: what you type may start with "<"
+	markup = regexp.MustCompile(`^\s*<(?:task-notification|command-[a-z]+|local-command-[a-z]+|bash-[a-z]+|system-reminder|system_context|previous_user_message|thread)[\s>]`)
 )
 
 // backgroundLaunch is the task a tool call may start in the background, if any: what it's
@@ -373,7 +375,7 @@ func (p *parser) feed(r *bufio.Reader) {
 						case e.Type == "user" && b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted"):
 							t.midTurn = false // the turn ended without an end_turn
 							t.unanswered = false
-						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<"):
+						case e.Type == "user" && b.Type == "text" && !e.IsMeta && !markup.MatchString(b.Text):
 							t.messages = append(t.messages, Message{id, "user", b.Text, at})
 							p.mention(b.Text, false, true)
 							t.unanswered = true

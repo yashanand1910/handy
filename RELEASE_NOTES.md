@@ -1,2 +1,1 @@
-- **Usage stays in sync:** Home's limits refresh the moment you leave a chat, and a limit that has reset shows up right away instead of after a manual refresh.
-- **Permission buttons answer at once:** the one you tap fills and shows a spinner while the others fade, instead of sitting there.
+- **Messages starting with "<" arrive once:** one like "<leader>aa ..." now shows in the chat, instead of staying hidden and being sent again.

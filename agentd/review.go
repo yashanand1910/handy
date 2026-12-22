@@ -72,7 +72,7 @@ func sessionTurns(id string) ([]turnEdits, error) {
 			continue
 		}
 		for _, b := range blocks(e.Message.Content) {
-			if b.Type == "text" && !e.IsMeta && !strings.HasPrefix(strings.TrimSpace(b.Text), "<") &&
+			if b.Type == "text" && !e.IsMeta && !markup.MatchString(b.Text) &&
 				!strings.HasPrefix(b.Text, "[Request interrupted") {
 				turns = append(turns, turnEdits{prompt: b.Text, at: e.Timestamp.Unix()})
 			}
