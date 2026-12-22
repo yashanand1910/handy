@@ -192,7 +192,7 @@ func hostDo(id string, cmd hostCmd) error {
 }
 
 // hostAttach is the app's Jump in for a hosted session: the nvim watching it if there is
-// one, else a new tmux window with nvim open on it.
+// one, else a new tmux window with nvim open on it, which closes with the session.
 func hostAttach(id, cwd string, v hostView, panes map[string]bool) string {
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	for _, p := range v.Panes {
@@ -200,7 +200,7 @@ func hostAttach(id, cwd string, v hostView, panes map[string]bool) string {
 			return "tmux attach -t " + q(p)
 		}
 	}
-	open := q("nvim '+Handy open " + id + "'")
+	open := q("exec nvim '+Handy jump " + id + "'")
 	return `p=$(tmux new-window -P -F '#{pane_id}' -c ` + q(cwd) + `) && tmux send-keys -t "$p" ` + open + ` Enter && tmux attach -t "$p"`
 }
 
