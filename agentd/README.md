@@ -44,8 +44,10 @@ agentd setup https://my-machine.example.ts.net         # prints a QR code to pai
 - **Notifications:** when a session finishes or needs you, an alert you can reply to.
 - **New sessions:** hosted, in a repo from the list: git checkouts under `~/code` (one or
   two levels down) plus the repos where sessions and tmux windows already run. Clones go to
-  `~/code`. The app's Jump in lands in the nvim showing the session, else opens nvim on it
-  (`:Handy jump <id>`) in a new tmux window that closes with the session.
+  `~/code`. The app's Jump in adds no tmux window for a folder that has one: it lands in the
+  nvim showing the session, else opens the chat in an nvim there (`:Handy open <id>`), else
+  runs nvim (`:Handy jump <id>`) in a zoomed pane of the folder's window, else in a new window.
+  A pane or window it made closes with the session.
 - **Closing** a session ends its host (or its `claude` process); replying resumes it.
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts
   and statuses at once, a step's words at most every 10 seconds: each push wakes the phone),

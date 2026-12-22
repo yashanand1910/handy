@@ -1,1 +1,2 @@
-- **Messages starting with "<" arrive once:** one like "<leader>aa ..." now shows in the chat, instead of staying hidden and being sent again.
+- **Jump in stops piling up tmux windows:** it uses the Neovim or window already open for that folder, and only opens a new window when there is none.
+- **Jump in windows close with the session:** the Neovim it started quits when you close the chat, unless it holds unsaved edits.

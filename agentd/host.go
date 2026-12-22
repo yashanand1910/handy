@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -191,17 +192,60 @@ func hostDo(id string, cmd hostCmd) error {
 	}
 }
 
-// hostAttach is the app's Jump in for a hosted session: the nvim watching it if there is
-// one, else a new tmux window with nvim open on it, which closes with the session.
-func hostAttach(id, cwd string, v hostView, panes map[string]bool) string {
+// hostAttach is the app's Jump in for a hosted session. It adds no window for a folder that
+// has one: it goes to the nvim showing the chat, else opens the chat in an nvim there, else in
+// a zoomed pane of the folder's window, else in a new window. A pane or window made here
+// closes with the session.
+func hostAttach(id, cwd string, v hostView, panes []pane, procs map[int]proc) string {
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	for _, p := range v.Panes {
-		if panes[p] {
-			return "tmux attach -t " + q(p)
+	for _, w := range v.Panes {
+		if slices.ContainsFunc(panes, func(p pane) bool { return p.id == w }) {
+			return "tmux attach -t " + q(w)
 		}
 	}
-	open := q("exec nvim '+Handy jump " + id + "'")
-	return `p=$(tmux new-window -P -F '#{pane_id}' -c ` + q(cwd) + `) && tmux send-keys -t "$p" ` + open + ` Enter && tmux attach -t "$p"`
+	window := `p=$(tmux new-window -P -F '#{pane_id}' -c ` + q(cwd) + `)`
+	i := slices.IndexFunc(panes, func(p pane) bool { return p.path == cwd })
+	if i >= 0 {
+		window = `{ p=$(tmux split-window -P -F '#{pane_id}' -t ` + q(panes[i].id) + ` -c ` + q(cwd) + `) && tmux resize-pane -Z -t "$p" || ` + window + `; }`
+	}
+	fresh := window + ` && tmux send-keys -t "$p" ` + q("exec nvim '+Handy jump "+id+"'") + ` Enter && tmux attach -t "$p"`
+	for _, p := range panes {
+		if p.path != cwd {
+			continue
+		}
+		if nvim, sock := nvimIn(p.pid, procs); sock != "" {
+			return `if timeout 3 ` + q(nvim) + ` --server ` + q(sock) + ` --remote-expr ` + q("execute('Handy open "+id+"')") +
+				` >/dev/null; then tmux attach -t ` + q(p.id) + `; else ` + fresh + `; fi`
+		}
+	}
+	return fresh
+}
+
+// nvimIn is the nvim running under a pane's process: its binary and the socket it listens
+// on ("" when there's none).
+func nvimIn(panePid int, procs map[int]proc) (bin, sock string) {
+	for pid, pr := range procs {
+		if pr.comm != "nvim" {
+			continue
+		}
+		for p, depth := pid, 0; p > 1 && depth < 32; p, depth = procs[p].ppid, depth+1 {
+			if p != panePid {
+				continue
+			}
+			// Only the process with the editor in it (not the terminal UI) has a socket
+			for _, e := range strings.Split(readFile(fmt.Sprintf("/proc/%d/environ", pid)), "\x00") {
+				if dir, ok := strings.CutPrefix(e, "XDG_RUNTIME_DIR="); ok {
+					s := filepath.Join(dir, fmt.Sprintf("nvim.%d.0", pid))
+					if _, err := os.Stat(s); err == nil {
+						bin, _ = os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+						return bin, s
+					}
+				}
+			}
+			break
+		}
+	}
+	return "", ""
 }
 
 // --- the host process: agentd host <id> <cwd> <new|resume> [model] ---

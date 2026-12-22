@@ -309,10 +309,9 @@ func (d *daemon) state() HostState {
 func (d *daemon) scan() []Agent {
 	procs := readProcs()
 	panes := listPanes()
-	paneByPid, paneIDs := map[int]pane{}, map[string]bool{}
+	paneByPid := map[int]pane{}
 	for _, p := range panes {
 		paneByPid[p.pid] = p
-		paneIDs[p.id] = true
 	}
 
 	// Candidates: claude processes started with a session id (hosts, an editor's agent), and
@@ -368,7 +367,7 @@ func (d *daemon) scan() []Agent {
 		}
 		view, hosted := hostedView(id)
 		if hosted {
-			a.Frontend, a.Attach = "handy", hostAttach(id, a.Cwd, view, paneIDs)
+			a.Frontend, a.Attach = "handy", hostAttach(id, a.Cwd, view, panes, procs)
 			if view.Model != "" {
 				a.ModelID = view.Model
 			}
