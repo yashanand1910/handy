@@ -123,7 +123,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /setup` | `{features, suggestions}`: what's on here (`claude`, `login`: Claude Code signed in, `hooks`, `jump`: tmux and Neovim with handy.nvim, `push`, `machines`, `spawn`, `update`, `github`) and, for what's off, `{id, title, detail, fix}` (`fix`: a command, or empty). `spawn` and `update` are suggested only when partly configured |
 | `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant`, `tool` or `error` (an API error Claude Code ended the turn with) and `at` is when it was written (a tool step: when it started) |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
-| `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
+| `POST /upload` (JPEG, PNG or GIF body; kept as JPEG) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
 | `GET /uploads/{name}` | A photo `/upload` saved (the app's thumbnails in the chat) |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
 | `POST /retry {"ID", "Prompt"}` | Resend a reply that failed to arrive (one of the session's `failed`) |
