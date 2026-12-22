@@ -107,8 +107,9 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" ci/wait-for-testflight.py
           # Each push's RELEASE_NOTES.md says what that push changes, and a newer push cancels
           # a build still running, so the release gathers the notes of every push since the last
-          # published release (oldest first, repeated lines once). A follow-up build that didn't
-          # touch the notes gets no release of its own; it's still on TestFlight
+          # published release (oldest first, repeated lines once; not those of a push since
+          # reverted). A follow-up build that didn't touch the notes gets no release of its own;
+          # it's still on TestFlight
           last=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           notes="$RUNNER_TEMP/notes.md"
           if [ -z "$last" ]; then
@@ -119,7 +120,10 @@ jobs:
               echo "::notice::RELEASE_NOTES.md unchanged since $last: no release for build $BUILD_NUMBER"
               exit 0
             fi
-            for c in $commits; do git show "$c:RELEASE_NOTES.md"; echo; done | awk 'NF && !seen[$0]++' > "$notes"
+            reverted=$(git log --format=%B "$last..$GITHUB_SHA" | sed -n 's/^This reverts commit \([0-9a-f]\{40\}\).*/\1/p')
+            for c in $commits; do
+              grep -qx "$c" <<<"$reverted" || { git show "$c:RELEASE_NOTES.md"; echo; }
+            done | awk 'NF && !seen[$0]++' > "$notes"
           fi
           gh release create "v1.0.$BUILD_NUMBER" --title "Build $BUILD_NUMBER" --notes-file "$notes" --target "$GITHUB_SHA"
 
