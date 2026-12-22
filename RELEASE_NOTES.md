@@ -1,1 +1,1 @@
-- **Photos from Neovim:** handy.nvim can attach a picture or screenshot to a message, and it shows in the app like your own photos.
+- **Messages starting with "<" arrive once:** one like "<leader>aa ..." now shows in the chat, instead of staying hidden and being sent again.
