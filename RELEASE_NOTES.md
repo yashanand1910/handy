@@ -1,1 +1,1 @@
-- **Other models on any machine:** `agentd gateway on` adds GPT (your ChatGPT plan) and OpenRouter models to your chats, and the Setup screen suggests it.
+- **No GitHub links beside marshal:** a session with a marshal integration shows only Linear and marshal.

@@ -230,7 +230,7 @@ var stacks = []string{"linear", "github", "marshal"}
 // GitHub, marshal), each with its main one first. The main one is what the branch is about,
 // else what the session's title names, else the live ones before the finished, what you mentioned before what only Claude did,
 // then the newest. The marshal stack follows Linear's: the main ticket's integration leads.
-// GitHub is for what marshal doesn't cover: an integrated PR shows as its integration.
+// GitHub links show only when there's no marshal integration to show.
 func resolveRefs(cwd, branch, title string, refs []string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -310,14 +310,9 @@ func resolveRefs(cwd, branch, title string, refs []string) []string {
 		add(gh)
 	}
 
-	// Marshal tracks its repos' runs too: with an integration to show, they're left out
-	for _, c := range cands {
-		if c.site == "marshal" {
-			cands = slices.DeleteFunc(cands, func(c candidate) bool {
-				return marshalRepo(c.url) != "" && strings.Contains(c.url, "/actions/runs/")
-			})
-			break
-		}
+	// With a marshal integration to show, no GitHub links
+	if slices.ContainsFunc(cands, func(c candidate) bool { return c.site == "marshal" }) {
+		cands = slices.DeleteFunc(cands, func(c candidate) bool { return c.site == "github" })
 	}
 
 	var out []string
