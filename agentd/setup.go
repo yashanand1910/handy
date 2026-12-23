@@ -169,8 +169,8 @@ func checkPairURL(base string) error {
 
 var unitPath = filepath.Join(home, ".config/systemd/user/agentd.service")
 
-// installService writes agentd's systemd user unit for bin and starts it, restarting it when
-// the unit pointed at another binary (hosted sessions survive: KillMode=process).
+// installService writes agentd's systemd user unit for bin and starts it, restarting it on a
+// rerun so an upgraded binary takes over (hosted sessions survive: KillMode=process).
 func installService(bin string) error {
 	unit := "[Unit]\nDescription=agentd: coding agents for Handy\n\n[Service]\nExecStart=" + bin +
 		"\nKillMode=process\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"
@@ -190,7 +190,7 @@ func installService(bin string) error {
 	if err := systemctl("enable", "--now", "agentd"); err != nil {
 		return err
 	}
-	if changed {
+	if old != "" { // a rerun, usually after the installer replaced the binary: run the new one
 		if err := systemctl("restart", "agentd"); err != nil {
 			return err
 		}

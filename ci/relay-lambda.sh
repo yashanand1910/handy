@@ -2,7 +2,7 @@
 # Deploys the push relay (agentd relay) to AWS Lambda behind a function URL, creating what's
 # missing: the role, the function (arm64, 128 MB) and its public URL. Prints the URL, which
 # is agentd's default relay. Safe to rerun: it updates the code and the APNs settings.
-#   AWS_PROFILE=personal APNS_DIR=~/.config/agentd ci/relay-lambda.sh [region]
+#   AWS_PROFILE=personal APNS_DIR=~/.config/handy-relay ci/relay-lambda.sh [region]
 # handyrelay.yashanand.dev is a CloudFront distribution in front of the function URL (ACM
 # certificate in us-east-1, caching off, all viewer headers but Host forwarded), set up once;
 # a redeploy keeps the same function URL, so it needs no change.
@@ -10,7 +10,7 @@ set -euo pipefail
 region=${1:-us-east-1}
 name=handy-push-relay
 dir=$(cd "$(dirname "$0")/.." && pwd)
-apns=${APNS_DIR:-$HOME/.config/agentd}
+apns=${APNS_DIR:-$HOME/.config/handy-relay}
 aws() { command aws --region "$region" --output json "$@"; }
 
 tmp=$(mktemp -d)
