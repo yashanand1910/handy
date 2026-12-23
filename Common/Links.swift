@@ -84,6 +84,9 @@ struct LinkInfo: Codable, Hashable {
 
     static func tracked(_ url: URL) -> Bool { item(url) != nil }
 
+    /// What two links to one thing share: its item, else the link itself
+    static func key(_ url: URL) -> String { item(url) ?? url.absoluteString }
+
     /// A few characters for a chip: a ticket's id, a PR's or issue's number, "Run"
     static func short(_ url: URL) -> String {
         guard let item = item(url) else { return url.host() ?? "Link" }

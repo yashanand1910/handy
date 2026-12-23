@@ -30,6 +30,12 @@ struct Queued: Identifiable, Equatable {
     let sending: Bool // not yet confirmed by agentd
     var id: String { text }
 }
+/// The offset in 8pt steps and whether the very end is in view: enough to see you scroll up.
+private struct ScrollStep: Equatable {
+    let y: Int
+    let end: Bool
+}
+
 struct ScrollEdges: Equatable {
     let top: Bool
     let bottom: Bool // near enough that you're "at the bottom": following, no pill
@@ -46,13 +52,14 @@ struct ChatView: View {
     @State private var positioned = false
     /// Where the "New" divider goes: the first message you hadn't seen when the chat opened.
     @State private var divider: String?
-    /// You're following the end. Only your own scrolling changes it; anything else that
-    /// pushes the end out of view (a message, the input, the task strip) is undone.
+    /// You're following the end. Only your own scrolling changes it: any scroll up stops it,
+    /// coming back to the end resumes it. Anything else that pushes the end out of view (a
+    /// message, the input, the task strip) is undone.
     @State private var atBottom = true
     /// The end of the chat is on screen right now, measured (atBottom is what you intend:
     /// following; this is what's true). The bubble shows whenever it isn't.
     @State private var nearBottom = true
-    /// The very end is in view. Near it but not quite, following still brings you all the way.
+    /// The very end is in view. Following but short of it, a new message brings you all the way.
     @State private var atEnd = true
     /// The chat is scrolling you somewhere itself (to the first new reply): following the
     /// end waits until it lands, or it would pull you straight back down.
@@ -62,6 +69,8 @@ struct ChatView: View {
     /// The whole chat fits on screen, so nothing in it is out of view.
     @State private var fits = false
     @State private var userScrolling = false
+    /// The chat is in a scroll: yours, or an animated one (a tap on the status bar)
+    @State private var moving = false
     /// Your finger is on the chat (not momentum), for "drag down puts the input away".
     @State private var dragging = false
     /// The queue's bubbles are open over a blurred chat.
@@ -119,11 +128,29 @@ struct ChatView: View {
     @State private var linksOpen = false
     /// For the link rail's stacks: what agentd found the session is about (what you said, what
     /// its commands did, its branch), ranked
-    private var mainLinks: [URL] { (agent?.links ?? []).compactMap(URL.init(string:)) }
+    private var mainLinks: [URL] { tracked((agent?.links ?? []).compactMap(URL.init(string:))) }
+    /// Links removed here, before agentd says so
+    @State private var removed: Set<String> = []
+    private func tracked(_ urls: [URL]) -> [URL] {
+        let gone = removed.union((agent?.unlinked ?? []).compactMap(URL.init(string:)).map(LinkCache.key))
+        return gone.isEmpty ? urls : urls.filter { !gone.contains(LinkCache.key($0)) }
+    }
+    private func unlink(_ url: URL) {
+        let key = LinkCache.key(url)
+        _ = withAnimation(motion) { removed.insert(key) }
+        Task {
+            do {
+                try await API(host: host).unlink(agentID, url)
+            } catch {
+                _ = withAnimation(motion) { removed.remove(key) }
+                self.error = error.localizedDescription
+            }
+        }
+    }
     /// Every link in the chat's text, newest first, for the rail's panel
     private var links: [URL] {
         var seen = Set<URL>()
-        return messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted }
+        return tracked(messages.reversed().flatMap { LinkCache.links(in: $0.text) }.filter { seen.insert($0).inserted })
     }
     private var link: Reach { store.link(host) }
     private var canSend: Bool { link == .online && !locked }
@@ -348,31 +375,33 @@ struct ChatView: View {
                 if nearBottom != edges.bottom { nearBottom = edges.bottom }
                 if atEnd != edges.end { atEnd = edges.end }
                 if jumping { return }
-                if edges.bottom {
-                    // Back after scrolling away (only your scrolling clears atBottom): not when
-                    // older rows built over a chat this short leave you at its end, or the two
-                    // loaded and dropped the same page forever
-                    if !atBottom {
-                        atBottom = true
-                        unloadOlder()
-                    }
-                    markSeen()
-                } else if userScrolling {
-                    atBottom = false
-                }
+                if edges.end { resumeFollowing() }
+                if edges.bottom { markSeen() }
                 if nearTop != edges.top { nearTop = edges.top }
                 if edges.top && positioned { showOlder(settled, from: start) }
             }
-            .onScrollPhaseChange { _, phase in
+            .onScrollPhaseChange { _, phase, context in
+                moving = phase != .idle
+                // Came to rest just short of the end: that's the end
+                let g = context.geometry
+                if phase == .idle && !jumping && g.contentSize.height - g.visibleRect.maxY + g.contentInsets.bottom <= 40 {
+                    resumeFollowing()
+                }
                 userScrolling = phase == .interacting || phase == .decelerating
                 dragging = phase == .interacting
                 // Came to rest at the top (after the bounce): now the rows above come in
                 if phase == .idle && nearTop && positioned && !jumping { showOlder(settled, from: start) }
             }
-            // Dragging the chat down (back through it) puts the input away
-            // (in 8pt steps: this runs while you scroll, and needn't on every frame)
-            .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 8) } action: { old, new in
-                if dragging && new < old { putInputAway() }
+            // Scrolling up stops following: from then on nothing moves you.
+            // Dragging the chat down (back through it) also puts the input away.
+            // (In 8pt steps: this runs while you scroll, and needn't on every frame)
+            .onScrollGeometryChange(for: ScrollStep.self) { g in
+                ScrollStep(y: Int(g.contentOffset.y / 8),
+                           end: g.contentSize.height - g.visibleRect.maxY + g.contentInsets.bottom <= 2)
+            } action: { old, new in
+                guard new.y < old.y else { return }
+                if moving && !jumping && !new.end { atBottom = false }
+                if dragging { putInputAway() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, top in headerHeight = top }
 
@@ -413,11 +442,12 @@ struct ChatView: View {
             let main = mainLinks, links = self.links
             ZStack {
                 if positioned && !(main.isEmpty && links.isEmpty) {
-                    LinkRail(main: main, links: links, open: $linksOpen)
+                    LinkRail(main: main, links: links, open: $linksOpen, remove: unlink)
                         .transition(.scale(0.6, anchor: .topTrailing).combined(with: .opacity))
                 }
             }
             .animation(motion, value: positioned && !(main.isEmpty && links.isEmpty))
+            .onChange(of: main.isEmpty && links.isEmpty) { _, none in if none { linksOpen = false } }
         }
         // The open queue blurs the chat behind it; tap the chat to close it
         .overlay {
@@ -677,7 +707,7 @@ struct ChatView: View {
         withAnimation(motion) { proxy?.scrollTo(id, anchor: anchor) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             jumping = false
-            atBottom = nearBottom
+            atBottom = atEnd
         }
     }
 
@@ -703,6 +733,7 @@ struct ChatView: View {
         scrollPending = true
         DispatchQueue.main.async {
             scrollPending = false
+            guard atBottom else { return } // you scrolled away meanwhile
             halt()
             withAnimation(motion) { proxy?.scrollTo("end", anchor: .bottom) }
         }
@@ -808,6 +839,14 @@ struct ChatView: View {
         store.messages[agentID] = Array(messages.suffix(opened))
         olderDone = false
         topMessage = nil // the newest rows again (anchorTop, as the messages change)
+    }
+
+    /// Back at the end after scrolling away. Not when older rows built over a short chat
+    /// leave you at its end while following, or the two loaded and dropped a page forever.
+    private func resumeFollowing() {
+        guard !atBottom else { return }
+        atBottom = true
+        unloadOlder()
     }
 
     private func markSeen() {

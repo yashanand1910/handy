@@ -50,6 +50,8 @@ type Agent struct {
 	// Links: the PRs, issues, runs, Linear tickets and marshal integrations it's about, newest
 	// mention first (see refs.go)
 	Links []string `json:"links,omitempty"`
+	// Unlinked: the links you removed from it (unlink.go), for the app to leave out too.
+	Unlinked []string `json:"unlinked,omitempty"`
 	// Blocked: its turn ended on a plan's limit and it waits for the reset (blocked.go)
 	Blocked *Blocked `json:"blocked,omitempty"`
 
@@ -373,7 +375,8 @@ func (d *daemon) scan() []Agent {
 			}
 			a.Effort = view.Effort
 		}
-		a.Links = sessionLinks(id, a.Cwd, t.title, t.refs)
+		a.Unlinked = removedLinks(id)
+		a.Links = without(sessionLinks(id, a.Cwd, t.title, t.refs), a.Unlinked)
 
 		h, hooked := hooks[id]
 		if hosted {

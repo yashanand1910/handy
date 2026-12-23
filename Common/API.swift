@@ -27,6 +27,8 @@ struct Agent: Codable, Identifiable, Hashable {
     /// The PRs, issues, runs, Linear tickets and marshal integrations it's about, newest mention
     /// first, written as links or not (agentd resolves "CED-2654", "cedana#1014", its branch's PR)
     var links: [String]? = nil
+    /// The links you removed from it: not tracked, though the chat still mentions them
+    var unlinked: [String]? = nil
     /// When what it's doing now began (unix seconds): the turn while working, its last message
     /// while it waits on background tasks or on you. For the elapsed time; nil when idle.
     var since: Int? = nil
@@ -530,6 +532,9 @@ struct API {
     func retry(_ id: String, _ prompt: String) async throws { _ = try await call("/retry", ["ID": id, "Prompt": prompt]) }
 
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
+
+    /// Stops tracking a link in a session.
+    func unlink(_ id: String, _ url: URL) async throws { _ = try await call("/unlink", ["ID": id, "URL": url.absoluteString]) }
 
     func stop(_ id: String) async throws { _ = try await call("/stop", ["ID": id]) }
 

@@ -3,7 +3,8 @@ import SwiftUI
 /// The chat's links, always at hand: one glass stack per site (Linear, GitHub, marshal, always
 /// in that order) floats down the right edge under the bar. Each shows its main item (the
 /// branch's, then the live one you talked about: agentd ranks them) with a dot for its status
-/// and a count when there's more. A tap opens the main item, a long press lists the whole stack.
+/// and a count when there's more. A tap opens the main item, a long press opens the panel on
+/// that stack. A long press on a row in the panel copies, shares or removes its link.
 /// The button under them (or a swipe down on the column) opens every link in the chat, in a
 /// glass panel the column morphs into; a tap outside it or a swipe up on its header closes it.
 struct LinkRail: View {
@@ -12,6 +13,10 @@ struct LinkRail: View {
     /// Every link in the chat's text, newest first: the panel lists those that aren't stacked
     let links: [URL]
     @Binding var open: Bool
+    /// Stops tracking a link in this session
+    let remove: (URL) -> Void
+    /// The one site the panel lists (a long press on its stack); nil for every link
+    @State private var only: String?
     @Namespace private var glass
 
     private var other: [URL] {
@@ -36,7 +41,7 @@ struct LinkRail: View {
                     VStack(spacing: gutter) {
                         // By site: a stack whose items change stays the same button
                         ForEach(stacks.map { (LinkCache.site($0[0]) ?? "", $0) }, id: \.0) { site, stack in
-                            StackButton(stack: stack).glassEffectID(site, in: glass)
+                            StackButton(stack: stack) { toggle(true, only: site) }.glassEffectID(site, in: glass)
                                 .transition(.scale(0.6).combined(with: .opacity))
                         }
                         Button { toggle(true) } label: {
@@ -86,7 +91,7 @@ struct LinkRail: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Links").font(.headline)
+                Text(only.flatMap { LinkCache.siteNames[$0] } ?? "Links").font(.headline)
                 Spacer()
                 Button { toggle(false) } label: {
                     Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).frame(width: 30, height: 30)
@@ -103,9 +108,14 @@ struct LinkRail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(LinkCache.stacks(main), id: \.self) { stack in
-                        section(LinkCache.site(stack[0]).flatMap { LinkCache.siteNames[$0] } ?? "", stack)
+                        let site = LinkCache.site(stack[0])
+                        if only == nil {
+                            section(site.flatMap { LinkCache.siteNames[$0] } ?? "", stack)
+                        } else if only == site {
+                            section(nil, stack)
+                        }
                     }
-                    section("Links", other)
+                    if only == nil { section("Links", other) }
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 8)
@@ -117,39 +127,50 @@ struct LinkRail: View {
         .fixedSize(horizontal: false, vertical: true)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .glassEffectID("panel", in: glass)
+        // Its last link removed: nothing left to show for that site
+        .onChange(of: main) { if let only, !main.contains(where: { LinkCache.site($0) == only }) { toggle(false) } }
     }
 
-    @ViewBuilder private func section(_ title: String, _ urls: [URL]) -> some View {
+    @ViewBuilder private func section(_ title: String?, _ urls: [URL]) -> some View {
         if !urls.isEmpty {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)
+            if let title {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)
+            }
             ForEach(urls, id: \.self) { url in
                 Link(destination: url) {
                     LinkLabel(url: url).padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                    ShareLink(item: url)
+                    Button("Remove from Session", systemImage: "trash", role: .destructive) { remove(url) }
+                }
+                .transition(.opacity.combined(with: .scale(0.9)))
             }
         }
     }
 
-    private func toggle(_ to: Bool) {
+    private func toggle(_ to: Bool, only site: String? = nil) {
+        if to { only = site }
         withAnimation(.bouncy(duration: 0.45, extraBounce: 0.05)) { open = to }
     }
 }
 
 /// One site's stack in the rail: its main item's icon on glass, a dot in its status colour
 /// (none while there's nothing to say), and how many it holds when more than one. A tap opens
-/// the main item; a long press lists the stack, main first, each with its status.
+/// the main item; a long press lists the stack in the panel.
 private struct StackButton: View {
     let stack: [URL]
+    let list: () -> Void
     @Environment(\.machine) private var machine
     @Environment(\.openURL) private var openURL
     @State private var info: LinkInfo?
-    /// Bumped as the rest of the stack's statuses arrive, so the menu shows them
-    @State private var loaded = 0
 
-    init(stack: [URL]) {
+    init(stack: [URL], list: @escaping () -> Void) {
         self.stack = stack
+        self.list = list
         _info = State(initialValue: LinkCache.cached(stack[0]))
     }
 
@@ -161,46 +182,30 @@ private struct StackButton: View {
     }
 
     var body: some View {
-        Menu {
-            let _ = loaded // the menu is built from the cache: rebuilt as statuses come in
-            ForEach(stack, id: \.self) { LinkMenuItem(url: $0) }
-            Divider()
-            Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = main }
-            ShareLink(item: main)
-        } label: {
-            Favicon(host: main.host() ?? "", size: 22)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        } primaryAction: {
-            openURL(main)
-        }
-        .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Circle())
-        .anchorPreference(key: BadgeKey.self, value: .bounds) {
-            [Badge(site: LinkCache.site(main) ?? "", bounds: $0, dot: dot, count: stack.count)]
-        }
-        .animation(.smooth(duration: 0.35), value: main)
-        .accessibilityLabel(info?.title ?? main.host() ?? "Link")
-        .accessibilityHint(stack.count > 1 ? "Touch and hold for \(stack.count - 1) more" : "")
-        // The rest of the stack once, for its menu
-        .task(id: stack) {
-            guard let machine else { return }
-            for url in stack.dropFirst() where LinkCache.cached(url) == nil {
-                _ = await LinkCache.info(url, on: machine)
-                loaded += 1
+        Favicon(host: main.host() ?? "", size: 22)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .onTapGesture { openURL(main) }
+            .onLongPressGesture(perform: list)
+            .glassEffect(.regular.interactive(), in: Circle())
+            .anchorPreference(key: BadgeKey.self, value: .bounds) {
+                [Badge(site: LinkCache.site(main) ?? "", bounds: $0, dot: dot, count: stack.count)]
             }
-        }
-        // The main item's status moves (checks finish, a ticket changes hands): read again each
-        // minute while the chat is open
-        .task(id: main) {
-            info = LinkCache.cached(main)
-            guard let machine else { return }
-            while !Task.isCancelled {
-                if let new = await LinkCache.info(main, on: machine), new != info { info = new }
-                try? await Task.sleep(for: .seconds(61))
+            .animation(.smooth(duration: 0.35), value: main)
+            .accessibilityLabel(info?.title ?? main.host() ?? "Link")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { openURL(main) }
+            .accessibilityAction(named: "List links", list)
+            // The main item's status moves (checks finish, a ticket changes hands): read again each
+            // minute while the chat is open
+            .task(id: main) {
+                info = LinkCache.cached(main)
+                guard let machine else { return }
+                while !Task.isCancelled {
+                    if let new = await LinkCache.info(main, on: machine), new != info { info = new }
+                    try? await Task.sleep(for: .seconds(61))
+                }
             }
-        }
     }
 }
 

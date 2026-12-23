@@ -308,7 +308,8 @@ func linearInfo(ctx context.Context, id string) (LinkInfo, error) {
 
 // marshalInfo: a marshal integration is named after its Linear ticket, and marshal posts its
 // progress as the "Integration" commit status on each of the group's PRs (titled "CED-N: …").
-// So it's read from GitHub, the newest open PR of the group first.
+// So it's read from GitHub, the newest open PR of the group first; with none open and one
+// merged, the integration is Merged.
 func marshalInfo(ctx context.Context, org, id string) (LinkInfo, error) {
 	info := LinkInfo{Kind: "marshal", Title: "Integration " + id}
 	var prs []struct {
@@ -318,6 +319,14 @@ func marshalInfo(ctx context.Context, org, id string) (LinkInfo, error) {
 	if err := ghJSON(ctx, &prs, "search", "prs", id, "--owner", org, "--match", "title", "--sort", "updated",
 		"--json", "url,state", "--limit", "10"); err != nil {
 		return info, err
+	}
+	merged := false
+	for _, pr := range prs {
+		if pr.State == "open" {
+			merged = false
+			break
+		}
+		merged = merged || pr.State == "merged"
 	}
 	for _, open := range []bool{true, false} {
 		for _, pr := range prs {
@@ -351,6 +360,9 @@ func marshalInfo(ctx context.Context, org, id string) (LinkInfo, error) {
 					info.State, info.Tone = "Failed", "bad"
 				default:
 					info.State, info.Tone = "Running", "busy"
+				}
+				if merged {
+					info.State, info.Tone = "Merged", "done"
 				}
 				return info, nil
 			}
