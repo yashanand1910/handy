@@ -229,8 +229,6 @@ struct ProjectView: View {
     @State private var starting = false
     @State private var photos: [Photo] = []
     @State private var error: String?
-    @State private var models: [Model] = []
-    @State private var choosing = false
     /// The model new sessions start on; remembered across sessions
     @AppStorage("model") private var model = "default"
 
@@ -281,32 +279,9 @@ struct ProjectView: View {
             .edgeMargin().padding(.bottom, gutter)
         }
         .task { past = await store.history(cwd: repo.path, on: repo.host).map(\.1) }
-        .task { models = (try? await API(host: repo.host).models()) ?? [] }
     }
 
-    /// Which model the session starts on: a tap opens every model, ranked, to choose from.
-    private var modelMenu: some View {
-        Button { choosing = true } label: {
-            HStack(spacing: 6) {
-                if let m = store.model(model) {
-                    LabIcon(model: m, size: 18)
-                    Text(m.name)
-                } else {
-                    Image(systemName: "cpu")
-                    Text(models.first { $0.value == model }.map { $0.value == "default" && !$0.description.isEmpty ? "Default · \($0.description)" : $0.name } ?? "Default")
-                }
-                Image(systemName: "chevron.up.chevron.down").font(.caption2)
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .environment(\.machine, repo.host)
-        .sheet(isPresented: $choosing) { ModelsView(pick: $model) }
-        .accessibilityLabel("Model")
-    }
+    private var modelMenu: some View { ModelPill(model: $model, host: repo.host) }
 
     private func open(_ r: Route) {
         store.opening = r
@@ -336,5 +311,38 @@ struct ProjectView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Which model a session starts (or resumes) on: a tap opens every model, ranked, to choose from.
+struct ModelPill: View {
+    @Environment(Store.self) private var store
+    @Binding var model: String
+    let host: Host
+    @State private var models: [Model] = []
+    @State private var choosing = false
+
+    var body: some View {
+        Button { choosing = true } label: {
+            HStack(spacing: 6) {
+                if let m = store.model(model) {
+                    LabIcon(model: m, size: 18)
+                    Text(m.name)
+                } else {
+                    Image(systemName: "cpu")
+                    Text(models.first { $0.value == model }.map { $0.value == "default" && !$0.description.isEmpty ? "Default · \($0.description)" : $0.name } ?? "Default")
+                }
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .environment(\.machine, host)
+        .sheet(isPresented: $choosing) { ModelsView(pick: $model) }
+        .accessibilityLabel("Model")
+        .task { models = (try? await API(host: host).models()) ?? [] }
     }
 }

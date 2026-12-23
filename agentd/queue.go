@@ -269,7 +269,14 @@ func (d *daemon) pump(id string) {
 	if running {
 		err = deliver(a, next.Text)
 	} else {
-		err = resume(id, next.Text)
+		d.mu.Lock()
+		model := d.resumeModel[id]
+		d.mu.Unlock()
+		if err = resume(id, next.Text, model); err == nil {
+			d.mu.Lock()
+			delete(d.resumeModel, id)
+			d.mu.Unlock()
+		}
 	}
 	if err == nil {
 		log.Printf("send %s: delivered %q (try %d, %s)", short(id), clip(next.Text), next.Tries, map[bool]string{true: a.Frontend, false: "resume"}[running])

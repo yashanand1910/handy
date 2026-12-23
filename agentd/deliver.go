@@ -39,9 +39,10 @@ func tmuxPaste(pane, text string) error {
 	return exec.Command("tmux", "send-keys", "-t", pane, "Enter").Run()
 }
 
-// resume reopens a closed session in a host of its own (host.go) and sends the reply there.
-// If the reply doesn't land, the queue's retry finds the session hosted and sends it there.
-func resume(id, text string) error {
+// resume reopens a closed session in a host of its own (host.go), on model if one was chosen
+// ("" keeps Claude Code's default), and sends the reply there. If the reply doesn't land,
+// the queue's retry finds the session hosted and sends it there.
+func resume(id, text, model string) error {
 	t := readTranscript(id)
 	if t.mod.IsZero() {
 		return errors.New("no such session on this machine")
@@ -50,7 +51,7 @@ func resume(id, text string) error {
 	if st, err := os.Stat(cwd); cwd == "" || err != nil || !st.IsDir() {
 		cwd = home
 	}
-	if err := startHost(id, cwd, true, ""); err != nil {
+	if err := startHost(id, cwd, true, model); err != nil {
 		return err
 	}
 	return hostDo(id, hostCmd{Send: text})

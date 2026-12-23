@@ -93,22 +93,24 @@ type HostState struct {
 type daemon struct {
 	name string
 
-	mu         sync.Mutex
-	queue      map[string][]*reply // per session, in order; see queue.go
-	pumpMu     sync.Mutex
-	push       pushState
-	apns       *apnsClient
-	quietSince time.Time             // when everything last went idle and seen; zero while active
-	hooks      map[string]*hookState // session id -> what its hooks said last
-	status     map[string]string     // session id -> status at the last push tick
-	lastMsg    map[string]string     // session id -> newest message at the last push tick
-	unseen     map[string]string     // sessions finished that you haven't read yet: id -> name
-	read       map[string]string     // session id -> the newest message you've read in the app
-	blocked    map[string]string     // session id -> the error it's blocked on, at the last push tick
+	mu    sync.Mutex
+	queue map[string][]*reply // per session, in order; see queue.go
+	// resumeModel: the model a closed session resumes on, chosen before your reply (POST /model)
+	resumeModel map[string]string
+	pumpMu      sync.Mutex
+	push        pushState
+	apns        *apnsClient
+	quietSince  time.Time             // when everything last went idle and seen; zero while active
+	hooks       map[string]*hookState // session id -> what its hooks said last
+	status      map[string]string     // session id -> status at the last push tick
+	lastMsg     map[string]string     // session id -> newest message at the last push tick
+	unseen      map[string]string     // sessions finished that you haven't read yet: id -> name
+	read        map[string]string     // session id -> the newest message you've read in the app
+	blocked     map[string]string     // session id -> the error it's blocked on, at the last push tick
 }
 
 func newDaemon(name string) *daemon {
-	d := &daemon{name: name, queue: map[string][]*reply{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, read: map[string]string{}, hooks: map[string]*hookState{}, blocked: map[string]string{}}
+	d := &daemon{name: name, queue: map[string][]*reply{}, resumeModel: map[string]string{}, status: map[string]string{}, lastMsg: map[string]string{}, unseen: map[string]string{}, read: map[string]string{}, hooks: map[string]*hookState{}, blocked: map[string]string{}}
 	d.loadPush()
 	d.loadQueue()
 	d.apns = loadAPNs()

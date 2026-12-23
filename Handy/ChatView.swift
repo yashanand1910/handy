@@ -303,6 +303,11 @@ struct ChatView: View {
         return switching != agent?.modelId
     }
 
+    /// The model new sessions start on, which a closed one resumes on unless you pick another
+    @AppStorage("model") private var newModel = "default"
+    @State private var resumePick: String?
+    private var resumeModel: String { resumePick ?? newModel }
+
     private func switchModel(_ model: String) async {
         guard model != currentModel, model != "default" else { return }
         withAnimation(motion) { switching = model }
@@ -506,6 +511,7 @@ struct ChatView: View {
                       locked: locked, alternatives: alternatives, refused: (agent?.blocked?.model).flatMap { store.model($0) },
                       continueOn: { m in Task { await continueBlocked(on: m) } }, retry: { Task { await continueBlocked() } },
                       autoResume: { on in Task { await setAutoResume(on) } }, allModels: { choosingModel = true },
+                      resumeModel: Binding(get: { resumeModel }, set: { resumePick = $0 }),
                       error: error, collapsed: $collapsed, typing: $typing, stripOpen: $stripOpen, queueOpen: $queueOpen,
                       send: send, stop: { Task { await stop() } }, cancel: { q in Task { await cancel(q) } },
                       permit: { c in Task { await permit(c) } })
@@ -907,6 +913,8 @@ struct ChatView: View {
         let text = outbox[i].text
         if Demo.screen != nil { set(id, outbox[i].queuing ? .queued : .delivered); return }
         do {
+            // Closed: it resumes on the model in the pill
+            if agent == nil { try await API(host: host).setModel(agentID, resumeModel) }
             let queued = try await API(host: host).send(agentID, text)
             set(id, queued ? .queued : .delivered)
             error = nil
@@ -951,9 +959,10 @@ struct ChatView: View {
         return asks
     }
 
-    /// The message choices would answer, once the turn is over: Claude's, and the latest.
+    /// The message choices would answer, once the turn is over: Claude's, and the latest. Only
+    /// in an open session: a closed one isn't waiting on anything.
     private var asksKey: String? {
-        guard agent?.busy != true, let last = messages.last(where: { $0.role != "tool" }), last.role == "assistant" else { return nil }
+        guard let agent, !agent.busy, let last = messages.last(where: { $0.role != "tool" }), last.role == "assistant" else { return nil }
         return last.id
     }
 

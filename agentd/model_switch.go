@@ -18,7 +18,20 @@ func (d *daemon) handleSetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, hosted := hostedView(id); !hosted {
-		http.Error(w, "models can only be switched for sessions agentd runs", http.StatusNotFound)
+		if _, running := d.find(id); running || readTranscript(id).mod.IsZero() {
+			http.Error(w, "models can only be switched for sessions agentd runs", http.StatusNotFound)
+			return
+		}
+		// Closed: your next reply resumes it on this model ("default": Claude Code's own)
+		d.mu.Lock()
+		if model == "default" {
+			delete(d.resumeModel, id)
+		} else {
+			d.resumeModel[id] = model
+		}
+		d.mu.Unlock()
+		log.Printf("model %s: %s when it resumes", short(id), model)
+		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
 	if err := hostDo(id, hostCmd{Model: model}); err != nil {

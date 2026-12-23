@@ -1,1 +1,2 @@
-- **Less GitHub in links:** a PR that marshal integrates now shows as its Linear ticket and integration. GitHub stays for PRs marshal doesn't cover.
+- **Closed chats are quiet:** opening a closed session no longer shows a "Needs you" card for questions it asked before it closed.
+- **Pick the model a closed chat resumes on:** a closed chat has the same model picker as New session, and your reply resumes it on that model (also `:Handy model` in Neovim).

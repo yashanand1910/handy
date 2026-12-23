@@ -35,6 +35,8 @@ struct ChatInput: View {
     var retry: () -> Void = {}
     var autoResume: (Bool) -> Void = { _ in }
     var allModels: () -> Void = {}
+    /// Closed: the model your reply resumes it on, chosen as when starting a session
+    var resumeModel: Binding<String>? = nil
     let error: String?
     @Binding var collapsed: Bool
     @Binding var typing: Bool
@@ -105,6 +107,11 @@ struct ChatInput: View {
                 // The machine's state lives in the header only; here, sending just locks
                 if let error {
                     Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if agent == nil, let resumeModel {
+                    ModelPill(model: resumeModel, host: host)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.opacity)
                 }
                 replyRow
             }
