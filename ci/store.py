@@ -262,8 +262,9 @@ def submit(number):
         print("content rights: does not use third-party content")
     open_ = [r for r in get_all("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"})
              if r["attributes"]["state"] in ("READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES")]
-    if any(r["attributes"]["state"] != "READY_FOR_REVIEW" for r in open_):
+    if any(r["attributes"]["state"] in ("WAITING_FOR_REVIEW", "IN_REVIEW") for r in open_):
         raise SystemExit("A submission is already with App Review")
+    # a rejected submission (UNRESOLVED_ISSUES) is resubmitted, keeping its thread with App Review
     sub = open_[0] if open_ else create("reviewSubmissions", {"platform": "IOS"}, app=ref("apps", APP))
     items = get_all(f"/v1/reviewSubmissions/{sub['id']}/items")
     if not items:
