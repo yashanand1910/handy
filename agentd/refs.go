@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -229,6 +230,7 @@ var stacks = []string{"linear", "github", "marshal"}
 // GitHub, marshal), each with its main one first. The main one is what the branch is about,
 // else what the session's title names, else the live ones before the finished, what you mentioned before what only Claude did,
 // then the newest. The marshal stack follows Linear's: the main ticket's integration leads.
+// GitHub is for what marshal doesn't cover: an integrated PR shows as its integration.
 func resolveRefs(cwd, branch, title string, refs []string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -260,6 +262,23 @@ func resolveRefs(cwd, branch, title string, refs []string) []string {
 		index[c.url] = len(cands)
 		cands = append(cands, c)
 	}
+	addTicket := func(v string, marshalLink bool, c candidate) {
+		team, _, _ := strings.Cut(v, "-")
+		if !keys[team] {
+			return // UTF-8, SHA-256…: not a ticket
+		}
+		c.ticket = v
+		if !marshalLink && workspace != "" {
+			c.url, c.site = "https://linear.app/"+workspace+"/issue/"+v, "linear"
+			add(c)
+		}
+		for host, org := range marshals {
+			if marshalLink || marshalHas(ctx, org, v) {
+				c.url, c.site = "https://"+host+"/integrations/"+v, "marshal"
+				add(c)
+			}
+		}
+	}
 	for i, r := range append(append([]string(nil), refs...), fromBranch...) {
 		you := strings.HasPrefix(r, "+")
 		kind, v, _ := strings.Cut(strings.TrimPrefix(r, "+"), ":")
@@ -281,22 +300,24 @@ func resolveRefs(cwd, branch, title string, refs []string) []string {
 				gh.url = githubRef(ctx, repo+"#"+v) // only if it's there: "PR #1014" may be another repo's
 			}
 		case "ticket", "marshal":
-			team, _, _ := strings.Cut(v, "-")
-			if !keys[team] {
-				continue // UTF-8, SHA-256…: not a ticket
-			}
-			if kind == "ticket" && workspace != "" {
-				add(candidate{url: "https://linear.app/" + workspace + "/issue/" + v, site: "linear", ticket: v,
-					order: i, you: you, branch: gh.branch})
-			}
-			for host, org := range marshals {
-				if kind == "marshal" || marshalHas(ctx, org, v) {
-					add(candidate{url: "https://" + host + "/integrations/" + v, site: "marshal", ticket: v,
-						order: i, you: you, branch: gh.branch})
-				}
-			}
+			addTicket(v, kind == "marshal", candidate{order: i, you: you, branch: gh.branch})
+		}
+		// A PR marshal integrates shows as its ticket's integration, not beside it
+		if t := integratedPull(ctx, gh.url, keys); t != "" {
+			addTicket(t, false, candidate{order: i, you: you, branch: gh.branch})
+			continue
 		}
 		add(gh)
+	}
+
+	// Marshal tracks its repos' runs too: with an integration to show, they're left out
+	for _, c := range cands {
+		if c.site == "marshal" {
+			cands = slices.DeleteFunc(cands, func(c candidate) bool {
+				return marshalRepo(c.url) != "" && strings.Contains(c.url, "/actions/runs/")
+			})
+			break
+		}
 	}
 
 	var out []string
@@ -448,6 +469,33 @@ func githubRef(ctx context.Context, v string) string {
 		}
 		return "https://github.com/" + repo + "/issues/" + n
 	})
+}
+
+// marshalRepo is the org of a GitHub link in an org marshal integrates, "" otherwise.
+func marshalRepo(link string) string {
+	for _, org := range marshals {
+		if strings.HasPrefix(link, "https://github.com/"+org+"/") {
+			return org
+		}
+	}
+	return ""
+}
+
+// integratedPull is the ticket of a PR that's in a marshal integration ("CED-2654: …"), ""
+// for any other link: that one keeps its GitHub link.
+func integratedPull(ctx context.Context, link string, keys map[string]bool) string {
+	org := marshalRepo(link)
+	if org == "" || !strings.Contains(link, "/pull/") {
+		return ""
+	}
+	title := lookup("title\x00"+link, 10*time.Minute, func() string { return ghOut(ctx, "", "pr", "view", link, "--json", "title", "-q", ".title") })
+	for _, m := range anyTicket.FindAllStringSubmatch(title, -1) {
+		t := strings.ToUpper(m[1])
+		if team, _, _ := strings.Cut(t, "-"); keys[team] && marshalHas(ctx, org, t) {
+			return t
+		}
+	}
+	return ""
 }
 
 // marshalHas: marshal names an integration after its ticket and posts its progress as the

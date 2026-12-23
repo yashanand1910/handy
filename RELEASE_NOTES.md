@@ -1,4 +1,1 @@
-- **Merged integrations say so:** a marshal link whose PRs are merged shows Merged.
-- **Holding a link stack shows the full list:** the same rows as All links, with titles and coloured statuses. Hold a row to copy, share or remove it.
-- **Remove links you don't care about:** a removed link stays gone from that session. Also in handy.nvim's session actions.
-- **The chat stays where you scrolled:** once you scroll up, new replies no longer pull you down until you go back to the end. Before, it did from anywhere within a quarter screen of it.
+- **Less GitHub in links:** a PR that marshal integrates now shows as its Linear ticket and integration. GitHub stays for PRs marshal doesn't cover.
