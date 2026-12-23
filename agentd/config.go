@@ -28,15 +28,17 @@ var (
 	appliedPath = filepath.Join(home, ".local/state/dotfiles/applied")
 )
 
-func configState() ConfigStatus {
-	if !settings.canUpdate() {
-		return ConfigStatus{}
+// configState is nil without a dotfiles checkout: there's nothing to be behind.
+func configState() *ConfigStatus {
+	if !settings.hasScript("update") {
+		return nil
 	}
 	// fetchLoop expires it too; an ./update that finishes does at once
 	if st, err := os.Stat(appliedPath); err == nil && appliedAt.Swap(st.ModTime().UnixNano()) != st.ModTime().UnixNano() {
 		configCache.expire()
 	}
-	return configCache.get(time.Minute, readConfig)
+	c := configCache.get(time.Minute, readConfig)
+	return &c
 }
 
 func readConfig() ConfigStatus {
@@ -90,7 +92,7 @@ func pulledSince(git func(...string) string, applied string) bool {
 
 // fetchLoop keeps origin's refs fresh, so Behind counts what's been pushed since.
 func fetchLoop() {
-	for settings.canUpdate() {
+	for settings.hasScript("update") {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		cmd := exec.CommandContext(ctx, "git", "-C", settings.Dotfiles, "fetch", "--quiet")
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")

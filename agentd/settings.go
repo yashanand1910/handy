@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"log"
 	"os"
@@ -13,11 +14,11 @@ import (
 //
 //	{
 //	  "domain": "example.dev",          // machines are Cloudflare tunnels handy-<name>.<domain>
-//	  "dotfiles": "~/code/dotfiles",    // a checkout with ./update (and ./publish): Update, Publish images
+//	  "dotfiles": "~/code/dotfiles",    // a checkout with ./update, run by Update (./publish: Publish images)
 //	  "spawn": {                        // new machines on EC2
 //	    "keyName": "my-key",            // the EC2 key pair; its private key is sshKey
 //	    "sshKey": "~/.ssh/my-key",
-//	    "bootstrap": "https://…/bootstrap", // run on a new machine as `bash bootstrap <name>`
+//	    "bootstrap": "https://…/bootstrap", // optional: run on a new machine as `bash bootstrap <name>`
 //	    "namePrefix": "me-"               // optional: instances are named <prefix><name>
 //	  },
 //	  "relay": "https://handyrelay.yashanand.dev/push" // push relay, when there's no apns.p8
@@ -34,7 +35,11 @@ type Settings struct {
 	Relay string `json:"relay"`
 }
 
-const defaultRelay = "https://handyrelay.yashanand.dev/push"
+const (
+	defaultRelay     = "https://handyrelay.yashanand.dev/push"
+	defaultBootstrap = "https://raw.githubusercontent.com/yashanand1910/handy/main/scripts/spawn"
+	installerURL     = "https://handy.yashanand.dev/install"
+)
 
 var settings = loadSettings()
 
@@ -66,13 +71,16 @@ func machineURL(name string) string {
 	return "https://handy-" + name + "." + settings.Domain
 }
 
+// canSpawn: a new machine is found, and known to be up, by its tunnel, so it needs domain.
 func (s Settings) canSpawn() bool {
-	return s.Spawn.KeyName != "" && s.Spawn.SSHKey != "" && s.Spawn.Bootstrap != ""
+	return s.Domain != "" && s.Spawn.KeyName != "" && s.Spawn.SSHKey != ""
 }
 
-func (s Settings) canUpdate() bool {
-	_, err := os.Stat(filepath.Join(s.Dotfiles, "update"))
-	return s.Dotfiles != "" && err == nil
+func (s Settings) bootstrap() string { return cmp.Or(s.Spawn.Bootstrap, defaultBootstrap) }
+
+// hasScript reports whether the dotfiles checkout has this script.
+func (s Settings) hasScript(name string) bool {
+	return s.Dotfiles != "" && isFile(filepath.Join(s.Dotfiles, name))
 }
 
 // shell is your login shell (from /etc/passwd: a service has no $SHELL), which runs claude

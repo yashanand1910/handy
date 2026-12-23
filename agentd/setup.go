@@ -59,7 +59,8 @@ func (d *daemon) setup() Setup {
 		"push":     d.apns != nil && (d.apns.relay == "" || relayProof.Load() != nil && relayProof.Load().(string) != ""),
 		"machines": settings.Domain != "",
 		"spawn":    settings.canSpawn(),
-		"update":   settings.canUpdate(),
+		"update":   true,
+		"publish":  settings.hasScript("publish"),
 		"github": has("gh") && githubReady.get(30*time.Second, func() bool {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -93,11 +94,7 @@ func (d *daemon) setup() Setup {
 	// Advanced: only once you've started setting them up
 	if sp := settings.Spawn; sp.KeyName != "" || sp.SSHKey != "" || sp.Bootstrap != "" || sp.NamePrefix != "" {
 		add("spawn", "Spawn machines on EC2",
-			"Set \"spawn\" in ~/.config/agentd/config.json (key pair and bootstrap script). See "+docs+"spawn", "")
-	}
-	if settings.Dotfiles != "" {
-		add("update", "Update this machine from the app",
-			"Set \"dotfiles\" in ~/.config/agentd/config.json to a checkout with an ./update script. See "+docs+"update", "")
+			"Set \"domain\" and \"spawn\" (an EC2 key pair) in ~/.config/agentd/config.json. See "+docs+"spawn", "")
 	}
 	return Setup{f, s}
 }

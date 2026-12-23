@@ -1,2 +1,2 @@
-- **Closed chats are quiet:** opening a closed session no longer shows a "Needs you" card for questions it asked before it closed.
-- **Pick the model a closed chat resumes on:** a closed chat has the same model picker as New session, and your reply resumes it on that model (also `:Handy model` in Neovim).
+- **Update works on every machine:** it brings Claude Code and agentd up to date, then runs your dotfiles' `./update` if you have one. **Publish images** shows only where there's a `./publish`.
+- **Spawn without your own setup script:** with a domain and an EC2 key pair configured, a new machine gets Claude Code, its tunnel and agentd by default.

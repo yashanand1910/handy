@@ -1,0 +1,58 @@
+#!/bin/bash
+# The default bootstrap of a spawned machine (Ubuntu), run as `bash spawn <name>`: Claude
+# Code, the Cloudflare tunnel handy-<name>.$HANDY_DOMAIN and agentd. The spawning machine has
+# already copied over agentd's token and ~/.cloudflared/cert.pem. Claude Code still needs a
+# login: ssh in and run claude, or export CLAUDE_CODE_OAUTH_TOKEN in a ~/.oh-my-zsh env.zsh.
+set -euo pipefail
+name=${1:?usage: spawn <name>}
+domain=${HANDY_DOMAIN:?}
+host=handy-$name.$domain
+
+echo "==> packages"
+sudo apt-get update -q
+sudo apt-get install -yq git curl jq tmux
+
+echo "==> claude"
+curl -fsSL https://claude.ai/install.sh | bash
+export PATH=$HOME/.local/bin:$PATH
+grep -q '\.local/bin' ~/.bashrc || sed -i '1i export PATH=$HOME/.local/bin:$PATH' ~/.bashrc
+
+echo "==> cloudflared"
+curl -fsSL -o /tmp/cloudflared.deb "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(dpkg --print-architecture).deb"
+sudo dpkg -i /tmp/cloudflared.deb
+
+echo "==> agentd"
+mkdir -p ~/.config/agentd ~/.cloudflared && chmod 700 ~/.config/agentd ~/.cloudflared
+echo "$name" >~/.config/agentd/name
+jq -n --arg d "$domain" '{domain: $d}' >~/.config/agentd/config.json
+cloudflared tunnel create "handy-$name"
+id=$(cloudflared tunnel list --name "handy-$name" --output json | jq -r '.[0].id')
+cloudflared tunnel route dns --overwrite-dns "handy-$name" "$host"
+cat >~/.cloudflared/handy.yml <<YML
+tunnel: $id
+credentials-file: $HOME/.cloudflared/$id.json
+ingress:
+  - hostname: $host
+    service: http://127.0.0.1:7787
+  - service: http_status:404
+YML
+mkdir -p ~/.config/systemd/user
+cat >~/.config/systemd/user/handy-tunnel.service <<UNIT
+[Unit]
+Description=Cloudflare tunnel to agentd ($host)
+After=network-online.target
+
+[Service]
+ExecStart=$(command -v cloudflared) --no-autoupdate tunnel --config %h/.cloudflared/handy.yml run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+sudo loginctl enable-linger "$USER"
+XDG_RUNTIME_DIR=/run/user/$(id -u)
+export XDG_RUNTIME_DIR
+systemctl --user daemon-reload
+systemctl --user enable --now handy-tunnel
+curl -fsSL https://handy.yashanand.dev/install | sh -s -- "https://$host" >/dev/null

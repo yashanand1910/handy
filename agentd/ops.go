@@ -180,7 +180,7 @@ func (d *daemon) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an instance named "+name+" already exists (or AWS can't be reached)", http.StatusBadRequest)
 		return
 	}
-	op := &Op{Kind: "spawn", Name: name, Region: region, Type: typ, Disk: disk, GPU: types[i].Category == "gpu", Steps: spawnSteps}
+	op := &Op{Kind: "spawn", Name: name, Region: region, Type: typ, Disk: disk, GPU: types[i].Category == "gpu", Steps: stepsToSpawn()}
 	if err := startOp(op); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -310,8 +310,8 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case op.Kind == "":
 		http.Error(w, "Kind is machine or image", http.StatusBadRequest)
 		return
-	case !settings.canUpdate():
-		http.Error(w, "Update needs a dotfiles checkout with ./update: see /setup", http.StatusBadRequest)
+	case op.Kind == "image" && !settings.hasScript("publish"):
+		http.Error(w, "Publish images needs a dotfiles checkout with ./publish", http.StatusBadRequest)
 		return
 	case busy(d.name):
 		http.Error(w, d.name+" is already busy with an op", http.StatusBadRequest)
@@ -319,7 +319,10 @@ func (d *daemon) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case op.Kind == "image":
 		op.Steps = slices.Concat([]string{"Push"}, updateSteps(), []string{"Check", "Build dev", "Push dev", "Build dev-private", "Push dev-private"})
 	default:
-		op.Steps = updateSteps()
+		op.Steps = []string{claudeStep, agentdStep}
+		if settings.hasScript("update") {
+			op.Steps = append(op.Steps, updateSteps()...)
+		}
 	}
 	if err := startOp(op); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -345,6 +348,17 @@ var (
 	spawnSteps     = slices.Concat([]string{"Launch", "Boot"}, rootSteps, []string{"zsh", "tmux", "rust", "claude", "cargo-tools", "link", "nvim-plugins", "claude-history", "agentd", "Online"})
 	terminateSteps = []string{"Nuke", "Terminate", "Clean up"}
 )
+
+// Update's own two steps, before ./update's where there is one.
+const claudeStep, agentdStep = "Claude Code", "Handy"
+
+// stepsToSpawn: the default bootstrap's steps, or those of one like install.sh.
+func stepsToSpawn() []string {
+	if settings.Spawn.Bootstrap == "" {
+		return []string{"Launch", "Boot", "packages", "claude", "cloudflared", "agentd", "Online"}
+	}
+	return spawnSteps
+}
 
 // runOp is `agentd op <id>`: the op's own process.
 func runOp(id string) {
@@ -484,7 +498,7 @@ func (op *Op) spawn() error {
 	}
 
 	op.at("packages", "Bootstrapping")
-	err = op.stream(ssh(op.IP, "curl -fsSL "+shellQuote(settings.Spawn.Bootstrap)+" -o /tmp/bootstrap && bash /tmp/bootstrap "+op.Name), op.installLine)
+	err = op.stream(ssh(op.IP, "curl -fsSL "+shellQuote(settings.bootstrap())+" -o /tmp/bootstrap && HANDY_DOMAIN="+shellQuote(settings.Domain)+" bash /tmp/bootstrap "+op.Name), op.installLine)
 	if err != nil {
 		return fmt.Errorf("bootstrap: %v (last: %s)", err, op.Detail)
 	}
@@ -531,12 +545,32 @@ func (op *Op) installLine(line string) {
 	}
 }
 
-// update runs ./update: the latest dotfiles, then the steps bootstrap ran (minus copying
-// credentials, which would overwrite newer local ones), which restart agentd last (this
-// process outlives that).
+// update brings Claude Code and agentd up to date the way they were installed, then runs
+// the dotfiles' ./update where there is one (which restarts services; this process outlives that).
 func (op *Op) update() error {
-	if err := op.script("./update"); err != nil {
+	op.at(claudeStep, "Updating Claude Code")
+	// not fatal: an install claude can't update itself shouldn't hold back agentd
+	if err := op.stream(exec.Command(shell(), "-ic", "claude update"), op.note); err != nil {
+		op.note("claude update failed (" + err.Error() + "): " + op.Detail)
+	}
+	op.at(agentdStep, "Installing the latest agentd")
+	bin, err := os.Executable()
+	if err != nil {
 		return err
+	}
+	// the installer ends with `agentd setup`, which restarts a systemd service
+	cmd := exec.Command("sh", "-c", `f=$(mktemp) && curl -fsSL "$1" -o "$f" && sh "$f"; rc=$?; rm -f "$f"; exit $rc`, "sh", installerURL)
+	cmd.Env = append(os.Environ(), "AGENTD_BIN="+filepath.Dir(bin))
+	if err := op.stream(cmd, op.note); err != nil {
+		return fmt.Errorf("installing agentd: %v (%s)", err, op.Detail)
+	}
+	if settings.hasScript("update") {
+		if err := op.script("./update"); err != nil {
+			return err
+		}
+	} else if _, err := os.Stat("/run/systemd/system"); err != nil {
+		op.note("Updated: restart agentd to run the new version")
+		return nil
 	}
 	op.note(op.Name + " is up to date")
 	return nil

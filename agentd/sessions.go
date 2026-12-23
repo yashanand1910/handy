@@ -81,13 +81,13 @@ type Window struct {
 }
 
 type HostState struct {
-	Host     string       `json:"host"`
-	Sessions []Agent      `json:"sessions"`
-	Windows  []Window     `json:"windows"`
-	Repos    []string     `json:"repos"`
-	Ops      []Op         `json:"ops"`    // spawning and terminating machines (ops.go)
-	Config   ConfigStatus `json:"config"` // the dotfiles against origin (config.go)
-	Clones   []Clone      `json:"clones"` // repos being cloned, or that failed to (github.go)
+	Host     string        `json:"host"`
+	Sessions []Agent       `json:"sessions"`
+	Windows  []Window      `json:"windows"`
+	Repos    []string      `json:"repos"`
+	Ops      []Op          `json:"ops"`              // spawning and terminating machines (ops.go)
+	Config   *ConfigStatus `json:"config,omitempty"` // the dotfiles against origin (config.go)
+	Clones   []Clone       `json:"clones"`           // repos being cloned, or that failed to (github.go)
 }
 
 type daemon struct {

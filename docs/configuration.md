@@ -23,7 +23,6 @@ Every key is optional; a feature without its key is off, and the app says how to
   "spawn": {
     "keyName": "my-key",
     "sshKey": "~/.ssh/my-key",
-    "bootstrap": "https://example.dev/bootstrap",
     "namePrefix": "me-"
   },
   "relay": "https://handyrelay.yashanand.dev/push"
@@ -33,9 +32,10 @@ Every key is optional; a feature without its key is off, and the app says how to
 | Key | Turns on |
 | --- | --- |
 | `domain` | Your other machines, from Cloudflare tunnels named `handy-<name>.<domain>` ([Several machines](machines.md)) |
-| `dotfiles` | **Update** in a machine's menu: runs `./update` in that checkout and reports how it stands against its remote. **Publish images** runs `./publish` |
-| `spawn` | **New machine**: launches an EC2 instance (AWS credentials, see [Keys](#keys)), imports `sshKey.pub` as key pair `keyName`, and runs `bash bootstrap <name>` on it, which should install agentd ([Spawning machines](spawn.md)). **Terminate** first runs `~/code/dotfiles/scripts/nuke --yes` on the machine over SSH, if it's there, then ends instances tagged `handy=<name>` |
+| `dotfiles` | A checkout whose `./update` **Update** also runs, reporting how it stands against its remote; with a `./publish`, **Publish images** ([Updating](update.md)) |
+| `spawn` | **New machine**: launches an EC2 instance (AWS credentials, see [Keys](#keys)), imports `sshKey.pub` as key pair `keyName`, and sets it up ([Spawning machines](spawn.md)). Needs `domain`. **Terminate** first runs `~/code/dotfiles/scripts/nuke --yes` on the machine over SSH, if it's there, then ends instances tagged `handy=<name>` |
 | `spawn.namePrefix` | Optional: new instances' EC2 `Name` tag is `<namePrefix><name>` |
+| `spawn.bootstrap` | Optional: the URL of your own setup script for new machines |
 | `relay` | Where notifications go when there's no `apns.p8` (the default is Handy's relay) |
 
 Sessions run `claude` in your login shell (interactive), so they get what your shell's rc
