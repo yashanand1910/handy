@@ -180,16 +180,17 @@ def screenshots():
 
 
 def draft(number=None):
-    """Check the draft or attach a specific build. Never replace a selection or submit."""
+    """Check the draft or attach a specific build. Replace a selection only after a rejection; never submit."""
     v = version(create_missing=False)
     path = f"/v1/appStoreVersions/{v['id']}"
     build = call("GET", path + "/build").get("data")
     if number:
         if not number.isdecimal():
             raise SystemExit("Expected a numeric build number")
-        if build and build["attributes"]["version"] != number:
+        rejected = v["attributes"]["appStoreState"] in ("REJECTED", "METADATA_REJECTED", "DEVELOPER_REJECTED")
+        if build and build["attributes"]["version"] != number and not rejected:
             raise SystemExit("A different build is already attached. Review it in App Store Connect.")
-        if not build:
+        if not build or build["attributes"]["version"] != number:  # a rejected version takes the new build
             candidates = get_all("/v1/builds", **{"filter[app]": APP, "filter[version]": number,
                                                    "filter[preReleaseVersion.version]": LISTING["version"]})
             if len(candidates) != 1 or candidates[0]["attributes"]["processingState"] != "VALID" or candidates[0]["attributes"]["expired"]:
