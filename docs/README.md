@@ -35,8 +35,7 @@ The installer downloads agentd to `~/.local/bin`, checks its checksum, and runs
 - prints the machine's name in the app (change it in `~/.config/agentd/name`).
 
 agentd also keeps `modelPicker` in `~/.claude/settings.json` up to date: the models Claude
-Code's picker offers (only Claude models, unless you use a model gateway through
-`ANTHROPIC_BASE_URL`).
+Code's picker offers (only Claude models until you turn on [other models](models.md)).
 
 Without systemd, start `agentd` under your service manager instead. Rerunning
 `agentd setup` restarts the service, so it picks up a new binary.
@@ -94,6 +93,7 @@ state.
 
 ## More
 
+- [Other models](models.md)
 - [Several machines](machines.md)
 - [Configuration](configuration.md)
 - [Notifications](notifications.md)

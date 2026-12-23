@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -240,18 +239,7 @@ func writePicker(models []CatalogModel) error {
 		return nil
 	}
 	settings["modelPicker"] = picker
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false) // hooks' commands keep their && and >
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(settings); err != nil {
-		return err
-	}
-	tmp := path + ".agentd"
-	if err := os.WriteFile(tmp, out.Bytes(), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeJSONFile(path, settings)
 }
 
 // standout says how a model ranks near the top (top 10 by Intelligence, Terminal-Bench or

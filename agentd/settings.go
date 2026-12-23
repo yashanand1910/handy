@@ -21,7 +21,8 @@ import (
 //	    "bootstrap": "https://…/bootstrap", // optional: run on a new machine as `bash bootstrap <name>`
 //	    "namePrefix": "me-"               // optional: instances are named <prefix><name>
 //	  },
-//	  "relay": "https://handyrelay.yashanand.dev/push" // push relay, when there's no apns.p8
+//	  "relay": "https://handyrelay.yashanand.dev/push", // push relay, when there's no apns.p8
+//	  "gateway": true                   // the model gateway (`agentd gateway on`)
 //	}
 type Settings struct {
 	Domain   string `json:"domain"`
@@ -32,7 +33,8 @@ type Settings struct {
 		SSHKey     string `json:"sshKey"`
 		Bootstrap  string `json:"bootstrap"`
 	} `json:"spawn"`
-	Relay string `json:"relay"`
+	Relay   string `json:"relay"`
+	Gateway bool   `json:"gateway"` // the model gateway (gateway.go)
 }
 
 const (

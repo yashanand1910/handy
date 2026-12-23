@@ -17,6 +17,8 @@ Handy connects to agentd on your own Linux machines. You don't need a Handy acco
   message preview. Live Activities can show session titles, recent steps, progress,
   and machine operation details. You can manage notifications and Live Activities in iOS Settings.
 - **Link previews and icons.** Your machine fetches previews and site icons for chat links.
+- **Other models.** If you turn on the model gateway and pick another lab's model, your
+  machine sends that conversation to OpenAI or OpenRouter, under their policies.
 - **Public lists.** About every 6 hours your machine fetches public model and benchmark
   lists (OpenRouter, Artificial Analysis, Terminal-Bench, LMArena), and Handy's release
   list from GitHub. None of your data is sent.
@@ -25,4 +27,4 @@ Handy connects to agentd on your own Linux machines. You don't need a Handy acco
 Questions? [Open an issue](https://github.com/yashanand1910/handy/issues) without posting
 private messages, tokens or pairing codes.
 
-Last updated 2026-12-20.
+Last updated 2026-12-23.

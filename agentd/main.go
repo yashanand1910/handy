@@ -60,6 +60,11 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	case "gateway": // the model gateway (gateway.go)
+		if err := runGateway(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	case "install-hooks":
 		bin, _ := os.Executable()
 		if err := installHooks(bin); err != nil {

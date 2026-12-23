@@ -25,7 +25,8 @@ Every key is optional; a feature without its key is off, and the app says how to
     "sshKey": "~/.ssh/my-key",
     "namePrefix": "me-"
   },
-  "relay": "https://handyrelay.yashanand.dev/push"
+  "relay": "https://handyrelay.yashanand.dev/push",
+  "gateway": true
 }
 ```
 
@@ -36,6 +37,7 @@ Every key is optional; a feature without its key is off, and the app says how to
 | `spawn` | **New machine**: launches an EC2 instance (AWS credentials, see [Keys](#keys)), imports `sshKey.pub` as key pair `keyName`, and sets it up ([Spawning machines](spawn.md)). Needs `domain`. **Terminate** first runs `~/code/dotfiles/scripts/nuke --yes` on the machine over SSH, if it's there, then ends instances tagged `handy=<name>` |
 | `spawn.namePrefix` | Optional: new instances' EC2 `Name` tag is `<namePrefix><name>` |
 | `spawn.bootstrap` | Optional: the URL of your own setup script for new machines |
+| `gateway` | The model gateway, for [other models](models.md). `agentd gateway on` sets it |
 | `relay` | Where notifications go when there's no `apns.p8` (the default is Handy's relay) |
 
 Sessions run `claude` in your login shell (interactive), so they get what your shell's rc
@@ -51,4 +53,4 @@ login shell's environment. AWS also works with `~/.aws/credentials`.
 
 `agentd setup` installs agentd's hooks into `~/.claude/settings.json`. agentd also keeps
 `modelPicker` there up to date: only Claude models, unless a model gateway is set with
-`ANTHROPIC_BASE_URL`.
+`ANTHROPIC_BASE_URL` (agentd's own: [Other models](models.md)).

@@ -1,0 +1,56 @@
+# LiteLLM config for the model gateway (gateway.go; `agentd gateway on`).
+# Claude Code reaches every model through it (ANTHROPIC_BASE_URL). Claude models go to
+# Anthropic unchanged, with the caller's own login; every other lab's go through OpenRouter
+# ("openrouter/<lab>/<model>", paid from its credit, with an OPENROUTER_API_KEY), except
+# OpenAI's on your ChatGPT plan ("chatgpt/<model>"), which agentd passes on with this
+# machine's ChatGPT sign-in.
+model_list:
+  - model_name: "claude-*"
+    litellm_params:
+      model: "anthropic/claude-*"
+  - model_name: "anthropic/*"
+    litellm_params:
+      model: "anthropic/*"
+  - model_name: "openrouter/*"
+    litellm_params:
+      model: "openrouter/*"
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: "chatgpt/*"
+    litellm_params:
+      model: "openai/responses/*"
+      api_base: "http://127.0.0.1:7787/chatgpt/v1"
+      api_key: os.environ/AGENTD_TOKEN
+  # Auto mode's permission checks for sessions on non-Claude models (Claude sessions keep
+  # Anthropic's own). Its own route, so the fallback below never switches a chat's model.
+  - model_name: "handy-reviewer"
+    litellm_params:
+      model: "openai/responses/gpt-6.2-sol"
+      api_base: "http://127.0.0.1:7787/chatgpt/v1"
+      api_key: os.environ/AGENTD_TOKEN
+  - model_name: "handy-reviewer-fallback"
+    litellm_params:
+      model: "openrouter/google/gemini-3.8-flash"
+      api_key: os.environ/OPENROUTER_API_KEY
+  # Claude Code's own auto mode checks (CLAUDE_CODE_AUTO_MODE_MODEL), used when a session
+  # stops getting the checks above, e.g. after a Claude 429. Sonnet with the caller's login as
+  # usual; Gemini Flash when Claude's limit is hit (not ChatGPT: its limit errors are slow).
+  - model_name: "handy-classifier"
+    litellm_params:
+      model: "anthropic/claude-sonnet-5"
+
+litellm_settings:
+  telemetry: false
+
+# A plan's limit (ChatGPT's week, Claude's 5 hours) would otherwise stop every check until it
+# resets. No retries first: a limit error doesn't clear in seconds.
+router_settings:
+  fallbacks: [{"handy-reviewer": ["handy-reviewer-fallback"]}, {"handy-classifier": ["handy-reviewer-fallback"]}]
+  model_group_retry_policy:
+    handy-reviewer: {"BadRequestErrorRetries": 0, "RateLimitErrorRetries": 0}
+    handy-classifier: {"RateLimitErrorRetries": 0}
+
+general_settings:
+  # Claude Code's own headers (x-app, its session id) reach Anthropic as they would directly
+  forward_client_headers_to_llm_api: true
+  # A check that gets no verdict blocks the action (or asks), never allows it
+  safeguards_classifier_model: handy-reviewer

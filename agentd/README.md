@@ -52,6 +52,8 @@ agentd setup https://my-machine.example.ts.net         # prints a QR code to pai
 - **Live Activity:** started over APNs when a session gets busy, updated as it goes (counts
   and statuses at once, a step's words at most every 10 seconds: each push wakes the phone),
   and ended once every session is idle. Each iPhone and iPad has its own.
+- **Model gateway** (`gateway.go`, `agentd gateway on|off|run`): LiteLLM on 127.0.0.1:7788
+  with [`gateway/config.yaml`](gateway/config.yaml) ([Other models](../docs/models.md)).
 - **Optional features** (`settings.go`, off until set in `~/.config/agentd/config.json`, see
   [Configuration](../docs/configuration.md)): other machines from Cloudflare tunnels
   (`domain`), a dotfiles checkout's `./update` and `./publish` (`dotfiles`), and spawning and terminating
@@ -122,7 +124,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /sessions/{id}/edits[?scope=session]` | What the session's last turn that changed files (or the whole session) changed: `{prompt, at, files: [{path, before, now, problem?}]}`. `before` is the file now with the turn's edit patches undone (`null`: it created the file); `problem` says why a file can't be undone exactly. handy.nvim's review (`<leader>ar`) |
 | `GET /events[?session=id[&after=msg][&pane=%N]]` | Server-sent events: `state` on every change, `load` (`{cpu, mem, disk, gpus}` in percent) when it has moved a few points, and for that session `messages` plus (hosted) `live` (`{"text"}`: the reply being written, `""` once it's in the messages). `pane`: the tmux pane of the nvim showing it, for Jump in |
 | `GET /machines[?fresh]` | `[{name, url, online}]`: with `domain` set, every `handy-*` tunnel (cached 30 s; `fresh` skips the cache); otherwise just this machine, with `url` empty |
-| `GET /setup` | `{features, suggestions}`: what's on here (`claude`, `login`: Claude Code signed in, `hooks`, `jump`: tmux and Neovim with handy.nvim, `push`, `machines`, `spawn`, `update`, `publish`, `github`) and, for what's off, `{id, title, detail, fix}` (`fix`: a command, or empty). `spawn` is suggested only when partly configured |
+| `GET /setup` | `{features, suggestions}`: what's on here (`claude`, `login`: Claude Code signed in, `hooks`, `jump`: tmux and Neovim with handy.nvim, `push`, `machines`, `spawn`, `update`, `publish`, `gateway`, `github`) and, for what's off, `{id, title, detail, fix}` (`fix`: a command, or empty). `spawn` is suggested only when partly configured |
 | `GET /sessions/{id}/messages` | `[{id, role, text, at}]`, where role is `user`, `assistant`, `tool` or `error` (an API error Claude Code ended the turn with) and `at` is when it was written (a tool step: when it started) |
 | `POST /send {"ID", "Prompt"}` | Reply to a session. `{"queued": true}` if it's mid-turn: sent when the turn ends |
 | `POST /upload` (JPEG body) | Saves a photo to `~/.local/state/agentd/uploads/`; `{"path"}` goes in the message for Claude to read |
