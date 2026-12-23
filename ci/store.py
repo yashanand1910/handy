@@ -268,6 +268,10 @@ def submit(number):
     # a rejected submission (UNRESOLVED_ISSUES) is resubmitted, keeping its thread with App Review
     sub = open_[0] if open_ else create("reviewSubmissions", {"platform": "IOS"}, app=ref("apps", APP))
     items = get_all(f"/v1/reviewSubmissions/{sub['id']}/items")
+    for i in items:
+        if i["attributes"].get("state") == "REJECTED":  # the fix for a rejection
+            call("PATCH", f"/v1/reviewSubmissionItems/{i['id']}", {"data": {"type": "reviewSubmissionItems",
+                 "id": i["id"], "attributes": {"resolved": True}}})
     if not items:
         create("reviewSubmissionItems", {}, reviewSubmission=ref("reviewSubmissions", sub["id"]),
                appStoreVersion=ref("appStoreVersions", v["id"]))
