@@ -1,1 +1,2 @@
-- **No GitHub links beside marshal:** a session with a marshal integration shows only Linear and marshal.
+- **One card per machine:** agentd no longer starts a second Live Activity while the first is still checking in, and the app keeps the newest if two ever show.
+- **Faster tool calls:** with the model gateway on, large edits and commands stream as they're written.

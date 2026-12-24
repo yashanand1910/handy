@@ -119,6 +119,8 @@ func wireClaude(on bool) error {
 		env["ANTHROPIC_BASE_URL"] = gatewayURL
 		env["ANTHROPIC_CUSTOM_HEADERS"] = "x-litellm-api-key: Bearer " + strings.TrimSpace(readFile(filepath.Join(gatewayDir, "key")))
 		env["CLAUDE_CODE_AUTO_MODE_MODEL"] = "handy-classifier"
+		// Off by default behind any gateway: tool calls then arrive whole, not as written
+		env["CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING"] = "1"
 	} else {
 		if env["ANTHROPIC_BASE_URL"] == nil {
 			return nil
@@ -126,6 +128,7 @@ func wireClaude(on bool) error {
 		delete(env, "ANTHROPIC_BASE_URL")
 		delete(env, "ANTHROPIC_CUSTOM_HEADERS")
 		delete(env, "CLAUDE_CODE_AUTO_MODE_MODEL")
+		delete(env, "CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING")
 	}
 	settings["env"] = env
 	if err := os.MkdirAll(filepath.Dir(claudeSettings), 0o700); err != nil {
