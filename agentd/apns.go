@@ -120,6 +120,9 @@ type activity struct {
 	sent    time.Time // when that went out
 }
 
+// startGrace is how long a started card gets to show up and hand over its update token.
+const startGrace = 2 * time.Minute
+
 // pushState is what the app registered via /push, kept across restarts.
 type pushState struct {
 	// By device (the app's identifierForVendor; "" for apps that don't say)
@@ -214,8 +217,10 @@ func (d *daemon) handlePush(w http.ResponseWriter, r *http.Request) {
 		// A token that isn't the current activity's is an older one leaving the Lock Screen:
 		// the current one stays ("-": whichever, older apps; no token yet: can't tell, so gone).
 		// Only that device's: the iPad having no card says nothing about the phone's.
-		a := d.device(body["Device"])
-		if t := body["Token"]; t != "-" && a.Update != "" && t != a.Update {
+		// Just after a start, only the current token counts: the new card may not be listed
+		// yet, or have handed its token over, and starting again would put a second beside it.
+		a, t := d.device(body["Device"]), body["Token"]
+		if t != "-" && a.Update != "" && t != a.Update || t != a.Update && time.Since(a.Started) < startGrace {
 			return
 		}
 		if a.Update != "" || !a.Started.IsZero() {
@@ -640,7 +645,8 @@ func (d *daemon) payload(event string, s Summary, alert bool) map[string]any {
 	switch event {
 	case "start":
 		aps["attributes-type"] = "AgentsAttributes"
-		attrs := map[string]string{"host": d.name}
+		// started: of two cards, the app keeps the newer one, which is the one updated
+		attrs := map[string]any{"host": d.name, "started": time.Now().Unix()}
 		// The app tells machines apart by address: two can share a name
 		d.mu.Lock()
 		if d.push.URL != "" {

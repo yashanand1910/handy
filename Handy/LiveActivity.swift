@@ -18,7 +18,8 @@ enum LiveActivity {
                 }
             }
             group.addTask { await reportGone(hosts, device: device) }
-            for activity in Activity<AgentsAttributes>.activities {
+            // Only cards still showing: an ended one's token mustn't replace the current one's.
+            for activity in Activity<AgentsAttributes>.activities where showing(activity) {
                 group.addTask { await watch(activity, hosts, device: device) }
             }
             // Spawns and terminations: their tokens go to the machine running them
@@ -30,6 +31,7 @@ enum LiveActivity {
                 await withTaskGroup(of: Void.self) { inner in
                     for await activity in Activity<AgentsAttributes>.activityUpdates {
                         await endExtras(keeping: activity)
+                        guard showing(activity) else { continue }
                         inner.addTask { await watch(activity, hosts, device: device) }
                     }
                 }
@@ -42,23 +44,29 @@ enum LiveActivity {
     /// front: a card dismissed while the app wasn't running never reports itself. A dismissed
     /// card can still be listed, so only active (or stale) ones count as showing.
     static func reportGone(_ hosts: [Host], device: String) async {
-        let showing = Set(Activity<AgentsAttributes>.activities
-            .filter { $0.activityState == .active || $0.activityState == .stale }
+        let listed = Set(Activity<AgentsAttributes>.activities.filter(showing)
             .compactMap { $0.attributes.machine(in: hosts).map { Host.key($0.url) } })
-        for host in hosts where !showing.contains(Host.key(host.url)) {
+        for host in hosts where !listed.contains(Host.key(host.url)) {
             try? await API(host: host).registerPush(kind: "ended", token: "-", label: host.name, device: device)
         }
     }
 
-    /// One card per machine: agentd updates only one, so any other is stuck and goes. A new one
-    /// (`keeping`) is the one agentd just started; otherwise the newest (last listed) stays.
+    private static func showing(_ a: Activity<AgentsAttributes>) -> Bool {
+        a.activityState == .active || a.activityState == .stale
+    }
+
+    /// One card per machine: agentd updates only one, so any other is stuck and goes. The one
+    /// agentd started last stays; `activityUpdates` also reports old cards, in any order. Cards
+    /// from an older agentd don't say when: then the new one (`keeping`), else the last listed.
     private static func endExtras(keeping new: Activity<AgentsAttributes>? = nil) async {
-        let showing = Activity<AgentsAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+        let cards = Activity<AgentsAttributes>.activities.filter(showing)
         // A machine is its address (newer agentd), else its name
         func machine(_ a: Activity<AgentsAttributes>) -> String { a.attributes.url.map(Host.key) ?? a.attributes.host }
-        for host in Set(showing.map(machine)) {
-            let mine = showing.filter { machine($0) == host }
-            let keep = new.flatMap { n in machine(n) == host ? n.id : nil } ?? mine.last?.id
+        for host in Set(cards.map(machine)) {
+            let mine = cards.filter { machine($0) == host }
+            let latest = mine.compactMap(\.attributes.started).max()
+            let keep = latest.flatMap { at in mine.last { $0.attributes.started == at }?.id }
+                ?? new.flatMap { n in machine(n) == host ? n.id : nil } ?? mine.last?.id
             for activity in mine where activity.id != keep {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }

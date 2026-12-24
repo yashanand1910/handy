@@ -33,6 +33,7 @@ struct AgentsAttributes: ActivityAttributes {
 
     var host: String
     var url: String? // the machine's address (newer agentd): names can repeat, addresses can't
+    var started: Int? // when agentd started it, unix seconds (newer agentd)
 
     /// The machine this card belongs to.
     func machine(in hosts: [Host]) -> Host? {

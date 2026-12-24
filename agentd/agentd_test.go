@@ -109,8 +109,8 @@ func TestEndedOnlyCurrent(t *testing.T) {
 	if phone.Update != "" {
 		t.Fatalf("the current activity ending kept its token")
 	}
-	// Started, but its token never came: whatever ends, it may be that one, so it's gone
-	phone.Started = time.Now()
+	// Started long ago, but its token never came: whatever ends, it may be that one, so it's gone
+	phone.Started = time.Now().Add(-time.Hour)
 	push("phone", "whichever")
 	if !phone.Started.IsZero() {
 		t.Fatalf("an end with no token known kept the started activity")
