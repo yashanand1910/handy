@@ -897,7 +897,7 @@ struct ChatView: View {
             // Answered (or passed over): the choices leave with the reply
             if agent?.busy != true {
                 asks = nil
-                store.answered[agentID] = nil
+                store.setAnswered(nil, for: agentID, on: host)
             }
         }
         Task { await deliver(item.id) }
@@ -941,7 +941,7 @@ struct ChatView: View {
         Binding(get: { asks?.picks(store.answered[agentID] ?? [:]) ?? [:] },
                 set: { new in
                     guard let asks else { return }
-                    store.answered[agentID] = asks.saving(picks: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
+                    store.setAnswered(asks.saving(picks: new, into: store.answered[agentID] ?? [:]).nilIfEmpty, for: agentID, on: host)
                 })
     }
 
@@ -949,7 +949,7 @@ struct ChatView: View {
         Binding(get: { asks?.typed(store.answered[agentID] ?? [:]) ?? [:] },
                 set: { new in
                     guard let asks else { return }
-                    store.answered[agentID] = asks.saving(typed: new, into: store.answered[agentID] ?? [:]).nilIfEmpty
+                    store.setAnswered(asks.saving(typed: new, into: store.answered[agentID] ?? [:]).nilIfEmpty, for: agentID, on: host)
                 })
     }
 

@@ -62,7 +62,7 @@ struct ChatInput: View {
     private var answering: Bool { !picks.isEmpty || !answers.isEmpty }
     private var draft: Binding<String> {
         Binding(get: { store.drafts[agentID] ?? "" },
-                set: { store.drafts[agentID] = $0.isEmpty ? nil : $0 })
+                set: { store.setDraft($0, for: agentID, on: host) })
     }
     private var photos: Binding<[Photo]> {
         Binding(get: { store.photos[agentID] ?? [] },

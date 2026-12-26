@@ -3,7 +3,8 @@
 Work with your coding agents beside your code in **handy.nvim**. When you step away, the
 **Handy** app on your iPhone or iPad becomes the remote for the same sessions: see what each
 one is doing, answer its questions, reply. Back at a keyboard, **Jump in** opens the
-session's tmux pane in Rootshell, right where it left off.
+session's tmux pane in Rootshell, right where it left off. What you've typed and not sent
+follows you too: stop on one device and carry on in the input box on another.
 
 What makes that work is **agentd**, a small server on each Linux machine. It keeps sessions
 running when you close Neovim, and with it on several machines they all work at once and show

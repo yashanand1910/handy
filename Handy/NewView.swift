@@ -237,7 +237,7 @@ struct ProjectView: View {
     /// What you're typing, kept like a chat's draft: across going back and relaunching
     private var prompt: Binding<String> {
         Binding(get: { store.drafts["new:" + repo.id] ?? "" },
-                set: { store.drafts["new:" + repo.id] = $0.isEmpty ? nil : $0 })
+                set: { store.setDraft($0, for: "new:" + repo.id, on: repo.host) })
     }
     private var running: [Agent] { store.states[repo.host.name]?.sessions.filter { $0.cwd == repo.path } ?? [] }
 

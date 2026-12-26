@@ -5,6 +5,8 @@ Handy connects to agentd on your own Linux machines. You don't need a Handy acco
 - **Sessions.** The app sends messages and files to agentd over HTTPS. Handy doesn't host
   your chat history. Your coding agent, model provider and any connected tools process
   requests according to their own settings and policies.
+- **Drafts.** What you type and haven't sent is saved on the session's machine, so your other
+  devices can pick it up.
 - **Pairings.** The app stores pairing tokens in the device keychain and syncs them
   through iCloud Keychain, end-to-end encrypted by Apple. A pairing for a `handy-<name>`
   tunnel also covers sibling machine tunnels on the same domain.
@@ -27,4 +29,4 @@ Handy connects to agentd on your own Linux machines. You don't need a Handy acco
 Questions? [Open an issue](https://github.com/yashanand1910/handy/issues) without posting
 private messages, tokens or pairing codes.
 
-Last updated 2026-12-23.
+Last updated 2026-12-26.

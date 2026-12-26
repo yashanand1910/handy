@@ -104,7 +104,8 @@ func (d *daemon) stateSnap() stateSnap {
 
 // handleEvents streams server-sent events: "state" whenever this machine's state changes
 // and "load" when its CPU, GPU, memory or disk use has moved a few points. With ?session=<id>
-// it streams only that chat's "messages" and "live" text instead. Messages go as
+// it streams only that chat's "messages" and "live" text instead.
+// "drafts" (all of them, drafts.go) goes with the state, on connect and when one changes. Messages go as
 // {reset, messages}: only the ones after the last sent (or after ?after=<id>, what the app
 // already has); reset with the newest page when that id is unknown. A comment every 15s
 // keeps proxies from closing the idle stream.
@@ -121,6 +122,7 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	var lastKey []byte
 	var lastLoad *Load
+	draftsSent := -1
 	opened := false // the session's first page has gone out
 	// A hosted session's reply as it's written (host.go): its own event, as soon as it moves
 	var live <-chan string
@@ -137,6 +139,10 @@ func (d *daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if st := stateCache.get(600*time.Millisecond, d.stateSnap); !bytes.Equal(st.key, lastKey) {
 				fmt.Fprintf(w, "event: state\ndata: %s\n\n", st.json)
 				lastKey, sent = st.key, true
+			}
+			if b, v := draftsSince(draftsSent); b != nil {
+				fmt.Fprintf(w, "event: drafts\ndata: %s\n\n", b)
+				draftsSent, sent = v, true
 			}
 			// The machine's load, for the app's usage bars, when it has moved (Load.moved)
 			if l := currentLoad(); lastLoad == nil || l.moved(*lastLoad) {

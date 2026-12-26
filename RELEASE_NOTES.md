@@ -1,1 +1,1 @@
-- **Selection runs past answer buttons and images:** selecting a message that asks you something, or has a picture, no longer stops there.
+- **Drafts follow you:** stop typing on one device and it appears in the input box on your other iPhone or iPad, including new-session prompts and answers to Claude's questions. Update each machine first.

@@ -131,6 +131,7 @@ All endpoints need `Authorization: Bearer <token>`.
 | `GET /uploads/{name}` | A photo `/upload` saved (the app's thumbnails in the chat) |
 | `POST /unqueue {"ID", "Prompt"}` | Drop a queued reply |
 | `POST /unlink {"ID", "URL"}` | Stop tracking a link in a session, for good |
+| `POST /draft {"Key", "Text", "At"}` | Keep what's typed and unsent, to continue on another device. `Key`: a session id, `new:<machine><repo path>` for a new chat, `answers:<session id>` for answers to its questions (JSON). `At`: when it was typed (unix ms, as a string); the newest wins, an empty `Text` clears. All of them arrive as `drafts` events (`{key: {text, at}}`) on `/events` |
 | `POST /retry {"ID", "Prompt"}` | Resend a reply that failed to arrive (one of the session's `failed`) |
 | `POST /stop {"ID"}` | Interrupt the session's turn |
 | `POST /close {"ID"}` | End a running session; replying later resumes it |

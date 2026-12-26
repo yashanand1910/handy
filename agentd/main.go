@@ -139,6 +139,7 @@ func main() {
 	mux.HandleFunc("GET /setup", d.handleSetup)
 	mux.HandleFunc("GET /link", d.handleLink)
 	mux.HandleFunc("POST /unlink", d.handleUnlink)
+	mux.HandleFunc("POST /draft", d.handleDraft)
 	mux.HandleFunc("GET /favicon", d.handleFavicon)
 	mux.HandleFunc("GET /ping", d.handlePing)
 

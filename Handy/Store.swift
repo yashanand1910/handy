@@ -52,6 +52,12 @@ final class Store {
     /// Your answers to the choices of a session's last question, until you send them (by the
     /// question's words: see Asks.picks), saved like drafts.
     var answered: [String: [String: Answer]]
+    /// Drafts and answers carry on across devices: the session's machine keeps each (agentd
+    /// /draft) and the newest edit wins. When each was last typed, anywhere, and which are
+    /// typed here and not on their machine yet (the machine's name); both saved.
+    @ObservationIgnored private var draftAt: [String: Int] = [:]
+    @ObservationIgnored private var unsent: [String: String] = [:]
+    @ObservationIgnored private var uploads: [String: Task<Void, Never>] = [:]
     /// Photos pasted into a session's reply, until it's sent (not saved: they're images)
     var photos: [String: [Photo]] = [:]
     /// Each machine's Claude usage (limits are the account's, tokens the machine's).
@@ -142,6 +148,8 @@ final class Store {
         seen = Self.load("seen") ?? [:]
         drafts = Self.load("drafts") ?? [:]
         answered = Self.load("answered") ?? [:]
+        draftAt = Self.load("draftAt") ?? [:]
+        unsent = Self.load("unsent") ?? [:]
         jumpReady = Self.load("jumpShortcut") ?? false
         releases = Self.distinct(Self.load("releases") ?? [])
         infos = Self.load("infos") ?? [:]
@@ -275,6 +283,7 @@ final class Store {
         Self.save("used", used)
         Self.save("drafts", drafts)
         Self.save("answered", answered)
+        flushDrafts()
     }
 
     /// Independent pairings contribute separate lists. Don't let an older discovery
@@ -578,6 +587,8 @@ final class Store {
                     stale.remove(host.name)
                     if event.name == "state", let s = try? JSONDecoder().decode(HostState.self, from: event.data) {
                         update(host.name, s)
+                    } else if event.name == "drafts", let d = try? JSONDecoder().decode([String: Draft].self, from: event.data) {
+                        receive(d, from: host)
                     } else if event.name == "load", let l = try? JSONDecoder().decode(Load.self, from: event.data), loads[host.name] != l {
                         withAnimation(motion) { loads[host.name] = l }
                     }
@@ -589,6 +600,75 @@ final class Store {
             }
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 8)
+        }
+    }
+
+    func setDraft(_ text: String, for key: String, on host: Host) {
+        let new = text.isEmpty ? nil : text
+        guard drafts[key] != new else { return }
+        drafts[key] = new
+        edited(key, on: host)
+    }
+
+    func setAnswered(_ new: [String: Answer]?, for id: String, on host: Host) {
+        guard answered[id] != new else { return }
+        answered[id] = new
+        edited("answers:" + id, on: host)
+    }
+
+    /// Sends it once you pause.
+    private func edited(_ key: String, on host: Host) {
+        guard Demo.screen == nil else { return }
+        draftAt[key] = max(Int(Date().timeIntervalSince1970 * 1000), (draftAt[key] ?? 0) + 1)
+        unsent[key] = host.name
+        uploads[key]?.cancel()
+        uploads[key] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { await self?.upload(key) }
+        }
+    }
+
+    private func upload(_ key: String) async {
+        guard let name = unsent[key], let host = hosts.first(where: { $0.name == name }), let at = draftAt[key] else { return }
+        var text = drafts[key] ?? ""
+        if key.hasPrefix("answers:") {
+            let answers = answered[String(key.dropFirst("answers:".count))]
+            text = answers.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        }
+        guard (try? await API(host: host).draft(key, text, at: at)) != nil else { return }
+        if draftAt[key] == at { unsent[key] = nil }
+    }
+
+    private func receive(_ remote: [String: Draft], from host: Host) {
+        for (key, d) in remote where d.at > draftAt[key] ?? 0 {
+            draftAt[key] = d.at
+            unsent[key] = nil
+            uploads[key]?.cancel()
+            withAnimation(motion) {
+                if key.hasPrefix("answers:") {
+                    answered[String(key.dropFirst("answers:".count))] = try? JSONDecoder().decode([String: Answer].self, from: Data(d.text.utf8))
+                } else {
+                    drafts[key] = d.text.isEmpty ? nil : d.text
+                }
+            }
+        }
+        // Typed while it was out of reach
+        for (key, name) in unsent where name == host.name { Task { await upload(key) } }
+    }
+
+    /// Leaving the app: what you just typed goes now, so it's there when you pick up another device.
+    private func flushDrafts() {
+        Self.save("draftAt", draftAt)
+        Self.save("unsent", unsent)
+        guard !unsent.isEmpty else { return }
+        let background = UIApplication.shared.beginBackgroundTask()
+        let keys = Array(unsent.keys)
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for key in keys { group.addTask { await self.upload(key) } }
+            }
+            Self.save("unsent", unsent)
+            UIApplication.shared.endBackgroundTask(background)
         }
     }
 

@@ -350,6 +350,12 @@ struct HostState: Codable, Hashable {
     var clones: [Clone]? = nil // repos it's cloning, or failed to
 }
 
+/// What's typed and not sent, as a "drafts" event carries it: empty once cleared.
+struct Draft: Codable {
+    let text: String
+    let at: Int // when it was typed, unix ms
+}
+
 /// A machine's dotfiles against origin: commits to pull (behind), commits and files not
 /// pushed (ahead, changed), and a pull ./update hasn't applied yet (unapplied).
 struct ConfigStatus: Codable, Hashable {
@@ -532,6 +538,11 @@ struct API {
     func retry(_ id: String, _ prompt: String) async throws { _ = try await call("/retry", ["ID": id, "Prompt": prompt]) }
 
     func unqueue(_ id: String, _ prompt: String) async throws { _ = try await call("/unqueue", ["ID": id, "Prompt": prompt]) }
+
+    /// Keeps what's typed and unsent on the machine, for your other devices (see Draft).
+    func draft(_ key: String, _ text: String, at: Int) async throws {
+        _ = try await call("/draft", ["Key": key, "Text": text, "At": String(at)], timeout: 10)
+    }
 
     /// Stops tracking a link in a session.
     func unlink(_ id: String, _ url: URL) async throws { _ = try await call("/unlink", ["ID": id, "URL": url.absoluteString]) }
