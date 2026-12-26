@@ -14,24 +14,27 @@ struct RichText: View {
     var asks: Asks? = nil
     var ask: ((_ question: Int, _ labelled: Bool) -> AnyView)? = nil
     @Environment(\.lifted) private var lifted
+    /// How tall each embedded view is, and where the text left room for it
+    @State private var heights: [String: CGFloat] = [:]
+    @State private var tops: [String: CGFloat] = [:]
 
     var body: some View {
-        let segments = MarkdownBlocks.parse(asks?.marked(text) ?? text)
-        let placed: [Int?] = segments.map { if case .ask(let i) = $0 { return i }; return nil }
+        let document = MarkdownBlocks.parse(asks?.marked(text) ?? text)
+        let placed: [Int] = document.parts.compactMap { if case .ask(let i) = $0 { return i }; return nil }
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { n, segment in
-                switch segment {
-                case .ask(let i):
-                    if let ask, !lifted {
-                        ask(i, (n > 0 && placed[n - 1] != nil) || (n + 1 < placed.count && placed[n + 1] != nil))
-                    }
-                case .image(let url):
-                    RemoteImage(url: url)
-                case .text(let document):
-                    if lifted {
-                        ForEach(Array(document.parts.enumerated()), id: \.offset) { _, part in BlockView(block: part, color: color) }
-                    } else {
-                        MessageText(document: document, color: color)
+            if lifted {
+                ForEach(Array(document.parts.enumerated()), id: \.offset) { _, part in BlockView(block: part, color: color) }
+            } else {
+                // Images and choices lie over room the text leaves for them, so a selection
+                // runs on past them
+                ZStack(alignment: .topLeading) {
+                    MessageText(document: document, color: color, heights: heights) { tops = $0 }
+                    ForEach(embeds(document), id: \.key) { embed in
+                        embed.view
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[embed.key] = $0 }
+                            .padding(.top, tops[embed.key] ?? 0)
+                            .opacity(tops[embed.key] == nil ? 0 : 1)
                     }
                 }
             }
@@ -41,6 +44,21 @@ struct RichText: View {
             }
             if links {
                 ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
+            }
+        }
+    }
+
+    private func embeds(_ document: MessageDocument) -> [(key: String, view: AnyView)] {
+        let parts = document.parts
+        func asking(_ n: Int) -> Bool {
+            if parts.indices.contains(n), case .ask = parts[n] { true } else { false }
+        }
+        return parts.enumerated().compactMap { n, part in
+            guard let key = part.embedKey else { return nil }
+            switch part {
+            case .image(let url): return (key: key, view: AnyView(RemoteImage(url: url)))
+            case .ask(let i): return ask.map { (key: key, view: $0(i, asking(n - 1) || asking(n + 1))) }
+            default: return nil
             }
         }
     }
@@ -68,16 +86,7 @@ struct RichText: View {
     }
 }
 
-/// What a message is drawn as, top to bottom.
-enum Segment {
-    /// Everything that is text, as one text view: a selection runs across all of it
-    case text(MessageDocument)
-    case image(URL)
-    /// The choices for question i of what the message asks, after the paragraph that asks it
-    case ask(Int)
-}
-
-/// One piece of a message's text.
+/// One piece of a message, top to bottom.
 enum Block {
     /// Paragraphs, headings and list items in a row; and each on its own, for where a text view
     /// draws nothing (see Paragraph)
@@ -86,6 +95,18 @@ enum Block {
     case code(String, language: String?, shown: NSAttributedString)
     case table(header: [AttributedString], rows: [[AttributedString]])
     case rule
+    case image(URL)
+    /// The choices for question i of what the message asks, after the paragraph that asks it
+    case ask(Int)
+
+    /// For a view laid over the text (not text itself)
+    var embedKey: String? {
+        switch self {
+        case .image(let url): url.absoluteString
+        case .ask(let i): "ask-\(i)"
+        default: nil
+        }
+    }
 }
 
 /// One paragraph of a prose run as plain SwiftUI draws it, for the message menu's lifted copy
@@ -103,31 +124,30 @@ extension EnvironmentValues {
 }
 
 enum MarkdownBlocks {
-    @MainActor private static var cache: [String: [Segment]] = [:]
+    @MainActor private static var cache: [String: MessageDocument] = [:]
     @MainActor private static var cachedSize = UIContentSizeCategory.unspecified
 
     /// Parsed and styled once per text: the chat redraws often, and the fonts are built in.
-    @MainActor static func parse(_ text: String) -> [Segment] {
+    @MainActor static func parse(_ text: String) -> MessageDocument {
         let size = UITraitCollection.current.preferredContentSizeCategory
         if size != cachedSize || cache.count > 400 { cache.removeAll() } // the text size changed
         cachedSize = size
         if let hit = cache[text] { return hit }
-        let segments = build(text)
-        cache[text] = segments
-        return segments
+        let document = MessageDocument(build(text))
+        cache[text] = document
+        return document
     }
 
-    @MainActor private static func build(_ text: String) -> [Segment] {
+    @MainActor private static func build(_ text: String) -> [Block] {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let doc = try? AttributedString(markdown: text, options: options) else {
             var plain = String.UnicodeScalarView()
             plain.append(contentsOf: text.unicodeScalars.filter { Asks.index(of: $0) == nil })
             let text = String(plain)
-            return [.text(MessageDocument([.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]))]
+            return [.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]
         }
-        var segments: [Segment] = []
-        var blocks: [Block] = [] // the text so far, up to an image or a question's choices
+        var blocks: [Block] = []
         var prose: NSMutableAttributedString? // the run of paragraphs, headings and list items so far
         var plain: [Paragraph] = [] // the same run, one by one
         var bulleted = Set<Int>() // list items that already got their marker
@@ -141,13 +161,6 @@ enum MarkdownBlocks {
             guard let t = table else { return }
             blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
             table = nil
-        }
-
-        /// Ends the text: what follows it isn't text.
-        func close() {
-            flush()
-            if !blocks.isEmpty { segments.append(.text(MessageDocument(blocks))) }
-            blocks = []
         }
 
         /// Adds a paragraph to the run: `make` gets the space above it (none when it starts the run).
@@ -175,8 +188,8 @@ enum MarkdownBlocks {
             }
             defer {
                 if !asked.isEmpty && table == nil {
-                    close()
-                    segments += asked.map { .ask($0) }
+                    flush()
+                    blocks += asked.map { .ask($0) }
                 }
             }
 
@@ -205,8 +218,8 @@ enum MarkdownBlocks {
             }
             defer {
                 if !images.isEmpty {
-                    close()
-                    segments += images.map { .image($0) }
+                    flush()
+                    blocks += images.map { .image($0) }
                 }
             }
             if images.count > 0 && content.characters.allSatisfy(\.isWhitespace) { continue }
@@ -245,8 +258,8 @@ enum MarkdownBlocks {
                 }
             }
         }
-        close()
-        return segments
+        flush()
+        return blocks
     }
 
     /// Inline code gets a tinted chip; everything else SwiftUI already styles (table cells).
@@ -334,6 +347,10 @@ struct BlockView: View {
             TableCard(header: header, rows: rows)
         case .rule:
             Divider().padding(.vertical, 4)
+        case .image(let url):
+            RemoteImage(url: url)
+        case .ask:
+            EmptyView() // RichText draws it: it knows what the message asks
         }
     }
 }

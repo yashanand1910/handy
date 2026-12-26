@@ -1,22 +1,28 @@
 import SwiftUI
 
-/// A message's text blocks joined into one string, so that one selection can take all of it.
-/// Code, tables, quotes and rules are marked with a Card, which the view draws behind them.
+/// A message's blocks joined into one string, so that one selection can take all of it. Code,
+/// tables, quotes and rules are marked with a Card, which the view draws behind them; images and
+/// choices get an empty line as tall as they are, marked too, for RichText to lay them over.
 @MainActor final class MessageDocument {
     let parts: [Block]
-    /// A code block, table or rule spans the message's width; only a table's layout depends on it
+    /// A code block, table, rule, image or choices span the message's width
     let wide: Bool
     private let hasTable: Bool
-    private var composed: [CGFloat: NSAttributedString] = [:]
+    private struct Key: Hashable {
+        let width: CGFloat // only a table's layout depends on it
+        let heights: [CGFloat] // of the embedded views
+    }
+    private var composed: [Key: NSAttributedString] = [:]
 
     init(_ parts: [Block]) {
         self.parts = parts
-        wide = parts.contains { switch $0 { case .code, .table, .rule: true; default: false } }
+        wide = parts.contains { switch $0 { case .code, .table, .rule, .image, .ask: true; default: false } }
         hasTable = parts.contains { if case .table = $0 { true } else { false } }
     }
 
-    func text(width: CGFloat) -> NSAttributedString {
-        let key = hasTable ? width.rounded(.down) : 0
+    func text(width: CGFloat, heights: [String: CGFloat]) -> NSAttributedString {
+        let key = Key(width: hasTable ? width.rounded(.down) : 0,
+                         heights: parts.compactMap { $0.embedKey.map { heights[$0] ?? 1 } })
         if let hit = composed[key] { return hit }
         let out = NSMutableAttributedString()
 
@@ -55,6 +61,9 @@ import SwiftUI
                 table(header: header, rows: rows, width: width, add: add)
             case .rule:
                 add(Self.space(9), card: Card(.rule))
+            case .image, .ask:
+                guard let id = part.embedKey else { break }
+                add(Self.space(heights[id] ?? 1), card: Card(.embed(id)))
             }
         }
         composed[key] = out
@@ -128,6 +137,8 @@ import SwiftUI
             /// `width`: its columns', or nil for the message's
             case table(width: CGFloat?)
             case quote, rule
+            /// Room for a view RichText lays over it
+            case embed(String)
         }
         let kind: Kind
         init(_ kind: Kind) { self.kind = kind }
@@ -158,6 +169,9 @@ struct MessageText: UIViewRepresentable {
     let document: MessageDocument
     /// Paints the plain text (what's in the label colour) another colour
     var color: UIColor? = nil
+    /// How tall each embedded view is; and told where the room for each starts
+    let heights: [String: CGFloat]
+    let placed: ([String: CGFloat]) -> Void
 
     func makeUIView(context: Context) -> MessageTextView {
         let view = MessageTextView()
@@ -171,18 +185,19 @@ struct MessageText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MessageTextView, context: Context) {
-        view.show(document, width: view.bounds.width > 0 ? view.bounds.width : .greatestFiniteMagnitude, painted: color)
+        view.report = placed
+        view.show(document, width: view.bounds.width > 0 ? view.bounds.width : .greatestFiniteMagnitude, painted: color, heights: heights)
     }
 
     /// As wide as its longest line (so bubbles hug it) unless it has cards, as tall as its
     /// wrapped lines.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? .greatestFiniteMagnitude
-        uiView.show(document, width: width, painted: color)
+        uiView.show(document, width: width, painted: color, heights: heights)
         if let fit = uiView.fit, fit.width == width { return fit.size }
         var w = width
         if !document.wide || !width.isFinite || width == .greatestFiniteMagnitude {
-            let used = document.text(width: width).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            let used = document.text(width: width, heights: heights).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                                 options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             w = min(ceil(used.width) + 1, width)
         }
@@ -207,17 +222,28 @@ final class MessageTextView: UITextView {
     /// The cards behind the text, and the width they were placed for (0: to be placed)
     private var cards: [(card: MessageDocument.Card, range: NSRange, views: [UIView])] = []
     private var placed: CGFloat = 0
+    private var heights: [String: CGFloat] = [:]
+    /// Where the room for each embedded view starts, and who to tell
+    var report: (([String: CGFloat]) -> Void)?
+    private var tops: [String: CGFloat] = [:]
 
     /// Shows the document as laid out for a width, with its plain parts (what's in the label
     /// colour) in another colour if given.
-    func show(_ document: MessageDocument, width: CGFloat, painted color: UIColor?) {
-        if self.document !== document || paint != color { fit = nil }
+    func show(_ document: MessageDocument, width: CGFloat, painted color: UIColor?, heights: [String: CGFloat]) {
+        if self.document !== document || paint != color || self.heights != heights { fit = nil }
         self.document = document
-        let text = document.text(width: width)
+        self.heights = heights
+        let text = document.text(width: width, heights: heights)
         guard source !== text || paint != color else { return }
+        // Choices arriving or growing move the text under them: fade, don't jump
+        if source != nil && window != nil {
+            UIView.transition(with: self, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) {}
+        }
+        let selected = source?.string == text.string ? selectedRange : nil
         source = text
         paint = color
         attributedText = color.map { text.painted($0) } ?? text
+        if let selected { selectedRange = selected }
 
         for view in cards.flatMap(\.views) { view.removeFromSuperview() }
         cards = []
@@ -231,6 +257,7 @@ final class MessageTextView: UITextView {
 
     /// A card's background, and for code its language and Copy button.
     private func views(for card: MessageDocument.Card) -> [UIView] {
+        if case .embed = card.kind { return [] }
         let back = CardView(card.kind)
         insertSubview(back, at: 0)
         guard case .code(let code, let language) = card.kind else { return [back] }
@@ -269,11 +296,13 @@ final class MessageTextView: UITextView {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
         // It may have been measured at other widths since: lay out for the one it has
-        if let document { show(document, width: bounds.width, painted: paint) }
+        if let document { show(document, width: bounds.width, painted: paint, heights: heights) }
         guard placed != bounds.width, !cards.isEmpty else { return }
         placed = bounds.width
+        var found: [String: CGFloat] = [:]
         for (card, range, views) in cards {
             let lines = lines(in: range)
+            if case .embed(let id) = card.kind { found[id] = lines.first?.rect.minY }
             guard let first = lines.first, let back = views.first as? CardView else { continue }
             let text = lines.dropFirst().reduce(first.rect) { $0.union($1.rect) }
             var width = bounds.width
@@ -285,6 +314,11 @@ final class MessageTextView: UITextView {
                 let fit = views[2].sizeThatFits(bounds.size).width
                 views[2].frame = CGRect(x: width - fit, y: text.minY, width: fit, height: 30)
             }
+        }
+        if found != tops {
+            tops = found
+            // Not while SwiftUI is laying out: its state can't change then
+            Task { @MainActor [report] in report?(found) }
         }
     }
 
@@ -360,6 +394,8 @@ private final class CardView: UIView {
             mark.layer.cornerRadius = 1.5
         case .rule:
             mark.backgroundColor = .separator
+        case .embed:
+            break // has no card view
         }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CardView, _: UITraitCollection) in view.outline() }
         outline()
@@ -372,7 +408,7 @@ private final class CardView: UIView {
         case .code, .table:
             layer.borderWidth = 1 / max(traitCollection.displayScale, 1)
             layer.borderColor = UIColor.separator.withAlphaComponent(0.5).resolvedColor(with: traitCollection).cgColor
-        case .quote, .rule:
+        case .quote, .rule, .embed:
             break
         }
     }
@@ -385,7 +421,7 @@ private final class CardView: UIView {
             mark.backgroundColor = tintColor.withAlphaComponent(0.6)
             mark.frame = CGRect(x: 0, y: 0, width: 3, height: bounds.height)
         case .rule: mark.frame = CGRect(x: 0, y: bounds.midY, width: bounds.width, height: 1 / max(traitCollection.displayScale, 1))
-        case .table: mark.frame = .zero
+        case .table, .embed: mark.frame = .zero
         }
     }
 

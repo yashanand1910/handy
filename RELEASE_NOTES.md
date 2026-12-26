@@ -1,2 +1,1 @@
-- **Select a whole message:** one selection now runs through headings, code, tables, quotes and dividers, so Select All copies everything.
-- **Code wraps:** long lines wrap instead of scrolling sideways, and a table too wide for the screen lists each row's values one under another.
+- **Selection runs past answer buttons and images:** selecting a message that asks you something, or has a picture, no longer stops there.
