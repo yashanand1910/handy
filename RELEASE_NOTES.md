@@ -1,1 +1,1 @@
-- **Drafts follow you:** stop typing on one device and it appears in the input box on your other iPhone or iPad, including new-session prompts and answers to Claude's questions. Update each machine first.
+- **Tables look right again:** back to the original grid that scrolls sideways, and Select All still copies them.

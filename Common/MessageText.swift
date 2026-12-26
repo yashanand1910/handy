@@ -1,28 +1,22 @@
 import SwiftUI
 
 /// A message's blocks joined into one string, so that one selection can take all of it. Code,
-/// tables, quotes and rules are marked with a Card, which the view draws behind them; images and
-/// choices get an empty line as tall as they are, marked too, for RichText to lay them over.
+/// quotes and rules are marked with a Card, which the view draws behind them. Tables, images and
+/// choices get room as tall as they are, marked too, for RichText to lay them over; a table's
+/// room holds its text, unseen, so a selection copies it.
 @MainActor final class MessageDocument {
     let parts: [Block]
     /// A code block, table, rule, image or choices span the message's width
     let wide: Bool
-    private let hasTable: Bool
-    private struct Key: Hashable {
-        let width: CGFloat // only a table's layout depends on it
-        let heights: [CGFloat] // of the embedded views
-    }
-    private var composed: [Key: NSAttributedString] = [:]
+    private var composed: [[CGFloat]: NSAttributedString] = [:] // by the embedded views' heights
 
     init(_ parts: [Block]) {
         self.parts = parts
         wide = parts.contains { switch $0 { case .code, .table, .rule, .image, .ask: true; default: false } }
-        hasTable = parts.contains { if case .table = $0 { true } else { false } }
     }
 
-    func text(width: CGFloat, heights: [String: CGFloat]) -> NSAttributedString {
-        let key = Key(width: hasTable ? width.rounded(.down) : 0,
-                         heights: parts.compactMap { $0.embedKey.map { heights[$0] ?? 1 } })
+    func text(heights: [String: CGFloat]) -> NSAttributedString {
+        let key = parts.compactMap { $0.embedKey.map { heights[$0] ?? 1 } }
         if let hit = composed[key] { return hit }
         let out = NSMutableAttributedString()
 
@@ -57,8 +51,9 @@ import SwiftUI
                 add(Self.space(34), card: card) // the language and Copy
                 add(lines, gap: 10, card: card)
                 add(Self.space(10), gap: 0, card: card)
-            case .table(let header, let rows):
-                table(header: header, rows: rows, width: width, add: add)
+            case .table(let id, let header, let rows):
+                let key = "table-\(id)"
+                add(Self.hidden([header] + rows, height: heights[key] ?? 1), card: Card(.embed(key)))
             case .rule:
                 add(Self.space(9), card: Card(.rule))
             case .image, .ask:
@@ -70,50 +65,15 @@ import SwiftUI
         return out
     }
 
-    /// Columns at tab stops when they fit; otherwise each row's cells one under another,
-    /// named by their column, so nothing is cut off.
-    private func table(header: [AttributedString], rows: [[AttributedString]], width: CGFloat,
-                       add: (NSAttributedString, CGFloat, Card?) -> Void) {
-        func cell(_ s: AttributedString, bold: Bool = false, color: UIColor = .label) -> NSAttributedString {
-            MarkdownBlocks.paragraph(s, style: .subheadline, bold: bold, color: color, above: 0)
-        }
-        let cells = [header.map { cell($0, bold: true) }] + rows.map { $0.map { cell($0) } }
-        var columns = [CGFloat](repeating: 0, count: cells.map(\.count).max() ?? 0)
-        for row in cells {
-            for (i, c) in row.enumerated() { columns[i] = max(columns[i], ceil(c.size().width)) }
-        }
-        let natural = columns.reduce(0) { $0 + $1 + 24 }
-        let fits = natural <= width
-        let card = Card(.table(width: fits ? natural : nil))
-        add(Self.space(8), 10, card)
-        for (n, row) in cells.enumerated() {
-            if !fits && n == 0 && !rows.isEmpty { continue } // the headers go beside their values
-            let line = NSMutableAttributedString()
-            for (i, c) in row.enumerated() {
-                if fits {
-                    if i > 0 { line.append(NSAttributedString(string: "\t", attributes: c.length > 0 ? c.attributes(at: 0, effectiveRange: nil) : [:])) }
-                } else {
-                    if i > 0 { line.append(NSAttributedString(string: "\n")) }
-                    if i > 0 && n > 0 && i < header.count {
-                        line.append(cell(header[i], bold: true, color: .secondaryLabel))
-                        line.append(NSAttributedString(string: "  ", attributes: [.font: UIFont.preferredFont(forTextStyle: .subheadline)]))
-                    }
-                }
-                line.append(!fits && i == 0 ? cell(row.isEmpty || n == 0 ? header[i] : rows[n - 1][i], bold: true) : c)
-            }
-            if line.length == 0 { line.append(NSAttributedString(string: " ")) }
-            let style = NSMutableParagraphStyle()
-            style.firstLineHeadIndent = 12
-            style.headIndent = 12
-            style.tailIndent = fits ? 0 : -12
-            var x: CGFloat = 12
-            style.tabStops = columns.dropLast().map { x += $0 + 24; return NSTextTab(textAlignment: .left, location: x) }
-            if fits { style.lineBreakMode = .byClipping }
-            line.addAttributes([.paragraphStyle: style, .row: Row(n)], range: NSRange(location: 0, length: line.length))
-            let first = !fits && n == 1 || n == 0
-            add(line, first ? 0 : 16, card)
-        }
-        add(Self.space(8), 0, card)
+    /// A table's cells as text nobody sees, a line a row, `height` tall in all.
+    private static func hidden(_ rows: [[AttributedString]], height: CGFloat) -> NSAttributedString {
+        let text = rows.map { $0.map { String($0.characters) }.joined(separator: "\t") }.joined(separator: "\u{2028}")
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = height / CGFloat(rows.count)
+        style.maximumLineHeight = style.minimumLineHeight
+        style.lineBreakMode = .byClipping
+        return NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 1), .foregroundColor: UIColor.clear,
+                                                             .paragraphStyle: style])
     }
 
     /// An empty line of a set height: room for what a card draws there.
@@ -124,18 +84,10 @@ import SwiftUI
         return NSAttributedString(string: " ", attributes: [.font: UIFont.systemFont(ofSize: 1), .paragraphStyle: style, .spacer: true])
     }
 
-    /// A table row's number (0: the header), for its background and the line above it
-    final class Row: NSObject {
-        let n: Int
-        init(_ n: Int) { self.n = n }
-    }
-
     /// What's drawn behind a range of the text
     final class Card: NSObject {
         enum Kind {
             case code(String, language: String?)
-            /// `width`: its columns', or nil for the message's
-            case table(width: CGFloat?)
             case quote, rule
             /// Room for a view RichText lays over it
             case embed(String)
@@ -147,7 +99,6 @@ import SwiftUI
 
 extension NSAttributedString.Key {
     static let card = NSAttributedString.Key("handy.card")
-    static let row = NSAttributedString.Key("handy.row")
     static let spacer = NSAttributedString.Key("handy.spacer")
 }
 
@@ -186,18 +137,18 @@ struct MessageText: UIViewRepresentable {
 
     func updateUIView(_ view: MessageTextView, context: Context) {
         view.report = placed
-        view.show(document, width: view.bounds.width > 0 ? view.bounds.width : .greatestFiniteMagnitude, painted: color, heights: heights)
+        view.show(document, painted: color, heights: heights)
     }
 
     /// As wide as its longest line (so bubbles hug it) unless it has cards, as tall as its
     /// wrapped lines.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? .greatestFiniteMagnitude
-        uiView.show(document, width: width, painted: color, heights: heights)
+        uiView.show(document, painted: color, heights: heights)
         if let fit = uiView.fit, fit.width == width { return fit.size }
         var w = width
         if !document.wide || !width.isFinite || width == .greatestFiniteMagnitude {
-            let used = document.text(width: width, heights: heights).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            let used = document.text(heights: heights).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                                 options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             w = min(ceil(used.width) + 1, width)
         }
@@ -227,13 +178,13 @@ final class MessageTextView: UITextView {
     var report: (([String: CGFloat]) -> Void)?
     private var tops: [String: CGFloat] = [:]
 
-    /// Shows the document as laid out for a width, with its plain parts (what's in the label
-    /// colour) in another colour if given.
-    func show(_ document: MessageDocument, width: CGFloat, painted color: UIColor?, heights: [String: CGFloat]) {
+    /// Shows the document, with its plain parts (what's in the label colour) in another colour
+    /// if given.
+    func show(_ document: MessageDocument, painted color: UIColor?, heights: [String: CGFloat]) {
         if self.document !== document || paint != color || self.heights != heights { fit = nil }
         self.document = document
         self.heights = heights
-        let text = document.text(width: width, heights: heights)
+        let text = document.text(heights: heights)
         guard source !== text || paint != color else { return }
         // Choices arriving or growing move the text under them: fade, don't jump
         if source != nil && window != nil {
@@ -295,20 +246,16 @@ final class MessageTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        // It may have been measured at other widths since: lay out for the one it has
-        if let document { show(document, width: bounds.width, painted: paint, heights: heights) }
         guard placed != bounds.width, !cards.isEmpty else { return }
         placed = bounds.width
         var found: [String: CGFloat] = [:]
         for (card, range, views) in cards {
             let lines = lines(in: range)
-            if case .embed(let id) = card.kind { found[id] = lines.first?.rect.minY }
+            if case .embed(let id) = card.kind { found[id] = lines.first?.minY }
             guard let first = lines.first, let back = views.first as? CardView else { continue }
-            let text = lines.dropFirst().reduce(first.rect) { $0.union($1.rect) }
-            var width = bounds.width
-            if case .table(let columns?) = card.kind { width = columns }
+            let text = lines.dropFirst().reduce(first) { $0.union($1) }
+            let width = bounds.width
             back.frame = CGRect(x: 0, y: text.minY, width: width, height: text.height)
-            if case .table = card.kind { back.rows(lines.compactMap { l in l.row.map { ($0, l.rect.offsetBy(dx: 0, dy: -text.minY)) } }) }
             if views.count == 3 {
                 views[1].frame = CGRect(x: 12, y: text.minY, width: width / 2, height: 30)
                 let fit = views[2].sizeThatFits(bounds.size).width
@@ -322,20 +269,18 @@ final class MessageTextView: UITextView {
         }
     }
 
-    /// Where each line of a range is, and the table row it belongs to.
-    private func lines(in range: NSRange) -> [(rect: CGRect, row: MessageDocument.Row?)] {
+    /// Where each line of a range is.
+    private func lines(in range: NSRange) -> [CGRect] {
         guard let manager = textLayoutManager, let content = manager.textContentManager,
               let start = content.location(content.documentRange.location, offsetBy: range.location),
               let end = content.location(start, offsetBy: range.length) else { return [] }
-        var out: [(CGRect, MessageDocument.Row?)] = []
+        var out: [CGRect] = []
         manager.ensureLayout(for: manager.documentRange)
         manager.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
             guard fragment.rangeInElement.location.compare(end) == .orderedAscending else { return false }
-            let at = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
-            let row = at < textStorage.length ? textStorage.attribute(.row, at: at, effectiveRange: nil) as? MessageDocument.Row : nil
             let origin = fragment.layoutFragmentFrame.origin
             for line in fragment.textLineFragments {
-                out.append((line.typographicBounds.offsetBy(dx: origin.x + textContainerInset.left, dy: origin.y + textContainerInset.top), row))
+                out.append(line.typographicBounds.offsetBy(dx: origin.x + textContainerInset.left, dy: origin.y + textContainerInset.top))
             }
             return true
         }
@@ -370,7 +315,7 @@ final class MessageTextView: UITextView {
     }
 }
 
-/// A card's background: a code block's or table's box, a quote's bar, a rule's line. It is
+/// A card's background: a code block's box, a quote's bar, a rule's line. It is
 /// given the frame of its text.
 private final class CardView: UIView {
     private let kind: MessageDocument.Card.Kind
@@ -387,9 +332,6 @@ private final class CardView: UIView {
             backgroundColor = .secondarySystemBackground
             layer.cornerRadius = 14
             mark.backgroundColor = UIColor.separator.withAlphaComponent(0.3)
-        case .table:
-            layer.cornerRadius = 12
-            clipsToBounds = true
         case .quote:
             mark.layer.cornerRadius = 1.5
         case .rule:
@@ -405,7 +347,7 @@ private final class CardView: UIView {
 
     private func outline() {
         switch kind {
-        case .code, .table:
+        case .code:
             layer.borderWidth = 1 / max(traitCollection.displayScale, 1)
             layer.borderColor = UIColor.separator.withAlphaComponent(0.5).resolvedColor(with: traitCollection).cgColor
         case .quote, .rule, .embed:
@@ -421,27 +363,7 @@ private final class CardView: UIView {
             mark.backgroundColor = tintColor.withAlphaComponent(0.6)
             mark.frame = CGRect(x: 0, y: 0, width: 3, height: bounds.height)
         case .rule: mark.frame = CGRect(x: 0, y: bounds.midY, width: bounds.width, height: 1 / max(traitCollection.displayScale, 1))
-        case .table, .embed: mark.frame = .zero
-        }
-    }
-
-    /// A table's row backgrounds and the lines between them, from where its lines of text are.
-    func rows(_ lines: [(MessageDocument.Row, CGRect)]) {
-        for view in subviews where view !== mark { view.removeFromSuperview() }
-        var rows: [(n: Int, rect: CGRect)] = []
-        for (row, rect) in lines {
-            if rows.last?.n == row.n { rows[rows.count - 1].rect = rows[rows.count - 1].rect.union(rect) } else { rows.append((row.n, rect)) }
-        }
-        for (i, row) in rows.enumerated() {
-            let top = row.rect.minY - 8
-            let back = UIView(frame: CGRect(x: 0, y: top, width: bounds.width, height: row.rect.height + 16))
-            back.backgroundColor = row.n == 0 ? UIColor.tertiarySystemFill : row.n.isMultiple(of: 2) ? UIColor.quaternarySystemFill : UIColor.clear
-            addSubview(back)
-            if i > 0 {
-                let line = UIView(frame: CGRect(x: 0, y: top, width: bounds.width, height: 1 / max(traitCollection.displayScale, 1)))
-                line.backgroundColor = .separator
-                addSubview(line)
-            }
+        case .embed: mark.frame = .zero
         }
     }
 }

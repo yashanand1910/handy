@@ -25,8 +25,8 @@ struct RichText: View {
             if lifted {
                 ForEach(Array(document.parts.enumerated()), id: \.offset) { _, part in BlockView(block: part, color: color) }
             } else {
-                // Images and choices lie over room the text leaves for them, so a selection
-                // runs on past them
+                // Tables, images and choices lie over room the text leaves for them, so a
+                // selection runs on past them
                 ZStack(alignment: .topLeading) {
                     MessageText(document: document, color: color, heights: heights) { tops = $0 }
                     ForEach(embeds(document), id: \.key) { embed in
@@ -56,6 +56,7 @@ struct RichText: View {
         return parts.enumerated().compactMap { n, part in
             guard let key = part.embedKey else { return nil }
             switch part {
+            case .table(_, let header, let rows): return (key: key, view: AnyView(TableCard(header: header, rows: rows)))
             case .image(let url): return (key: key, view: AnyView(RemoteImage(url: url)))
             case .ask(let i): return ask.map { (key: key, view: $0(i, asking(n - 1) || asking(n + 1))) }
             default: return nil
@@ -93,16 +94,17 @@ enum Block {
     case prose(NSAttributedString, [Paragraph])
     case quote(NSAttributedString, AttributedString)
     case code(String, language: String?, shown: NSAttributedString)
-    case table(header: [AttributedString], rows: [[AttributedString]])
+    case table(id: Int, header: [AttributedString], rows: [[AttributedString]])
     case rule
     case image(URL)
     /// The choices for question i of what the message asks, after the paragraph that asks it
     case ask(Int)
 
-    /// For a view laid over the text (not text itself)
+    /// For a view laid over the text
     var embedKey: String? {
         switch self {
         case .image(let url): url.absoluteString
+        case .table(let id, _, _): "table-\(id)"
         case .ask(let i): "ask-\(i)"
         default: nil
         }
@@ -159,7 +161,7 @@ enum MarkdownBlocks {
             prose = nil
             plain = []
             guard let t = table else { return }
-            blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
+            blocks.append(.table(id: t.id, header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
             table = nil
         }
 
@@ -343,7 +345,7 @@ struct BlockView: View {
             }
         case .code(let code, let lang, _):
             CodeCard(code: code, language: lang)
-        case .table(let header, let rows):
+        case .table(_, let header, let rows):
             TableCard(header: header, rows: rows)
         case .rule:
             Divider().padding(.vertical, 4)
@@ -426,6 +428,7 @@ struct TableCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(.separator).opacity(0.5)))
         }
+        .textSelection(.enabled) // a cell's text
     }
 }
 
