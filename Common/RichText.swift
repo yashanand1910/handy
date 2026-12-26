@@ -16,16 +16,23 @@ struct RichText: View {
     @Environment(\.lifted) private var lifted
 
     var body: some View {
-        let blocks = MarkdownBlocks.parse(asks?.marked(text) ?? text)
-        let placed: [Int?] = blocks.map { if case .ask(let i) = $0 { return i }; return nil }
+        let segments = MarkdownBlocks.parse(asks?.marked(text) ?? text)
+        let placed: [Int?] = segments.map { if case .ask(let i) = $0 { return i }; return nil }
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { n, block in
-                if case .ask(let i) = block {
+            ForEach(Array(segments.enumerated()), id: \.offset) { n, segment in
+                switch segment {
+                case .ask(let i):
                     if let ask, !lifted {
                         ask(i, (n > 0 && placed[n - 1] != nil) || (n + 1 < placed.count && placed[n + 1] != nil))
                     }
-                } else {
-                    BlockView(block: block, color: color)
+                case .image(let url):
+                    RemoteImage(url: url)
+                case .text(let document):
+                    if lifted {
+                        ForEach(Array(document.parts.enumerated()), id: \.offset) { _, part in BlockView(block: part, color: color) }
+                    } else {
+                        MessageText(document: document, color: color)
+                    }
                 }
             }
             // Questions with no line to go under: after the message
@@ -36,7 +43,6 @@ struct RichText: View {
                 ForEach(Self.links(in: text), id: \.self) { LinkCard(url: $0) }
             }
         }
-        .textSelection(.enabled) // table cells; the rest is SelectableText
     }
 
     @MainActor private static var linkCache: [String: [URL]] = [:]
@@ -62,21 +68,28 @@ struct RichText: View {
     }
 }
 
-enum Block {
-    /// Paragraphs, headings and list items in a row, as one text: a selection runs across them.
-    /// And each on its own, for where a text view draws nothing (see Paragraph)
-    case prose(NSAttributedString, [Paragraph])
-    case quote(NSAttributedString, AttributedString)
-    case code(String, language: String?, shown: NSAttributedString)
-    case table(header: [AttributedString], rows: [[AttributedString]])
+/// What a message is drawn as, top to bottom.
+enum Segment {
+    /// Everything that is text, as one text view: a selection runs across all of it
+    case text(MessageDocument)
     case image(URL)
-    case rule
     /// The choices for question i of what the message asks, after the paragraph that asks it
     case ask(Int)
 }
 
+/// One piece of a message's text.
+enum Block {
+    /// Paragraphs, headings and list items in a row; and each on its own, for where a text view
+    /// draws nothing (see Paragraph)
+    case prose(NSAttributedString, [Paragraph])
+    case quote(NSAttributedString, AttributedString)
+    case code(String, language: String?, shown: NSAttributedString)
+    case table(header: [AttributedString], rows: [[AttributedString]])
+    case rule
+}
+
 /// One paragraph of a prose run as plain SwiftUI draws it, for the message menu's lifted copy
-/// of a message: a UITextView (SelectableText) comes out empty in a context menu's preview.
+/// of a message: a UITextView (MessageText) comes out empty in a context menu's preview.
 struct Paragraph {
     let text: AttributedString
     var heading = 0 // its level; 0: not a heading
@@ -90,30 +103,31 @@ extension EnvironmentValues {
 }
 
 enum MarkdownBlocks {
-    @MainActor private static var cache: [String: [Block]] = [:]
+    @MainActor private static var cache: [String: [Segment]] = [:]
     @MainActor private static var cachedSize = UIContentSizeCategory.unspecified
 
     /// Parsed and styled once per text: the chat redraws often, and the fonts are built in.
-    @MainActor static func parse(_ text: String) -> [Block] {
+    @MainActor static func parse(_ text: String) -> [Segment] {
         let size = UITraitCollection.current.preferredContentSizeCategory
         if size != cachedSize || cache.count > 400 { cache.removeAll() } // the text size changed
         cachedSize = size
         if let hit = cache[text] { return hit }
-        let blocks = build(text)
-        cache[text] = blocks
-        return blocks
+        let segments = build(text)
+        cache[text] = segments
+        return segments
     }
 
-    private static func build(_ text: String) -> [Block] {
+    @MainActor private static func build(_ text: String) -> [Segment] {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let doc = try? AttributedString(markdown: text, options: options) else {
             var plain = String.UnicodeScalarView()
             plain.append(contentsOf: text.unicodeScalars.filter { Asks.index(of: $0) == nil })
             let text = String(plain)
-            return [.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]
+            return [.text(MessageDocument([.prose(paragraph(AttributedString(text), above: 0), [Paragraph(text: AttributedString(text))])]))]
         }
-        var blocks: [Block] = []
+        var segments: [Segment] = []
+        var blocks: [Block] = [] // the text so far, up to an image or a question's choices
         var prose: NSMutableAttributedString? // the run of paragraphs, headings and list items so far
         var plain: [Paragraph] = [] // the same run, one by one
         var bulleted = Set<Int>() // list items that already got their marker
@@ -127,6 +141,13 @@ enum MarkdownBlocks {
             guard let t = table else { return }
             blocks.append(.table(header: t.header, rows: t.rows.keys.sorted().map { t.rows[$0]! }))
             table = nil
+        }
+
+        /// Ends the text: what follows it isn't text.
+        func close() {
+            flush()
+            if !blocks.isEmpty { segments.append(.text(MessageDocument(blocks))) }
+            blocks = []
         }
 
         /// Adds a paragraph to the run: `make` gets the space above it (none when it starts the run).
@@ -154,8 +175,8 @@ enum MarkdownBlocks {
             }
             defer {
                 if !asked.isEmpty && table == nil {
-                    flush()
-                    blocks += asked.map { .ask($0) }
+                    close()
+                    segments += asked.map { .ask($0) }
                 }
             }
 
@@ -184,8 +205,8 @@ enum MarkdownBlocks {
             }
             defer {
                 if !images.isEmpty {
-                    flush()
-                    blocks += images.map { .image($0) }
+                    close()
+                    segments += images.map { .image($0) }
                 }
             }
             if images.count > 0 && content.characters.allSatisfy(\.isWhitespace) { continue }
@@ -224,8 +245,8 @@ enum MarkdownBlocks {
                 }
             }
         }
-        flush()
-        return blocks
+        close()
+        return segments
     }
 
     /// Inline code gets a tinted chip; everything else SwiftUI already styles (table cells).
@@ -242,7 +263,7 @@ enum MarkdownBlocks {
     /// One paragraph in UIKit terms: the parsed Markdown's inline styles (bold, italic,
     /// strikethrough, code, links), the space above it, and for a list item its marker (right
     /// aligned in its column, as wide as "10." needs) and its indent.
-    private static func paragraph(_ s: AttributedString, style: UIFont.TextStyle = .body, bold: Bool = false, color: UIColor = .label,
+    static func paragraph(_ s: AttributedString, style: UIFont.TextStyle = .body, bold: Bool = false, color: UIColor = .label,
                                   above: CGFloat, item: (marker: String?, depth: Int)? = nil) -> NSAttributedString {
         var base = UIFont.preferredFont(forTextStyle: style)
         if bold, let d = base.fontDescriptor.withSymbolicTraits(.traitBold) { base = UIFont(descriptor: d, size: 0) }
@@ -290,37 +311,29 @@ enum MarkdownBlocks {
     }
 }
 
+/// A block as plain SwiftUI, for the message menu's lifted copy.
 struct BlockView: View {
     let block: Block
     var color: UIColor? = nil
-    @Environment(\.lifted) private var lifted
 
     var body: some View {
         switch block {
-        case .prose(let s, let paragraphs):
-            if lifted {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in plain(p) }
-                }
-                .foregroundStyle(Color(color ?? .label))
-            } else {
-                SelectableText(text: s, color: color)
+        case .prose(_, let paragraphs):
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in plain(p) }
             }
-        case .quote(let s, let text):
+            .foregroundStyle(Color(color ?? .label))
+        case .quote(_, let text):
             HStack(spacing: 10) {
                 Capsule().fill(.tint.opacity(0.6)).frame(width: 3)
-                if lifted { Text(text).foregroundStyle(.secondary) } else { SelectableText(text: s) }
+                Text(text).foregroundStyle(.secondary)
             }
-        case .code(let code, let lang, let shown):
-            CodeCard(code: code, language: lang, shown: shown)
+        case .code(let code, let lang, _):
+            CodeCard(code: code, language: lang)
         case .table(let header, let rows):
             TableCard(header: header, rows: rows)
-        case .image(let url):
-            RemoteImage(url: url)
         case .rule:
             Divider().padding(.vertical, 4)
-        case .ask:
-            EmptyView() // RichText draws it: it knows what the message asks
         }
     }
 }
@@ -345,116 +358,23 @@ extension BlockView {
     }
 }
 
-/// Text you can select any part of to copy (SwiftUI's Text only copies all of it): a read-only
-/// UITextView. Long-pressing its words selects them; anywhere else goes to what's behind it
-/// (the message's menu, see messageMenu).
-struct SelectableText: UIViewRepresentable {
-    let text: NSAttributedString
-    /// Paints the plain text (what's in the label colour) another colour
-    var color: UIColor? = nil
-
-    func makeUIView(context: Context) -> MessageTextView {
-        let view = MessageTextView()
-        view.isEditable = false
-        view.isScrollEnabled = false
-        view.backgroundColor = .clear
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return view
-    }
-
-    func updateUIView(_ view: MessageTextView, context: Context) { view.show(text, painted: color) }
-
-    /// As wide as its longest line (so bubbles hug it), as tall as its wrapped lines.
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
-        uiView.show(text, painted: color)
-        let width = proposal.width ?? .greatestFiniteMagnitude
-        if let fit = uiView.fit, fit.width == width { return fit.size }
-        let used = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                     options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let w = min(ceil(used.width) + 1, width)
-        let size = CGSize(width: w, height: uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
-        uiView.fit = (width, size)
-        return size
-    }
-}
-
-/// A read-only text view that takes touches only beside its words: a long-press on a line
-/// (or between two lines) selects, and one past the end of a short line goes to what's behind.
-/// While it has a selection it takes them all, so the handles drag anywhere and a tap beside
-/// the words clears it.
-final class MessageTextView: UITextView {
-    /// What it shows and how big that came out, so a redraw with the same text costs nothing.
-    /// Kept on the view, not a coordinator: each view must get its text (the message menu's
-    /// lifted copy stayed empty when one that was only measured took it).
-    private var source: NSAttributedString?
-    private var paint: UIColor?
-    var fit: (width: CGFloat, size: CGSize)?
-
-    /// Shows the text, with its plain parts (what's in the label colour) in another colour if given.
-    func show(_ text: NSAttributedString, painted color: UIColor?) {
-        guard source !== text || paint != color else { return }
-        source = text
-        paint = color
-        fit = nil
-        attributedText = color.map { text.painted($0) } ?? text
-    }
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard super.point(inside: point, with: event) else { return false }
-        if isFirstResponder && selectedRange.length > 0 { return true }
-        guard let manager = textLayoutManager else { return true }
-        let p = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
-        // The paragraph at that height, then its line nearest to it
-        guard let paragraph = manager.textLayoutFragment(for: CGPoint(x: 0, y: p.y)) else { return false }
-        let origin = paragraph.layoutFragmentFrame.origin
-        let y = p.y - origin.y
-        guard let line = paragraph.textLineFragments.min(by: { abs($0.typographicBounds.midY - y) < abs($1.typographicBounds.midY - y) }) else { return false }
-        let x = p.x - origin.x
-        return x >= line.typographicBounds.minX - 6 && x <= line.typographicBounds.maxX + 6
-    }
-}
-
-private extension NSAttributedString {
-    /// With its plain text (what's in the label colour) in another colour.
-    func painted(_ color: UIColor) -> NSAttributedString {
-        let out = NSMutableAttributedString(attributedString: self)
-        enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: length)) { value, range, _ in
-            if (value as? UIColor) == UIColor.label { out.addAttribute(.foregroundColor, value: color, range: range) }
-        }
-        return out
-    }
-}
-
-/// A code block: language and copy on top, highlighted code scrolling sideways below.
+/// A code block in the lifted copy, laid out like the chat's (MessageText).
 struct CodeCard: View {
     let code: String
     let language: String?
-    let shown: NSAttributedString // highlighted
-    @Environment(\.lifted) private var lifted
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language ?? "code").font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
-                CopyButton { UIPasteboard.general.string = code }
+                Label("Copy", systemImage: "doc.on.doc").font(.caption).foregroundStyle(.tint)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Divider().opacity(0.5)
-            ScrollView(.horizontal, showsIndicators: false) {
-                Group {
-                    if lifted {
-                        Text(code).font(.system(.callout, design: .monospaced)).lineSpacing(3)
-                    } else {
-                        SelectableText(text: shown)
-                    }
-                }
-                    .padding(12)
-                    .fixedSize()
-            }
+            Text(code).font(.system(.callout, design: .monospaced)).lineSpacing(3)
+                .padding(12)
         }
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(.separator).opacity(0.4)))
@@ -519,29 +439,6 @@ enum Highlighter {
         paint(strings, .systemRed)
         paint(comments, .secondaryLabel)
         return s
-    }
-}
-
-struct CopyButton: View {
-    let copy: () -> Void
-    @State private var copied = false
-
-    var body: some View {
-        Button {
-            copy()
-            copied = true
-            Task {
-                try? await Task.sleep(for: .seconds(1.5))
-                copied = false
-            }
-        } label: {
-            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                .font(.caption)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.borderless)
-        .sensoryFeedback(.success, trigger: copied) { _, new in new }
-        .animation(.snappy, value: copied)
     }
 }
 
